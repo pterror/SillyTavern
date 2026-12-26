@@ -56,6 +56,7 @@ export function takeTextCounts(answer) {
     if (took) changed();
 }
 
+
 /**
  * Stores counts keyed by text rather than by text key.
  * @param {Iterable<readonly [string, number]>} counts
@@ -126,21 +127,4 @@ export function showsText(owner, text) {
 /** @returns {string[]} distinct non-empty registered texts, to recount on tokenizer change */
 export function shownTexts() {
     return [...new Set([...shown.values()].map(text => text()).filter(text => typeof text === 'string' && text !== ''))];
-}
-
-/** @type {{ avatar: () => string | null, take: (counts: unknown) => void } | null} */
-let card = null;
-
-/**
- * Registers the character editor's card for recount on tokenizer change.
- * @param {{ avatar: () => string | null, take: (counts: unknown) => void }} shown `avatar` returns the shown card's
- *   avatar or null; `take` receives the recounted field counts
- */
-export function recountShownCard(shown) {
-    card = shown;
-}
-
-/** @returns {{ avatar: () => string | null, take: (counts: unknown) => void } | null} the card registered by `recountShownCard` */
-export function shownCard() {
-    return card;
 }

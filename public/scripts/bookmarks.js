@@ -309,7 +309,7 @@ export async function convertSoloToGroupChat() {
         auto_mode_delay: DEFAULT_AUTO_MODE_DELAY,
     };
 
-    const sourceTagIds = characterTagIds();
+    const sourceTagIds = characterTagIds(character.avatar);
     const createGroupResponse = await fetch('/api/groups/create', {
         method: 'POST',
         headers: getRequestHeaders(),

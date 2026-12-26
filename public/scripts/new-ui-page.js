@@ -52,13 +52,3 @@ export function newUi() {
 export function attachActions(element, actions) {
     return onceStarted(page => page.commands.attachActions(element, actions));
 }
-
-/**
- * `commands.register`, deferred until the new UI starts. `make` runs then, so its labels can be translated.
- * @param {() => Registration[0]} make
- * @param {Registration[1]} [placement]
- * @returns {() => void} Unregisters the commands.
- */
-export function registerCommands(make, placement) {
-    return onceStarted(page => page.commands.register(make(), placement));
-}

@@ -1,5 +1,3 @@
-import { eventSource, event_types } from './events.js';
-
 const SELECTOR = 'textarea.autoSetHeight';
 const supportsFieldSizing = CSS.supports('field-sizing', 'content');
 const supportsTypedAttr = CSS.supports('min-height', 'calc(attr(rows type(<number>), 2) * 1lh)');
@@ -75,5 +73,4 @@ export function initAutosizeTextareas() {
             autosizeTextareas(panel);
         }
     });
-    eventSource.on(event_types.CHARACTER_EDITOR_OPENED, () => autosizeTextareas(document.getElementById('form_create') ?? document));
 }

@@ -5,7 +5,6 @@
     "exports": {
         "./protocol": "./protocol.ts",
         "./server": "./server.ts",
-        "./old-page": "./old-page.ts",
         "./page": "./page/index.ts"
     },
     "dependencies": {

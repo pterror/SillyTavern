@@ -3,7 +3,6 @@ import { default_user_avatar, getCurrentCharacter, replaceDisplayedImage } from 
 import { default_user_name, name1, setName1Raw } from './app-selection-state.js';
 import { getRequestHeaders } from './request-headers.js';
 import { characterRepository } from './character-repository.js';
-import { eventSource, event_types } from './events.js';
 import { escapeHtml } from './utils.js';
 import { POPUP_RESULT, POPUP_TYPE, callGenericPopup } from './popup.js';
 import { t } from './i18n.js';
@@ -171,7 +170,4 @@ export async function convertCharacterToPersona(id = getCurrentCharacter()?.id) 
 
 export function initPersonas() {
     onceStarted(page => page.personas.followInUse(inUse => void takeInUse(inUse)));
-    eventSource.on(event_types.CHARACTER_MANAGEMENT_DROPDOWN, (target) => {
-        if (target === 'convert_to_persona') void convertCharacterToPersona();
-    });
 }

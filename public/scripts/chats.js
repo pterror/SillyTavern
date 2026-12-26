@@ -433,14 +433,6 @@ async function migrateAllowGlobalStylesToDb() {
     localStorage.setItem('AllowGlobalStyles_migrated_to_db', '1');
 }
 
-/**
- * @param {string} character its id
- * @param {string} displayedIn selector of the element showing the creator's notes
- * @returns {string} selector prefix for the notes' style rules; '' if the card's global styles are allowed
- */
-export function creatorNotesStyleScope(character, displayedIn) {
-    return new StylesPreference(character).get() ? '' : `${displayedIn} `;
-}
 
 /**
  * Dialog to choose whether a card's styles apply globally or only to its creator's notes.
@@ -600,15 +592,6 @@ function stateMediaPreference(id, preference) {
     setViewState(MEDIA_FORBIDDEN_FOR, forbidden);
 }
 
-/** For the Solid group editor, which passes the group id explicitly instead of using the open chat. */
-export function groupMediaPreference(id) {
-    return mediaPreferenceOf(id);
-}
-
-export async function setGroupMediaPreference(id, preference) {
-    stateMediaPreference(id, preference);
-    if (String(selected_group) === id) await reloadCurrentChat();
-}
 
 /**
  * Dialog for the open chat's character or group external media preference. The chat is reloaded only if it is

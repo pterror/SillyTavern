@@ -1,6 +1,3 @@
-import { askOnChatOpen, chatOpenPart } from './chat-open-parts.js';
-import { cardTokenTexts } from './card-token-texts.js';
-import { recountShownCard, takeCountsOf } from './text-counts.js';
 import { setChatBoxPlaceholder } from './chat-box.js';
 import { initChatPin } from './chat-pin.js';
 import { t } from './i18n.js';
@@ -10,16 +7,12 @@ import { Bowser } from '../lib.js';
 import {
     online_status,
     is_send_press,
-    menu_type,
     isSwipingAllowed,
-    cardToGreetingsModel,
     canEditMessage,
     editMessage,
     messageIdOf,
 } from '../script.js';
 import { setActiveCharacter, setActiveGroup } from './app-selection-state.js';
-import { main_api, max_context } from './generation-params.js';
-import { charactersStore } from './character-store.js';
 
 import {
     send_on_enter_options,
@@ -27,20 +20,12 @@ import {
 } from './power-user.js';
 
 import { debounce } from './utils.js';
-import { oai_settings } from './chat-completion-settings.js';
-import { renderCountBasis } from './tokenizer-notices.js';
 import { debounce_timeout, SWIPE_SOURCE } from './constants.js';
 
 import { Popup } from './popup.js';
 
-var SelectedCharacterTab = document.getElementById('rm_button_selected_ch');
-
-let editorCountPending = false;
 
 const observerConfig = { childList: true, subtree: true };
-const countTokensDebounced = debounce(RA_CountCharTokens, debounce_timeout.relaxed);
-const countTokensWhenVisibleDebounced = debounce(countCharTokensIfVisible, debounce_timeout.relaxed);
-const countTokensWhenVisibleSoonDebounced = debounce(countCharTokensIfVisible, debounce_timeout.short);
 const checkStatusDebounced = debounce(RA_checkOnlineStatus, debounce_timeout.short);
 
 // eslint-disable-next-line no-restricted-syntax -- legacy observer, predates the rule
@@ -49,9 +34,7 @@ const observer = new MutationObserver(function (mutations) {
         if (!(mutation.target instanceof HTMLElement)) {
             return;
         }
-        if (mutation.target.parentNode === SelectedCharacterTab) {
-            countCharTokensWhenVisibleSoon();
-        } else if (mutation.target.classList.contains('mes_text')) {
+        if (mutation.target.classList.contains('mes_text')) {
             for (const element of mutation.target.getElementsByTagName('math')) {
                 element.childNodes.forEach(function (child) {
                     if (child.nodeType === Node.TEXT_NODE) {
@@ -64,8 +47,6 @@ const observer = new MutationObserver(function (mutations) {
 });
 
 observer.observe(document.documentElement, observerConfig);
-
-window.matchMedia('screen and (max-width: 1000px)').addEventListener('change', onCharacterEditorMaybeVisible);
 
 
 var parsedUA = null;
@@ -139,127 +120,6 @@ export function getMessageTimeStamp(timestamp = Date.now()) {
     return date.toISOString();
 }
 
-
-// triggers:
-//when any input is made to the create/edit character form textareas
-$('#rm_ch_create_block').on('input', function () { countTokensDebounced(); });
-/**
- * @returns {boolean}
- */
-function isCharacterEditorShowing() {
-    const panel = document.getElementById('char-info-panel');
-    return Boolean(panel?.classList.contains('openDrawer'))
-        && getComputedStyle(panel).visibility !== 'hidden'
-        && panel.getAttribute('data-active-menu') === 'rm_ch_create_block';
-}
-
-function countCharTokensIfVisible() {
-    if (!isCharacterEditorShowing()) {
-        editorCountPending = true;
-        return;
-    }
-    RA_CountCharTokens();
-}
-
-export function countCharTokensWhenVisible() {
-    countTokensWhenVisibleDebounced();
-}
-
-function countCharTokensWhenVisibleSoon() {
-    countTokensWhenVisibleSoonDebounced();
-}
-
-export function onCharacterEditorMaybeVisible() {
-    if (editorCountPending && isCharacterEditorShowing()) {
-        RA_CountCharTokens();
-    }
-}
-
-askOnChatOpen('card_token_counts', owner => (owner.type === 'character' ? {} : undefined));
-
-/** @type {{ avatar: string, counts: number[], tokenizer: any, key: string | null } | null} */
-let savedCardCounts = null;
-let editedCardCounts = null;
-
-recountShownCard({
-    avatar: () => (menu_type === 'create' ? null : String($('#avatar_url_pole').val() ?? '') || null),
-    take: counts => takeCardCounts(/** @type {any} */ (counts)),
-});
-
-/**
- * Stores the per-text token counts returned by a card save.
- * @param {{ avatar?: string, counts?: number[], tokenizer?: any, key?: string }|null|undefined} counts
- */
-export function takeCardCounts(counts) {
-    if (!counts || typeof counts.avatar !== 'string' || !Array.isArray(counts.counts)) return;
-    editedCardCounts = null;
-    savedCardCounts = { avatar: counts.avatar, counts: counts.counts, tokenizer: counts.tokenizer ?? null, key: typeof counts.key === 'string' ? counts.key : null };
-    countCharTokensWhenVisible();
-}
-
-/**
- * Latest server token counts for the card open in the editor, keyed by counted text.
- * @returns {{ tokenizer: any, key: string | null, counts: Map<string, number> } | null}
- */
-function knownCardCounts() {
-    if (menu_type === 'create') return null;
-    const avatar = String($('#avatar_url_pole').val() ?? '');
-    if (editedCardCounts?.avatar === avatar) return editedCardCounts;
-    const opened = chatOpenPart('card_token_counts');
-    const part = savedCardCounts?.avatar === avatar ? savedCardCounts : (opened?.avatar === avatar ? opened : null);
-    if (!part) return null;
-    const card = charactersStore.get(avatar);
-    if (!card) return null;
-    const texts = cardTokenTexts(card, cardToGreetingsModel(card).greetings);
-    if (!Array.isArray(part.counts) || texts.length !== part.counts.length) return null;
-    return { tokenizer: part.tokenizer ?? null, key: typeof part.key === 'string' ? part.key : null, counts: new Map(texts.map((text, i) => [text, Number(part.counts[i])])) };
-}
-
-/** Counted card fields by input id; true if the field is sent with every prompt (permanent tokens). */
-const COUNTED_FIELDS = Object.freeze({
-    character_name_pole: true,
-    description_textarea: true,
-    greeting_field: false,
-    system_prompt_textarea: false,
-    post_history_instructions_textarea: false,
-    personality_textarea: true,
-    scenario_pole: true,
-    depth_prompt_prompt: true,
-    mes_example_textarea: false,
-});
-
-/**
- * Sums the server's token counts for the current form values; a value with no known count adds 0.
- */
-async function RA_CountCharTokens() {
-    editorCountPending = false;
-    let total_tokens = 0;
-    let permanent_tokens = 0;
-    const known = knownCardCounts();
-    const totalTokenizer = known?.tokenizer ?? null;
-    if (known) takeCountsOf(known.counts, known.tokenizer, known.key);
-
-    for (const [id, isPermanent] of Object.entries(COUNTED_FIELDS)) {
-        const value = String($(document.getElementById(id)).val() ?? '');
-        const tokens = value === '' ? 0 : known?.counts.get(value);
-        if (id === 'character_name_pole' && tokens !== undefined) {
-            const counter = $('[data-token-counter="character_name_pole"]');
-            counter.text(tokens);
-            renderCountBasis(counter, totalTokenizer);
-        }
-        if (tokens === undefined) continue;
-        total_tokens += tokens;
-        permanent_tokens += isPermanent ? tokens : 0;
-    }
-
-    const tokenLimit = Math.max(((main_api !== 'openai' ? max_context : oai_settings.openai_max_context) / 2), 1024);
-    const showWarning = (total_tokens > tokenLimit);
-    $('#result_info_total_tokens').text(total_tokens);
-    renderCountBasis($('#result_info_total_tokens'), totalTokenizer);
-    $('#result_info_permanent_tokens').text(permanent_tokens);
-    $('#result_info_text').toggleClass('neutral_warning', showWarning);
-    $('#chartokenwarning').toggle(showWarning);
-}
 
 //changes input bar and send button display depending on connection status
 function RA_checkOnlineStatus() {
@@ -385,22 +245,4 @@ export function initRossMods() {
             }
         }
     });
-}
-
-/** Freeze the text/count associations before applying a greeting delta.
- * @param {string} avatar
- */
-export function keepCardCountsBeforeGreetingEdit(avatar) {
-    if (String($('#avatar_url_pole').val() ?? '') !== avatar) return;
-    const known = knownCardCounts();
-    editedCardCounts = { avatar, counts: new Map(known?.counts ?? []), tokenizer: known?.tokenizer ?? null, key: known?.key ?? null };
-}
-
-/** @param {{avatar: string, text: string, count: number, tokenizer: any, key?: string}|null} greetingCount */
-export function takeGreetingTokenCount(greetingCount) {
-    if (!greetingCount || editedCardCounts?.avatar !== greetingCount.avatar || !Number.isFinite(greetingCount.count)) return;
-    editedCardCounts.counts.set(greetingCount.text, greetingCount.count);
-    editedCardCounts.tokenizer = greetingCount.tokenizer;
-    editedCardCounts.key = greetingCount.key ?? null;
-    countCharTokensWhenVisible();
 }

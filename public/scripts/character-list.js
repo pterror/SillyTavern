@@ -4,7 +4,7 @@ import { normalizeFav } from './hash-utils.js';
 import { debounce, delay } from './utils.js';
 import { debounce_timeout } from './constants.js';
 import {
-    printListTagFilters, inlineTagView, applyTagsOnCharacterSelect, applyTagsOnGroupSelect,
+    printListTagFilters, inlineTagView, applyTagsOnCharacterSelect,
     searchTagsByName, readTagsForIds, tagQuerySortField, characterTagFilterUi, watchTagFilterBar,
 } from './tags.js';
 import { tagFetchStamp, isFetchedTagIdsCurrent, heldTagIdsRead } from './tag-fetch-stamps.js';
@@ -108,10 +108,6 @@ function characterSorts() {
  * @property {string} [nameStyles] name style key; default LIST_NAME_STYLES
  * @property {false | ListBulkAction[]} [bulk] replaces the default bulk actions (begin, favorite, tag, duplicate, persona,
  *   delete); false disables bulk selection
- * @property {'browser' | 'group'} [rows] row template: character browser, or group editor rows with `rowAction`
- * @property {(entity: Entity) => Record<string, unknown>} [rowFields] extra row fields beyond the character's own
- *   (e.g. member state)
- * @property {(id: string, action: string) => Promise<void>} [rowAction] handler for 'group' rows' actions
  * @property {{ sizes: number[], label: string, size: number }} [pageSizes] page size options, control label and
  *   default size; default: the character list's
  * @property {string} [searchLabel] accessible name of the search box
@@ -213,13 +209,12 @@ const listsShowing = new WeakSet();
 
 /**
  * Creates a paged character list. Search, filters, sort, page, scroll place, saved view and selection persist in
- * `view`. Used by Characters page tabs and the group editor, each per session; call mount() with its hosts.
+ * `view`. Used by Characters page tabs, each per session; call mount() with its hosts.
  * @param {CharacterListOptions} options
  */
 export function createCharacterList({
     view, idPrefix = '', showing, showFavs, showGrid, label, scope, folders = true,
-    sorts: listSorts = [], nameStyles = LIST_NAME_STYLES, bulk: ownBulk, rows: rowsKind = 'browser',
-    rowFields, rowAction, pageSizes, searchLabel,
+    sorts: listSorts = [], nameStyles = LIST_NAME_STYLES, bulk: ownBulk, pageSizes, searchLabel,
 }) {
     let disposed = false;
     /**
@@ -705,7 +700,6 @@ export function createCharacterList({
         savedViews().refresh();
         printListTagFilters(list);
         applyTagsOnCharacterSelect();
-        applyTagsOnGroupSelect();
         listPageSize = pageSize();
         activeListQuery = listQuery(current);
         serverPagedList = true;
@@ -878,7 +872,6 @@ export function createCharacterList({
             ...(folder && item.open === true ? { open: true } : {}),
             count: folder ? `${item.countApprox ? '~' : ''}${item.count ?? 0}` : '',
             tags: folder ? [] : inlineTagView(ids, filter), ...(folder ? { collage: (item.members ?? []).map(characterThumbnail) } : {}),
-            ...rowFields?.(entity),
         };
     }
 
@@ -1039,8 +1032,6 @@ export function createCharacterList({
                 },
             },
             ...(ownBulk ? { bulkActions: ownBulk.map(({ id, label, icon }) => ({ id, label, icon })) } : {}),
-            rowsKind,
-            ...(rowAction ? { rowAction } : {}),
             ...(pageSizes ? { pageSizes: { sizes: pageSizes.sizes, label: pageSizes.label } } : {}),
             controls: {
                 change(changed, typing) {
@@ -1613,7 +1604,7 @@ async function syncCharacters({
 
     if (changed && this_avatar) {
         if (charactersStore.get(this_avatar)) {
-            await selectCharacterByAvatar(this_avatar, { switchMenu: false });
+            await selectCharacterByAvatar(this_avatar);
         } else {
             await Popup.show.text(t`ERROR: The active character is no longer available.`, t`The page will be refreshed to prevent data loss. Press "OK" to continue.`);
             return location.reload();

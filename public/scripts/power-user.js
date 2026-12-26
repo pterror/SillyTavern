@@ -12,7 +12,7 @@ import { printCharactersDebounced, refreshCharacterSearchControls } from './char
 import { chat } from './chat-state.js';
 import { textSettingsChanged } from './chat-text/surface.js';
 import { characters } from './character-store.js';
-import { isMobile, countCharTokensWhenVisible } from './RossAscends-mods.js';
+import { isMobile } from './RossAscends-mods.js';
 import { overlayClipChanged } from './overlay-clip.js';
 import { groups } from './group-store.js';
 import { loadInstructMode } from './instruct-mode.js';
@@ -662,15 +662,6 @@ function toggleMDHotkeyIconDisplay() {
 
 function loadCharListState() {
     document.body.classList.add('charGalleryView');
-    const charInfoPanel = document.getElementById('char-info-panel');
-    if (charInfoPanel) {
-        charInfoPanel.classList.toggle('charInfoFullscreen', power_user.charInfoFullscreen);
-        const infoBtn = document.getElementById('charInfoFullscreenToggle');
-        if (infoBtn) {
-            infoBtn.classList.toggle('fa-expand', !power_user.charInfoFullscreen);
-            infoBtn.classList.toggle('fa-compress', power_user.charInfoFullscreen);
-        }
-    }
 }
 
 function loadMaxContextUnlocked() {
@@ -1033,9 +1024,6 @@ function showAutoSwipe() {
     $('#auto_swipe_blacklist_threshold').val(Number(viewState(AUTO_SWIPE_BLACKLIST_THRESHOLD, 2)));
 }
 
-export function markCharacterEditorCountsStale() {
-    countCharTokensWhenVisible();
-}
 
 jQuery(() => {
     const adjustAutocompleteDebounced = debounce(() => {
@@ -1275,8 +1263,6 @@ jQuery(() => {
         const value = $(this).find(':selected').val();
         power_user.tokenizer = String(value);
         saveSettingsDebounced('power_user.tokenizer');
-
-        markCharacterEditorCountsStale();
     });
 
     $('#send_on_enter').on('change', function () {

@@ -1,4 +1,3 @@
-import { blockWhileFieldEditing } from './character-field-editor.js';
 import { loadChatEditor } from './chat-text/editors.js';
 import { textSettingsChanged } from './chat-text/surface.js';
 import { editingIn, messageEditorSetup } from './message-text.js';
@@ -767,10 +766,6 @@ function setReasoningEventHandlers() {
         }
 
         if (messageBlock.find('.reasoning_editor').length > 0) {
-            return;
-        }
-
-        if (blockWhileFieldEditing()) {
             return;
         }
 

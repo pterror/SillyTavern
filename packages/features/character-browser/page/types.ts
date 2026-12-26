@@ -23,7 +23,6 @@ export type Row = {
     tags: TagChip[];
     /** Pictures of a folder's first characters. */
     collage?: string[];
-    member?: { disabled: boolean; queue: number; existingGroup: boolean };
 };
 // `folder`: the folder the list shows; absent outside a folder.
 export type BrowserView = {
@@ -40,6 +39,3 @@ export type OldPage = {
     // Shows the list outside folders again.
     leaveFolder(this: void): void;
 };
-
-export type MemberAction = 'add' | 'remove' | 'enable' | 'disable' | 'up' | 'down' | 'view' | 'speak';
-export type MemberPorts = { action(this: void, id: string, action: MemberAction): Promise<void> };

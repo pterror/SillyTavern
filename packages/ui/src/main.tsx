@@ -11,24 +11,14 @@ import type {
     TagSuggestion,
 } from '@st/tags/page';
 import { PAGE as TAGS_PAGE } from '@st/tags/protocol';
-import { For, createEffect, createRoot, createSignal, flush, onCleanup, untrack } from 'solid-js';
-import { elementSetup } from '@st/page/element';
+import { createEffect, createRoot, createSignal, onCleanup, untrack } from 'solid-js';
 import type { PageConnection } from '@st/page/connection';
 import { TextBox, createTextBox } from '@st/page/text-box';
 import type { TextBoxPorts } from '@st/page/text-box';
 import { EditorLayer } from '@st/page/editor-layer';
 import { ExpandedText } from '@st/page/expanded-text';
-import { ChatOverrides } from '@st/character-browser/page';
-import type { Overrides, OverridePorts } from '@st/character-browser/page';
-import { ask, DialogSurface, parkTabDialogs } from '@st/page/dialog';
+import { DialogSurface, parkTabDialogs } from '@st/page/dialog';
 import {
-    CharacterField,
-    CharacterFieldControls,
-    createCharacterField,
-    GroupEditor,
-    MissingMembers,
-    createGroupEditor,
-    GroupRows,
     BulkControls,
     BulkTags,
     createBulkTags,
@@ -49,15 +39,10 @@ import {
 import type {
     OldPage as CharacterBrowserOldPage,
     ControlPorts,
-    GroupEditorPorts,
-    FieldConfig,
-    FieldPorts,
-    FieldView,
     ActionPorts,
     BulkTagPorts,
     BulkTagView,
     BulkItem,
-    MemberAction,
     MenuRow,
 } from '@st/character-browser/page';
 import { localStorageOrNull, presetsCompat, recentStore } from '@st/presets/drawer';
@@ -130,8 +115,6 @@ import { repliesCompat } from '@st/replies/old-page';
 import type { OldPage as RepliesOldPage } from '@st/replies/old-page';
 import { activationsCompat } from '@st/activations/old-page';
 import type { OpenedPanel, OldPage as ActivationsOldPage } from '@st/activations/page';
-import { listenToButtons as listenToUsageStatsButtons } from '@st/usage-stats/old-page';
-import type { Buttons as UsageStatsButtons, OldPage as UsageStatsOldPage } from '@st/usage-stats/old-page';
 import { UsageStats } from '@st/usage-stats/page';
 import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
 import { Characters } from '@st/characters/page';
@@ -158,17 +141,14 @@ import { PAGE as PERSONAS_PAGE } from '@st/personas/protocol';
 import { Worldbuilding, worldbuildingCompat } from '@st/worldbuilding/page';
 import type { OldPage as WorldbuildingOldPage } from '@st/worldbuilding/page';
 import { PAGE as WORLDBUILDING_PAGE } from '@st/worldbuilding/protocol';
-import { render, Portal } from '@solidjs/web';
+import { render } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 
 // Host elements for a character list and the old-page ports it calls. `bulk` is absent for a list without bulk
-// selection; `bulkActions` replace the character list's defaults. `rowsKind: 'group'` draws group editor rows, whose
-// member actions go to `rowAction`. `pageSizes`: offered page sizes and the control's label.
+// selection; `bulkActions` replace the character list's defaults. `pageSizes`: offered page sizes and the control's label.
 export type CharacterListHosts = {
     bulk?: HTMLElement;
     bulkActions?: BulkItem[];
-    rowsKind?: 'browser' | 'group';
-    rowAction?: (id: string, action: MemberAction) => Promise<void>;
     pageSizes?: { sizes: number[]; label: string };
     actions: ActionPorts;
     rows: HTMLElement;
@@ -187,27 +167,6 @@ export type StartOptions = {
     userText: NonNullable<Kit['userText']>;
     /** Draws an editor of a shared document as chat edits a message, for the kit's `UserTextEditor`. */
     userTextEditor: NonNullable<Kit['userTextEditor']>;
-    groupLists: {
-        editor: {
-            host: HTMLElement;
-            missing: HTMLElement;
-            old: GroupEditorPorts;
-            input: InputPorts;
-            tags: AssignedPorts;
-        };
-    };
-    characterFields: {
-        hosts: FieldConfig[];
-        ports: FieldPorts;
-        ready(): void;
-        remember(panel: HTMLElement): () => void;
-        attach(element: HTMLElement): void;
-    };
-    characterTags: {
-        inputHost: HTMLElement;
-        input: InputPorts;
-        tags: AssignedPorts;
-    };
     tagManager: {
         // Fills the tag manager page while it is drawn: `show` now and after each change, until `stop`.
         attach(show: (view: ManagerView) => void): { ports: ManagerPorts; stop(): void };
@@ -223,7 +182,6 @@ export type StartOptions = {
     swipes: OldPage;
     activations: ActivationsOldPage;
     replies: RepliesOldPage;
-    usageStats: UsageStatsOldPage;
     chats: OldChats;
     recentHistory: {
         // A message's date in the user's date format.
@@ -271,7 +229,6 @@ export type StartOptions = {
         tgTop: HTMLElement;
         tgSamplers: HTMLElement;
         tgCfg: HTMLElement;
-        usageStats: UsageStatsButtons;
         // `main` gets class `tab-shows-<kind>` for the active tab's kind; tab groups draw in `tabStrip`. `home` and
         // `pageTabs` are the old launcher and page-tab hosts, and `chat` the old chat, all hidden.
         main: HTMLElement;
@@ -544,15 +501,9 @@ export function start(options: StartOptions) {
                 surfaces.openMenu(anchor, [edit, ...going, ...menuCommands], new Set(first ? [first.id] : []));
             },
         };
-        const memberPorts = {
-            action: (id: string, action: MemberAction) => hosts.rowAction?.(id, action) ?? Promise.resolve(),
-        };
-        const Rows = (props: { host?: HTMLElement }) =>
-            hosts.rowsKind === 'group' ? (
-                <GroupRows browser={browser} actions={rowActions} old={memberPorts} />
-            ) : (
-                <BrowserRows browser={browser} actions={rowActions} host={props.host} />
-            );
+        const Rows = (props: { host?: HTMLElement }) => (
+            <BrowserRows browser={browser} actions={rowActions} host={props.host} />
+        );
         const Pagination = (props: { id: string }) => (
             <BrowserPagination
                 browser={browser}
@@ -621,29 +572,6 @@ export function start(options: StartOptions) {
             },
         };
     };
-    const characterFields = new Map<string, ReturnType<typeof createCharacterField>>();
-    for (const config of options.characterFields.hosts) {
-        const state = createCharacterField();
-        characterFields.set(config.id, state);
-        const props = { config, state, old: options.characterFields.ports };
-        mount(config.controls, () => <CharacterFieldControls {...props} />);
-        mount(config.host, () => <CharacterField {...props} />);
-    }
-    const characterTags = createAssigned();
-    const [characterTagSession, setCharacterTagSession] = createSignal(0);
-    mount(options.characterTags.inputHost, () => (
-        <For each={[characterTagSession()]}>
-            {() =>
-                toElement(
-                    viewOf(AssignTags, {
-                        list: characterTags,
-                        input: options.characterTags.input,
-                        tags: options.characterTags.tags,
-                    }),
-                )
-            }
-        </For>
-    ));
     // Draws a kit dialog over the page until it answers.
     const askKit = <A,>(draw: (answer: (value: A) => void) => View): Promise<A> =>
         new Promise((resolve) => {
@@ -662,27 +590,6 @@ export function start(options: StartOptions) {
                 ),
             );
         });
-    const groupEditor = createGroupEditor();
-    const groupTags = createAssigned();
-    mount(options.groupLists.editor.host, () => (
-        <GroupEditor
-            state={groupEditor}
-            old={options.groupLists.editor.old}
-            worlds={() => worldbuilding.worlds()?.map((world) => world.name) ?? []}
-            tags={() =>
-                toElement(
-                    viewOf(AssignTags, {
-                        list: groupTags,
-                        input: options.groupLists.editor.input,
-                        tags: options.groupLists.editor.tags,
-                    }),
-                )
-            }
-        />
-    ));
-    mount(options.groupLists.editor.missing, () => (
-        <MissingMembers state={groupEditor} old={options.groupLists.editor.old} />
-    ));
     const { backgroundLayer, backgroundAnimation } = options.containers;
     pages[BACKGROUNDS_PAGE.id] = {
         label: options.t('Backgrounds'),
@@ -834,12 +741,6 @@ export function start(options: StartOptions) {
                 }),
             ),
     };
-    listenToUsageStatsButtons(
-        options.containers.usageStats,
-        options.usageStats,
-        (of) => showInPage(USAGE_STATS_PAGE.id, 'usageStats.open', of),
-        options.t,
-    );
 
     const worldbuilding = worldbuildingCompat(client, tabs.openPage, options.worldbuilding);
     pages[WORLDBUILDING_PAGE.id] = {
@@ -1221,43 +1122,6 @@ export function start(options: StartOptions) {
                 return mountCharacterList(hosts, session === undefined ? oldTab : sessionTab(session), drawn);
             },
         },
-        groupLists: {
-            editor: groupEditor,
-            tags: groupTags,
-            async confirm(action: 'delete' | 'restore') {
-                return (
-                    (await ask(
-                        {
-                            kind: 'confirm',
-                            message: options.t(action === 'delete' ? 'Delete the group?' : 'Restore the group avatar?'),
-                            detail: options.t(
-                                action === 'delete'
-                                    ? 'This also deletes all chats with this group.'
-                                    : 'Your custom image will be replaced with a collage.',
-                            ),
-                        },
-                        options.t,
-                    )) !== null
-                );
-            },
-            // Redraws `members` (from `characterLists.mount`) in a popout.
-            popout(host: HTMLElement, members: ReturnType<typeof mountCharacterList>) {
-                return mount(host, () => (
-                    <>
-                        <div class="group_pagination">
-                            <members.Pagination id="group-popout-page-size" />
-                        </div>
-                        <div
-                            class="rm_group_members overflowYAuto flex-container"
-                            data-empty-text={options.t('Group is empty.')}
-                        >
-                            <members.Rows />
-                            <MissingMembers state={groupEditor} old={options.groupLists.editor.old} popout />
-                        </div>
-                    </>
-                ));
-            },
-        },
         textBox(host: HTMLElement, initial: string, placeholder: string, old: TextBoxPorts) {
             const state = createTextBox(initial);
             const dispose = mount(host, () => <TextBox state={state} placeholder={placeholder} old={old} />);
@@ -1307,109 +1171,13 @@ export function start(options: StartOptions) {
                         host={host}
                         title={options.t('Restore')}
                         close={close}
-                        attach={(host) => options.characterFields.attach(host)}
+                        attach={(host) => (document.getElementById('movingDivs') ?? document.body).append(host)}
                     >
                         {body()}
                     </EditorLayer>
                 ),
             );
             return { close, closed };
-        },
-        chatOverrides(initial: Overrides, group: boolean, ports: OverridePorts): Promise<Overrides | null> {
-            return new Promise((resolve) => {
-                const host = document.createElement('div');
-                document.body.append(host);
-                let finished = false;
-                const dispose = mount(host, () => (
-                    <ChatOverrides
-                        initial={initial}
-                        group={group}
-                        ports={ports}
-                        answer={(answer) => {
-                            if (finished) return;
-                            finished = true;
-                            dispose();
-                            host.remove();
-                            resolve(answer);
-                        }}
-                    />
-                ));
-            });
-        },
-        characterFields: {
-            show(id: string, view: FieldView) {
-                characterFields.get(id)?.show(view);
-            },
-            confirmDiscard: async (message: string, detail: string) =>
-                (await ask({ kind: 'confirm', message, detail }, options.t)) !== null,
-            expand(panel: HTMLElement, canClose: () => boolean, closed: () => void) {
-                const home = document.createElement('div');
-                home.className = 'char_info_tab_panel_placeholder tab-contents';
-                const layerHost = document.createElement('div');
-                document.body.append(layerHost);
-                let layerElement: HTMLElement | undefined;
-                let finished = false;
-                const restore = () => {
-                    if (finished) return;
-                    finished = true;
-                    const keep = options.characterFields.remember(panel);
-                    home.replaceWith(panel);
-                    panel.classList.remove('maximized');
-                    stopLayer();
-                    layerElement?.remove();
-                    layerHost.remove();
-                    stopHome();
-                    keep();
-                    closed();
-                };
-                const keep = options.characterFields.remember(panel);
-                panel.replaceWith(home);
-                panel.classList.add('maximized');
-                const stopHome = mount(home, () => (
-                    <>
-                        <div>{options.t('This field is open in the expanded editor.')}</div>
-                        <button type="button" class="menu_button menu_button_icon" onClick={restore}>
-                            {options.t('Restore')}
-                        </button>
-                    </>
-                ));
-                const stopLayer = mount(layerHost, () => (
-                    <Portal mount={document.getElementById('movingDivs') ?? document.body}>
-                        <div
-                            class="editorLayer"
-                            ref={elementSetup<HTMLElement>((element) => {
-                                layerElement = element;
-                                options.characterFields.attach(element);
-                                return focusActions.attach(element, {
-                                    cancel: () => {
-                                        if (!canClose()) return false;
-                                        restore();
-                                    },
-                                });
-                            })}
-                        >
-                            <div class="editorLayerBar">
-                                <button
-                                    type="button"
-                                    class="editorLayerClose menu_button fa-solid fa-minimize"
-                                    title={options.t('Restore')}
-                                    aria-label={options.t('Restore')}
-                                    onClick={restore}
-                                />
-                            </div>
-                            <div class="editorLayerBody">{panel}</div>
-                        </div>
-                    </Portal>
-                ));
-                keep();
-                return { close: restore };
-            },
-        },
-        characterTags: {
-            show(view: Parameters<typeof characterTags.show>[0], session: number) {
-                flush(() => setCharacterTagSession(session));
-                characterTags.show(view);
-            },
         },
         tagManager: {
             open: () => tabs.openPage(TAGS_PAGE.id),
