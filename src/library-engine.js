@@ -20,7 +20,7 @@ import { FIELD, HASH, HISTORY_PICTURE_FIELD, LISTS, LISTS_FIELD, NAME_STYLE_FIEL
 import { assignThumbnails, cropOf, thumbnailsOf } from './thumbnail-urls.js';
 import { imageThumbnails } from './image-entities.js';
 import { committing } from './action-memory.js';
-import { readableOf } from './damaged.js';
+import { BrokenCard, DamagedItem, readableOf } from './damaged.js';
 import { bookKey } from './world-info-keys.js';
 import { wellFormed } from './well-formed.js';
 import { LIBRARY_LABELS, cursorWeights, cursorWeightsOf, searchClauses } from './search-clauses.js';
@@ -299,12 +299,36 @@ const LIST_NAMES = new Map(Object.entries(LIST).map(([k, v]) => [v, k]));
  * Assembles the card from `entity`'s stored values, with `book` as its `character_book`.
  * @param {StoredEntity} entity
  * @param {Record<string, unknown> | undefined} book
- * @returns {object}
+ * @returns {Record<string, any>}
+ * @throws {DamagedItem} `BrokenCard` when they make none
  */
 function cardWithBook(entity, book) {
-    const parts = cardParts(entity);
-    if (book !== undefined) parts.extra.push({ path: CHARACTER_BOOK_PATH, value: JSON.stringify(book) });
-    return assembleCard(parts);
+    // Not in the `try`: a damaged entity throws its own error.
+    const { id } = entity;
+    if (entity.damaged) void entity.values;
+    try {
+        const parts = cardParts(entity);
+        if (book !== undefined) parts.extra.push({ path: CHARACTER_BOOK_PATH, value: JSON.stringify(book) });
+        return /** @type {Record<string, any>} */ (assembleCard(parts));
+    } catch (error) {
+        throw new BrokenCard(id, error);
+    }
+}
+
+/**
+ * `read()`, or null when it needs something damaged.
+ * @template T
+ * @param {() => T} read
+ * @returns {T | null}
+ */
+function unlessDamaged(read) {
+    try {
+        return read();
+    } catch (error) {
+        if (!(error instanceof DamagedItem)) throw error;
+        console.warn(error.message);
+        return null;
+    }
 }
 
 /**
@@ -1344,7 +1368,7 @@ export class LibraryEngine {
      * extra books, and the tag keys.
      * @param {(bigint | null)[]} ids
      * @param {readonly string[]} keys as `cardFieldsHolding` takes them
-     * @param {{ lore?: boolean, shown?: boolean }} [o] `shown`: null for a damaged character instead of throwing
+     * @param {{ lore?: boolean, shown?: boolean }} [o] `shown`: null for a damaged character or a broken card instead of throwing
      * @returns {Promise<({ card: Record<string, any>, extraBooks: string[], tagKeys: string[] } | null)[]>}
      */
     async cardsWith(ids, keys, { lore = false, shown = false } = {}) {
@@ -1354,7 +1378,9 @@ export class LibraryEngine {
         });
         return Promise.all(entities.map(async e => {
             if (!e || (shown && e.damaged)) return null;
-            const card = withV2FieldsOnTop(cardWithBook(e, undefined));
+            const stored = shown ? unlessDamaged(() => cardWithBook(e, undefined)) : cardWithBook(e, undefined);
+            if (stored === null) return null;
+            const card = withV2FieldsOnTop(stored);
             return { card, extraBooks: lore ? await this.extraBooksOf(e) : [], tagKeys: lore ? (await this.tagKeys([e]))[0] : [] };
         }));
     }
@@ -1594,12 +1620,14 @@ export class LibraryEngine {
 
     /**
      * @param {StoredEntity[]} entities characters
+     * @returns {Promise<Record<string, unknown>[]>} a `damagedItem` for one whose card is broken
      */
     async characterRows(entities) {
         const tagKeys = await this.tagKeys(entities, { shown: true });
         const stats = await this.chatStats(entities.map(e => e.id));
-        return entities.map((e, i) => {
-            const card = assembleCard(cardParts(e));
+        return Promise.all(entities.map((e, i) => {
+            const card = unlessDamaged(() => cardWithBook(e, undefined));
+            if (card === null) return this.damagedItem(e.id);
             const values = cardListValues(card);
             /** @type {Record<string, unknown>} */
             const row = { shallow: true, id: String(e.id), avatar: e.key };
@@ -1619,7 +1647,7 @@ export class LibraryEngine {
             const allow = e.values.find(v => v.field === FIELD.allow_global_styles);
             if (allow?.json !== undefined) row.allow_global_styles = !!JSON.parse(allow.json);
             return row;
-        });
+        }));
     }
 
     /**
