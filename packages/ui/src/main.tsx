@@ -624,7 +624,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
         return session === null ? pageWindow.home : pageWindow.client(session);
     };
     // As do the styles of those present in its chat.
-    mountCardStyles(document, activeClient, options.chats.cardStyles);
+    mountCardStyles(document, activeClient);
     mountIn(backgroundLayer, () => <BackgroundLayer element={backgroundLayer} client={activeClient} />, windowTab);
     mount(backgroundAnimation, () => <AnimationOption />);
 

@@ -15,7 +15,7 @@ export const BOX_VIEW = 'chats.box';
 export const EDITS_VIEW = 'chats.edits';
 // What the states of that line change (`ChangesView`).
 export const CHANGES_VIEW = 'chats.changes';
-// The creator's notes whose styles apply to the whole app while the tab is active (`CardStylesView`).
+// The styles that cards give the whole app while the tab is active (`CardStylesView`).
 export const CARD_STYLES_VIEW = 'chats.cardStyles';
 
 // Held while pictures, videos and sounds of other sites load in the messages.
@@ -376,8 +376,8 @@ export type About = { name: Data | null; isGone: boolean };
 // a persona that is set is under the `PRESENT` key it would have.
 export type ChangesView = { history: string; changes: Change[]; about: Record<string, About> } | null;
 
-// Of those present whose styles the user allows, and only notes that may have some.
-export type CardStylesView = { cards: { avatar: string; notes: string }[] } | null;
+// Of those present whose styles the user allows.
+export type CardStylesView = { css: string } | null;
 
 /**
  * How the root's reader and editor draw a message or the unsent text (public/scripts/chat-text/message-drawing.js).

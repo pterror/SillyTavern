@@ -105,7 +105,7 @@ export function startNewUi({ messages, settingsStored, worldbuilding, presets, t
         characters: charactersPage,
         characterEditor: characterEditorPage,
         chats: {
-            query, post, importFile, attach, settingsStored, cardStyles: messages.cardStyles,
+            query, post, importFile, attach, settingsStored,
             async generated(body) {
                 await settingsStored();
                 return generated(body);

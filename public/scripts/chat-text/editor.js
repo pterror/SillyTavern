@@ -1,5 +1,4 @@
 import {
-    autocomplete as cmAutocomplete,
     commands as cmCommands,
     grammarLanguage,
     rulesChanged,
@@ -33,7 +32,6 @@ import { editorTooltips } from './tooltips.js';
 import { formatBar } from './format-bar.js';
 
 const { EditorView, drawSelection, placeholder: placeholderText, keymap } = cmView;
-const { completionStatus } = cmAutocomplete;
 const { history, historyKeymap, defaultKeymap, deleteCharForward, undo, redo, selectAll } = cmCommands;
 const { openSearchPanel, findNext, findPrevious, selectSelectionMatches, selectNextOccurrence, gotoLine } = cmSearch;
 const { Compartment, StateField } = cmState;
@@ -249,12 +247,6 @@ export function commandKeys(view, byId) {
 function focusedEditor() {
     const at = document.activeElement?.closest('.cm-editor');
     return at instanceof HTMLElement ? EditorView.findFromDOM(at) : null;
-}
-
-/** @returns {boolean} whether the focused editor shows completions; they take Enter and the arrow keys */
-export function focusedSuggesting() {
-    const view = focusedEditor();
-    return view !== null && completionStatus(view.state) === 'active';
 }
 
 /**
