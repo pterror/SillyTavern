@@ -24,6 +24,8 @@ export type Kind = {
     readonly title: (told: Told) => Text;
     /** What applies because of it, if `title` doesn't say that by itself. */
     readonly applying?: (told: Told) => Text;
+    /** Whether it says nothing yet, so that it shows only while it is open. */
+    readonly isBlank?: (told: Told) => boolean;
     /** Controls for its value, changing it as they are used; without them it can only be taken away. */
     readonly controls?: (props: ControlProps) => View;
 };
@@ -62,9 +64,8 @@ const firstLineOf = (value: unknown): Data => {
 
 const noteText = (note: unknown): Data => firstLineOf((note as Partial<NoteHeld> | undefined)?.text ?? '');
 const noteTitle = ({ value, above }: Told): Text => {
-    if (value === undefined) return text`Note ends here: ${noteText(above)}`;
-    const first = noteText(value);
-    if (first === '') return text`New note`;
+    const [first, before] = [noteText(value), noteText(above)];
+    if (first === '') return before === '' ? text`New note` : text`Note ends here: ${before}`;
     return (value as Partial<NoteHeld>).off === true ? text`Note, turned off: ${first}` : text`Note: ${first}`;
 };
 
@@ -235,7 +236,7 @@ export const PLAIN: Readonly<Record<string, { readonly label: Text; readonly fre
     cfg_groupchat_individual_chars: { label: text`Guidance by each character’s own settings`, fresh: true },
 };
 const plainTitle = ({ key, value }: Told): Text => {
-    const label = Object.hasOwn(PLAIN, key) ? PLAIN[key]!.label : text`${key as Data}`;
+    const { label } = PLAIN[key]!;
     if (value === undefined) return text`${label}: ends here`;
     const first = firstLineOf(value);
     return first === '' ? label : text`${label}: ${first}`;
@@ -243,10 +244,11 @@ const plainTitle = ({ key, value }: Told): Text => {
 
 const settingTitle = ({ value, name }: Told): Text =>
     value === undefined ? text`No longer set from here on: ${name}` : text`Setting: ${name}`;
-/** What a statement (`src/settings-cascade.js`) sets, by its key `stmt:<aspect>:<setting>`. */
+/** The setting a statement (`src/settings-cascade.js`) is about, by its key `stmt:<aspect>:<setting>`. */
+const settingOf = (key: string) => key.split(':').slice(2).join(':');
 const settingName = (page: ChatPage, key: string, value: unknown): Text => {
-    const setting = key.split(':').slice(2).join(':');
-    const label = page.ports.settingLabel(setting) ?? text`${setting as Data}`;
+    const setting = settingOf(key);
+    const label = page.ports.settingLabel(setting) ?? text``;
     const to = (value as { value?: unknown } | undefined)?.value;
     const persona = setting === 'persona' ? page.changes.about(`${PRESENT}${String(to)}`)?.name : null;
     const shown = persona ?? firstLineOf(to);
@@ -268,7 +270,14 @@ function SettingControls(props: ControlProps): View {
 }
 
 const KINDS: readonly (readonly [beginning: string, kind: Kind])[] = [
-    ['note:', { title: noteTitle, controls: NoteControls }],
+    [
+        'note:',
+        {
+            title: noteTitle,
+            isBlank: ({ value, above }) => noteText(value) === '' && noteText(above) === '',
+            controls: NoteControls,
+        },
+    ],
     [
         PRESENT,
         {
@@ -291,10 +300,14 @@ const KINDS: readonly (readonly [beginning: string, kind: Kind])[] = [
         },
     ],
 ];
-const OTHER: Kind = { title: plainTitle, controls: ValueControls };
+const PLAIN_KIND: Kind = { title: plainTitle, controls: ValueControls };
 
-/** Any key has one, so nothing that applies goes unseen. */
-export const kindOf = (key: string): Kind => KINDS.find(([beginning]) => key.startsWith(beginning))?.[1] ?? OTHER;
+/** Null for what the app doesn't know, such as what an imported chat holds for another app: its key is never shown. */
+export const kindOf = (page: ChatPage, key: string): Kind | null => {
+    if (Object.hasOwn(PLAIN, key)) return PLAIN_KIND;
+    if (key.startsWith(STATEMENT) && page.ports.settingLabel(settingOf(key)) === null) return null;
+    return KINDS.find(([beginning]) => key.startsWith(beginning))?.[1] ?? null;
+};
 
 const UNKNOWN = {
     [PRESENT]: text`Somebody unknown`,

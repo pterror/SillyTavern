@@ -112,7 +112,7 @@ function mount(
         characters: () => async () => [{ id: '8', name: data('Oren') }],
         lorebooks: () => [],
         editCharacter: async (character) => void did.push(['editCharacter', character]),
-        settingLabel: () => null,
+        settingLabel: (setting) => (setting === 'temp' ? text`Temperature` : null),
         undoDelete: (_client, history, deleted) => answer('undoDelete', { history, deleted }),
         brought: () => null as never,
         versions: () => null as never,
@@ -344,6 +344,62 @@ test('a note shows where it was set, and is taken back from there on, with Undo'
     await vi.waitFor(() =>
         expect(did.at(-1)).toEqual(['chats.hold', { history: '1', at: 'b', set: { 'note:n': note }, how: 'inPlace' }]),
     );
+});
+
+test('what a start holds shows only while it is open, and what applies is listed on request', async () => {
+    const changes: Change[] = [
+        { at: null, key: 'present:7', value: { order: 0 } },
+        { at: null, key: 'note:n', value: { text: 'It rains.' } },
+    ];
+    const { article, host, page } = mount(LINE, { changes });
+    expect(host.textContent).not.toMatch(/is here|It rains/);
+    page().open({ is: 'applying', at: 'c' });
+    flush();
+    use(document, 'Note: It rains.');
+    flush();
+    expect(buttons(article(0))).toContain('Note: It rains.');
+    expect(buttons(article(0))).not.toContain('Mira is here');
+    use(article(0), 'Note: It rains.');
+    flush();
+    expect(buttons(article(0))).not.toContain('Note: It rains.');
+    page().begin(null, 'note:new', { position: 'chat' });
+    flush();
+    expect(buttons(article(0))).toContain('New note');
+    use(article(0), 'New note');
+    flush();
+    expect(buttons(article(0))).not.toContain('New note');
+});
+
+test('keys the app does not know and notes without a text are never shown', () => {
+    const held = (at: string | null): Change[] => [
+        { at, key: 'variables', value: {} },
+        { at, key: 'persona', value: 'user-default.png' },
+        { at, key: 'stmt:value:unheard_of', value: { value: 1 } },
+        { at, key: 'stmt:value:temp', value: { value: 2 } },
+        { at, key: 'note:n', value: { position: 'chat' } },
+    ];
+    for (const at of [null, 'b']) {
+        const { host, page } = mount(LINE, { changes: held(at) });
+        page().open({ is: 'applying', at: 'c' });
+        flush();
+        expect(document.body.textContent).not.toMatch(/variables|user-default|unheard_of|New note/);
+        expect(buttons(document)).toContain('Setting: Temperature: 2');
+        expect(buttons(host.querySelector('[role=article]')!)).not.toContain('Setting: Temperature: 2');
+        for (const cleanup of cleanups.splice(0)) cleanup();
+    }
+});
+
+test('emptying a note shows where the note ends', () => {
+    const { article, page } = mount(LINE, {
+        changes: [
+            { at: 'a', key: 'note:n', value: { text: 'It rains.' } },
+            { at: 'b', key: 'note:n', value: { text: '' } },
+        ],
+    });
+    expect(buttons(article(1))).toContain('Note ends here: It rains.');
+    page().open({ is: 'applying', at: 'c' });
+    flush();
+    expect(document.body.textContent).toContain('Nothing is set on this line.');
 });
 
 test('people come, are muted and go at a state, with Undo', async () => {

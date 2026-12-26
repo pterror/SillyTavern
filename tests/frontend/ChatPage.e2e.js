@@ -421,6 +421,10 @@ test('somebody is added and asked by a command, a scenario applies, and other co
         expect(prompt).not.toContain('/setvar');
 
         await page.reload();
+        await expect(messages).toHaveCount(2);
+        await expect(messages.first().getByRole('button', { name: /^Oren is here/ })).toBeHidden();
+        await boxMenu('What applies here');
+        await page.getByRole('button', { name: 'Oren', exact: true }).filter({ visible: true }).last().click();
         await expect(messages.first().getByRole('button', { name: /^Oren is here/ })).toBeVisible();
     } finally {
         await chat.close();
