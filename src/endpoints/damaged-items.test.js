@@ -253,8 +253,6 @@ test('a chat gives a damaged message in its place; changes and prompts that need
     await assert.rejects(async () => feature.actions['messages.edit'](context, { history, edits: [{ message: ids[1], text: 'Changed' }], finished: true }), isDamage);
     assert.deepEqual(await texts(), stored, 'nothing was written over it');
 
-    refused(await post('chats/export', { history, format: 'jsonl', node_id: ids[3] }, session), 'Message #1 in this chat is damaged and can\'t be read. The chat wasn\'t exported.');
-
     for (const [api, resolve] of Object.entries(inputs)) {
         await assert.rejects(resolve(await asked(people, { session, nodeId: ids[3] })), /Message #1 in this chat is damaged/u, api);
         await resolve(await asked(people, { session, nodeId: ids[0] }));

@@ -1,8 +1,7 @@
 import express from 'express';
 import { requireSessionHeader } from '../request-session.js';
 import { promptFailure } from '../damaged.js';
-import { generationEntryOf } from '../generation-stop.js';
-import { storeUnsaved, unstoredReply } from '../assistant-reply-persist.js';
+import { unstoredReply } from '../assistant-reply-persist.js';
 import { readReasoningFormat } from '../reply-reasoning.js';
 import { idIn, reachedConnectionFor, readSettingsFor, settingsContextOf } from '../settings-reads.js';
 import { apiOf, connectionFor } from '../connection.js';
@@ -16,7 +15,7 @@ import { previewNames } from './macros.js';
 import { rawPrompt } from '../raw-prompt.js';
 import { chatContext, chatSettings, pointOfReply } from '../chat-request.js';
 import { messageAsked, promptAsked } from '../reply-turn.js';
-import { handleGenerationDiscard, handleGenerationStop, likelySpeaker, roundOf, startRound } from '../rounds.js';
+import { likelySpeaker, startRound } from '../rounds.js';
 import { writeBack } from '../token-count-store.js';
 import { carriedSettings } from './settings.js';
 
@@ -37,28 +36,6 @@ const GENERATORS = Object.freeze({
     novel: generateNovel,
     koboldhorde: generateHorde,
 });
-
-/**
- * @param {string} id
- * @param {string|undefined} handle
- * @returns {Promise<{state: 'unknown'|'saved'|'failed', reply?: import('../assistant-reply-persist.js').ReplyAnswer, reason?: string}>}
- */
-export async function retryGenerationStore(id, handle) {
-    const entry = generationEntryOf(id, handle);
-    if (!entry || entry.discarded) {
-        return { state: 'unknown' };
-    }
-    if (entry.persisted) {
-        return { state: 'saved', reply: entry.persisted };
-    }
-    const unsaved = entry.unsaved;
-    if (!unsaved) {
-        return { state: 'unknown' };
-    }
-    await storeUnsaved(entry);
-    if (entry.discarded) return { state: 'unknown' };
-    return entry.persisted ? { state: 'saved', reply: entry.persisted } : { state: 'failed', reason: unsaved.reason };
-}
 
 export const router = express.Router();
 
@@ -101,19 +78,10 @@ export async function generateTurn(request, response) {
     await GENERATORS[target.api](request, response);
 }
 
-// The answer is the round's first turn; `X-ST-Turn` says whether others may follow, which `/round` answers.
+// The answer is the first turn of the round.
 router.post('/generate', requireSessionHeader, applyCarriedSettings, async function (request, response) {
     const turn = await startRound(request, generateTurn).turn(0);
     turn?.response.answer(response);
-});
-
-// Turn `n` of a round, once it starts, from its beginning; 204 when the round ended before it.
-router.get('/round/:id/:n', async function (request, response) {
-    const round = roundOf(request.params.id, request.user?.profile?.handle);
-    if (!round) return response.status(404).json({ error: 'unknown_round' });
-    const turn = await round.turn(Number(request.params.n));
-    if (!turn) return response.sendStatus(204);
-    turn.response.answer(response);
 });
 
 router.post('/prompt', requireSessionHeader, applyCarriedSettings, async function (request, response) {
@@ -142,17 +110,7 @@ router.post('/prompt', requireSessionHeader, applyCarriedSettings, async functio
     }
 });
 
-router.post('/generate/stop/:id', handleGenerationStop);
-router.post('/generate/discard/:id', handleGenerationDiscard);
 router.get('/generate/resume/:id', handleGenerationResume);
-
-router.post('/store/:id', async function (request, response) {
-    const result = await retryGenerationStore(request.params.id, request.user?.profile?.handle);
-    if (result.state === 'unknown') {
-        return response.status(404).json(result);
-    }
-    return response.json(result);
-});
 
 /**
  * Request builders by `main_api` for a reply to given text; no chat is included.

@@ -10,7 +10,7 @@ import { inLastRound } from '../public/scripts/reply-round.js';
 import { chatContext, chatSettings, pointOfReply } from './chat-request.js';
 import { storeUnsaved } from './assistant-reply-persist.js';
 import { promptFailure } from './damaged.js';
-import { closeGenerationStop, discardGenerationById, dropGeneration, openGenerationStop, stopGenerationById } from './generation-stop.js';
+import { closeGenerationStop, dropGeneration, openGenerationStop, stopGenerationById } from './generation-stop.js';
 import { greetingShown } from './pending-first-message.js';
 import { CHOOSING, NotInLibrary, REPLY_RULE_SETTINGS, presentAt, presentIds, replyRulesOf } from './present.js';
 import { nextSpeakers, SpeakerUnknown } from './next-speakers.js';
@@ -754,35 +754,4 @@ export async function stopRound(id, handle) {
     const asked = round.turns.find(turn => turn.entry.id === id) ?? current;
     const [stopped] = await Promise.all([...new Set([asked, current])].map(turn => stopGenerationById(turn.entry.id, handle)));
     return { ...stopped, turn: round.turns.length - 1 };
-}
-
-/**
- * Stops the round a generation is a turn of and deletes the generation's reply.
- * @param {string} id
- * @param {string | undefined} handle
- */
-export async function discardInRound(id, handle) {
-    const round = roundOf(id, handle);
-    // The user has replied to it already.
-    if (round && round.current.into !== null) return stopRound(id, handle);
-    if (round) endAfterTurn(round);
-    return discardGenerationById(id, handle);
-}
-
-/**
- * @param {import('express').Request} request
- * @param {import('express').Response} response
- */
-export async function handleGenerationStop(request, response) {
-    const result = await stopRound(request.params.id, request.user?.profile?.handle);
-    return response.status(result.state === 'unknown' ? 404 : 200).json(result);
-}
-
-/**
- * @param {import('express').Request} request
- * @param {import('express').Response} response
- */
-export async function handleGenerationDiscard(request, response) {
-    const result = await discardInRound(request.params.id, request.user?.profile?.handle);
-    return response.status(result.state === 'unknown' ? 404 : result.state === 'failed' ? 500 : 200).json(result);
 }

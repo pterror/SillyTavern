@@ -10,7 +10,8 @@ import express from 'express';
 import { write as writeCard } from '../../character-card-parser.js';
 import '../../fetch-patch.js';
 import { streamAsSetting } from '../../../tests/util/stream-as-setting.js';
-import { handleGenerationDiscard, handleGenerationStop } from '../../rounds.js';
+import { dropGeneration } from '../../generation-stop.js';
+import { entryOf, noteGeneration, stopGeneration } from '../../../tests/util/generation-entries.js';
 import { routerWithGenerate } from '../../../tests/util/router-with-generate.js';
 import { test } from 'bun:test';
 
@@ -127,8 +128,8 @@ function startApp(router) {
         next();
     });
     app.use(streamAsSetting());
-    app.post('/generate/stop/:id', handleGenerationStop);
-    app.post('/generate/discard/:id', handleGenerationDiscard);
+    app.use(noteGeneration);
+    app.post('/generate/stop/:id', stopGeneration);
     app.use('/', router);
     const server = app.listen(0, '127.0.0.1');
     return new Promise(resolve => server.once('listening', () => resolve({ server, base: `http://127.0.0.1:${server.address().port}` })));
@@ -211,7 +212,8 @@ async function nodeExists(avatar, nodeId) {
     return (await user.store.chats.messageOf(await treeOf(user.store, { avatar }), nodeId)) !== null;
 }
 
-const post = (base, route, headers = {}) => fetch(`${base}${route}`, { method: 'POST', headers });
+const post = (base, route) => fetch(`${base}${route}`, { method: 'POST' });
+const drop = id => dropGeneration(entryOf(id)).gone;
 
 async function discardMidStream({ label, router, settings, format, avatar }) {
     const backend = await startPacedBackend({ format });
@@ -220,11 +222,7 @@ async function discardMidStream({ label, router, settings, format, avatar }) {
     try {
         const { id, branch, streamed, drain } = await startReply({ base, avatar });
 
-        assert.equal((await post(base, `/generate/discard/${id}`, { 'X-Test-User': 'mallory' })).status, 404, `${label}: other user discard 404`);
-        assert.equal(backend.state.closedEarly, false, `${label}: other user discard: upstream open`);
-
-        const discard = await (await post(base, `/generate/discard/${id}`)).json();
-        assert.deepEqual(discard, { state: 'discarded' }, `${label}: discard state`);
+        await drop(id);
         await waitFor(() => backend.state.closedEarly, 1000).catch(() => assert.fail(`${label}: upstream closed`));
         await drain();
         assert.equal(streamed.nodeId, null, `${label}: stream nodeId null`);
@@ -252,11 +250,10 @@ async function run() {
         try {
             const { id, branch, drain } = await startReply({ base, avatar });
             const stopping = order === 'stop first' ? post(base, `/generate/stop/${id}`) : null;
-            const discarding = post(base, `/generate/discard/${id}`);
+            const dropping = drop(id);
             const stop = await (await (stopping ?? post(base, `/generate/stop/${id}`))).json();
-            const discard = await (await discarding).json();
+            await dropping;
             await drain();
-            assert.deepEqual(discard, { state: 'discarded' }, `${order}: discard state`);
             assert.equal(stop.reply, null, `${order}: stop reply null`);
             assert.deepEqual(await storedAfter(avatar, branch), { added: ['user'], repliesToSent: 0 }, `${order}: no reply stored`);
         } finally {
@@ -272,10 +269,9 @@ async function run() {
         try {
             const { id, branch, streamed } = await startReply({ base, avatar, until: s => s.ended });
             assert.ok(streamed.nodeId && await nodeExists(avatar, streamed.nodeId), 'ended: reply stored');
-            assert.deepEqual(await (await post(base, `/generate/discard/${id}`)).json(), { state: 'discarded' });
+            await drop(id);
             assert.equal(await nodeExists(avatar, streamed.nodeId), false, 'ended: discard removes stored reply');
             assert.deepEqual(await storedAfter(avatar, branch), { added: ['user'], repliesToSent: 0 }, 'ended: session back at user message');
-            assert.deepEqual(await (await post(base, `/generate/discard/${id}`)).json(), { state: 'discarded' }, 'ended: second discard is a no-op');
         } finally {
             backend.server.close();
             await closeApp(server);
@@ -291,10 +287,10 @@ async function run() {
             await waitFor(() => backend.state.tokenizeHeld);
             const during = await storedAfter(avatar, branch);
             assert.deepEqual(during.added, ['user', 'reply'], 'storing: reply stored while counting');
-            const discard = await (await post(base, `/generate/discard/${id}`)).json();
+            const dropping = drop(id);
             backend.state.release();
+            await dropping;
             await drain();
-            assert.deepEqual(discard, { state: 'discarded' }, 'storing: discard answers after undo');
             assert.equal(streamed.nodeId, null, 'storing: stream nodeId null');
             assert.deepEqual(await storedAfter(avatar, branch), { added: ['user'], repliesToSent: 0 }, 'storing: no reply stored');
         } finally {
@@ -303,15 +299,6 @@ async function run() {
             await closeApp(server);
         }
     }
-
-    assert.equal((await (async () => {
-        const { server, base } = await startApp(textRouter);
-        try {
-            return (await post(base, `/generate/discard/${randomUUID()}`)).status;
-        } finally {
-            await closeApp(server);
-        }
-    })()), 404, 'unknown generation id: 404');
 
     console.log('generation-discard.test.js: all assertions passed');
 }

@@ -9,7 +9,7 @@ import express from 'express';
 import { write as writeCard } from '../../character-card-parser.js';
 import '../../fetch-patch.js';
 import { streamAsSetting } from '../../../tests/util/stream-as-setting.js';
-import { handleGenerationStop } from '../../rounds.js';
+import { stopGeneration } from '../../../tests/util/generation-entries.js';
 import { handleGenerationResume } from './llamacpp-compact-stream.js';
 import { routerWithGenerate } from '../../../tests/util/router-with-generate.js';
 import { test } from 'bun:test';
@@ -153,7 +153,7 @@ function buildTestApp() {
         next();
     });
     app.use(streamAsSetting());
-    app.post('/generate/stop/:id', handleGenerationStop);
+    app.post('/generate/stop/:id', stopGeneration);
     app.get('/generate/resume/:id', handleGenerationResume);
     app.use('/', router);
     return app;

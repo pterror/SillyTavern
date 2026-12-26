@@ -10,7 +10,7 @@ import { clientRelativePath, removeFileExtension } from '../util.js';
 import { MEDIA_EXTENSIONS } from '../constants.js';
 import { requestStore } from '../user-stores.js';
 import { TYPE } from '../library-codes.js';
-import { removeImage, setImageCrop, userImageKey, writeUserImage } from '../image-entities.js';
+import { setImageCrop, userImageKey, writeUserImage } from '../image-entities.js';
 import { cropOf, normalizeCrop, thumbnailsFor, thumbnailsOf } from '../thumbnail-urls.js';
 import { userImageFile, userImageUrl } from '../user-image-path.js';
 
@@ -122,55 +122,5 @@ router.post('/crop', async (request, response) => {
     } catch (error) {
         console.error(error);
         return response.status(500).send({ error: 'Failed to crop the image' });
-    }
-});
-
-/**
- * @param {import('express').Request} request
- * @param {string} relativePath
- * @returns {Promise<{ok: true}|{ok: false, status: number}>}
- */
-async function deleteOneImage(request, relativePath) {
-    const pathToDelete = userImageFile(request.user.directories, relativePath);
-    if (!pathToDelete) {
-        return { ok: false, status: 400 };
-    }
-
-    if (!fs.existsSync(pathToDelete)) {
-        return { ok: false, status: 404 };
-    }
-
-    const raw = clientRelativePath(request.user.directories.root, pathToDelete);
-    await removeImage((await requestStore(request)).lib, TYPE.userImage, userImageKey(raw));
-    fs.unlinkSync(pathToDelete);
-    console.info(`Deleted image: ${relativePath} from ${request.user.profile.handle}`);
-    return { ok: true };
-}
-
-router.post('/delete', async (request, response) => {
-    try {
-        if (Array.isArray(request.body.paths)) {
-            const results = await Promise.all(request.body.paths.map(async p => {
-                if (typeof p !== 'string' || !p) {
-                    return { path: p, ok: false };
-                }
-                return { path: p, ok: (await deleteOneImage(request, p)).ok };
-            }));
-            return response.send({ results });
-        }
-
-        if (!request.body.path) {
-            return response.status(400).send('No path specified');
-        }
-
-        const result = await deleteOneImage(request, request.body.path);
-        if (!result.ok) {
-            return response.status(result.status).send(result.status === 404 ? 'File not found' : 'Invalid path');
-        }
-
-        return response.sendStatus(200);
-    } catch (error) {
-        console.error(error);
-        return response.sendStatus(500);
     }
 });

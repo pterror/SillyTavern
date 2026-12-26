@@ -18,7 +18,8 @@ const { router: textCompletionsRouter, generateTextCompletion } = await import('
 const { router: chatCompletionsRouter, generateChatCompletion } = await import('./chat-completions.js');
 const textRouter = routerWithGenerate(textCompletionsRouter, generateTextCompletion);
 const chatRouter = routerWithGenerate(chatCompletionsRouter, generateChatCompletion);
-const { router: generationRouter } = await import('../generation.js');
+const { storeUnsaved } = await import('../../assistant-reply-persist.js');
+const { entryOf, noteGeneration } = await import('../../../tests/util/generation-entries.js');
 const { writeAllSettings } = await import('../../settings-store.js');
 const { CompactStreamDecoder } = await import('../../../public/scripts/llamacpp-compact-stream.js');
 const { newSessionKey } = await import('../../chat-engine.js');
@@ -125,7 +126,7 @@ async function startApp(router) {
         next();
     });
     app.use(streamAsSetting());
-    app.use('/api/generation', generationRouter);
+    app.use(noteGeneration);
     app.use('/', router);
     const server = app.listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
@@ -235,21 +236,17 @@ async function storeCase({ label, router, settings, format, json, stream, avatar
             assert.equal(result.text, reply, `${label}: reply text still sent`);
             assert.equal(after.length, result.branch.messages.length + 1, `${label}: only user message stored`);
 
-            const wrongUser = await fetch(`${base}/api/generation/store/${result.id}`, { method: 'POST', headers: { 'X-Test-User': 'mallory' } });
-            assert.equal(wrongUser.status, 404, `${label}: other user retry refused`);
-
-            const retry = await fetch(`${base}/api/generation/store/${result.id}`, { method: 'POST' });
-            assert.equal(retry.status, 200);
-            const stored = await retry.json();
-            assert.equal(stored.state, 'saved', `${label}: retry stores reply`);
-            const again = await (await fetch(`${base}/api/generation/store/${result.id}`, { method: 'POST' })).json();
-            assert.equal(again.reply.node_id, stored.reply.node_id, `${label}: second retry: same node`);
+            const entry = entryOf(result.id);
+            await storeUnsaved(entry);
+            assert.equal(entry.unsaved, null, `${label}: retry stores reply`);
+            const stored = entry.persisted;
+            await storeUnsaved(entry);
 
             const final = await sessionMessages(result.branch);
             assert.equal(final.length, result.branch.messages.length + 2, `${label}: reply stored once`);
             const last = final[final.length - 1];
             assert.equal(last.mes, reply);
-            assert.equal(last.node_id, stored.reply.node_id);
+            assert.equal(last.node_id, stored.node_id);
             assertGenerationTimes(last, before, generatedBy);
         }
 

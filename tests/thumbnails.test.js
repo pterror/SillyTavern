@@ -434,18 +434,15 @@ describe('characters without an avatar', () => {
 });
 
 describe('/api/images', () => {
-    test.each(['Alice #1', '100%23 # literal', 'spaces and ünicode'])('upload and delete round-trip folder name %s', async folder => {
+    test.each(['Alice #1', '100%23 # literal', 'spaces and ünicode'])('upload keeps folder name %s', async folder => {
         const saved = await (await post('/api/images/upload', { image: png.toString('base64'), format: 'png', ch_name: folder, filename: 'bg%23#1' })).json();
         const rawKey = `user/images/${folder}/bg%23#1.png`;
         expect(saved.path).toBe('/' + rawKey.split('/').map(encodeURIComponent).join('/'));
         expect((await get(saved.path)).bytes.equals(png)).toBe(true);
         expect((await user.store.lib.ids(codes.TYPE.userImage, [rawKey]))[0]).not.toBeNull();
-        expect((await post('/api/images/delete', { path: saved.path })).status).toBe(200);
-        expect(fs.existsSync(path.join(user.root, rawKey))).toBe(false);
-        expect((await user.store.lib.ids(codes.TYPE.userImage, [rawKey]))[0]).toBeNull();
     });
 
-    test('upload creates a userImage entity; delete removes it', async () => {
+    test('upload creates a userImage entity', async () => {
         const saved = await (await post('/api/images/upload', { image: png.toString('base64'), format: 'png', ch_name: 'Alice', filename: 'bg' })).json();
         expect(saved.path).toBe('/user/images/Alice/bg.png');
         expect(saved.thumbnail).toBe(urls.stillUrl(identity.stillHash(png), 'avatar'));
@@ -453,8 +450,6 @@ describe('/api/images', () => {
         const tile = /** @type {string} */ (bgThumbnails.get('user/images/Alice/bg.png')?.thumbnail);
         expect(tile).toBe(urls.stillUrl(identity.stillHash(png), 'bg'));
         expect((await get(tile)).status).toBe(200);
-        expect((await post('/api/images/delete', { path: saved.path })).status).toBe(200);
-        expect((await user.store.lib.ids(codes.TYPE.userImage, ['user/images/Alice/bg.png']))[0]).toBeNull();
     });
 
     test('crop and get-crop set and read an upload crop', async () => {
