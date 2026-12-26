@@ -986,8 +986,7 @@
 
     /* A page of messages, by the user's appearance settings, which public/scripts/power-user.js puts on the page:
        "Chat width" as --sheldWidth, "Avatar shape" and "Message style" as classes of the body. */
-    [data-kit='feed'][data-follows] [role='article'],
-    [data-kit='stack']:has(> [data-kit='feed'][data-follows]) > :not([data-kit='feed']) {
+    [data-kit='stack']:has(> [data-kit='feed'][data-follows]) > * {
         inline-size: min(100%, var(--sheldWidth, 100%));
         margin-inline: auto;
     }
