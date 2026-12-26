@@ -451,8 +451,12 @@ export function createListModel(options: {
             view: selection,
             mode: (selecting: boolean) => void act({ what: 'selecting', selecting }),
             all: () => void act({ what: 'selectAll', selected: !selection().all }),
-            toggle: (character: string, position: number, range: boolean) =>
-                void act({ what: 'select', character, position, range }),
+            toggle: (character: string, position: number, range: boolean) => {
+                const now = state()?.selection;
+                if (!now) return;
+                const selected = !isSelected(now, character, position);
+                void act({ what: 'select', character, position, range, selected });
+            },
             async ids(): Promise<string[]> {
                 await settled;
                 const ids: string[] = [];

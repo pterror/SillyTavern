@@ -135,7 +135,7 @@ test('the page stays with the row that was in sight, and a row is found', async 
 test('what is selected is edited in a job, which says what failed', async () => {
     await change({ what: 'selecting', selecting: true });
     await change({ what: 'selectAll', selected: true });
-    await change({ what: 'select', character: ids.Ann, position: 2, range: false });
+    await change({ what: 'select', character: ids.Ann, position: 2, range: false, selected: false });
     const { outcome } = await act('characterList.selected');
     assert.equal(outcome.count, 4);
     const all = (await act('characterList.selectedIds', { after: null })).outcome;
@@ -201,7 +201,7 @@ test('characters go in Personas, swapped in a copy if their description names th
     await change({ what: 'selecting', selecting: true }, tab);
     const { rows } = await view('characterList.rows', tab);
     for (const [at, row] of rows.entries()) {
-        if ([plain, roles].includes(String((row.read?.() ?? row).id))) await change({ what: 'select', character: String((row.read?.() ?? row).id), position: at, range: false }, tab);
+        if ([plain, roles].includes(String((row.read?.() ?? row).id))) await change({ what: 'select', character: String((row.read?.() ?? row).id), position: at, range: false, selected: true }, tab);
     }
     const listsNow = async () => [listsOf(/** @type {any} */ (await lib.character(BigInt(plain)))), listsOf(/** @type {any} */ (await lib.character(BigInt(roles))))];
     assert.equal((await act('characterList.run', { action: 'persona', tags: [] }, tab)).outcome.asksSwap, 'Kit');

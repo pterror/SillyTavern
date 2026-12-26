@@ -304,6 +304,7 @@ export function countSelected(selection: Selection, total: number): { count: num
 }
 
 function withOne(selection: Selection, character: string, position: number, selected: boolean): Selection {
+    if (isSelected(selection, character, position) === selected) return selection;
     const isIt = (name: string) => name === character;
     const { include, exclude } = selection;
     if (selected)
@@ -331,8 +332,10 @@ function withStretch(selection: Selection, a: number, b: number, selected: boole
 }
 
 /** A click on a row. With Shift, all from the last one clicked, if that was made the same. */
-function clicked(selection: Selection, character: string, position: number, isRange: boolean): Selection {
-    const selected = !isSelected(selection, character, position);
+function clicked(
+    selection: Selection,
+    { character, position, range: isRange, selected }: Extract<Change, { what: 'select' }>,
+): Selection {
     const { last } = selection;
     if (isRange && last && last.selected !== selected) return selection;
     const next =
@@ -399,7 +402,14 @@ const change = v.variant('what', [
     v.object({ what: v.literal('size'), size: v.pipe(whole, v.minValue(1), v.maxValue(PAGE_SIZES.at(-1)!)) }),
     v.object({ what: v.literal('show'), part: v.picklist(['grid', 'tagBar', 'searchForm']), shown: v.boolean() }),
     v.object({ what: v.literal('selecting'), selecting: v.boolean() }),
-    v.object({ what: v.literal('select'), character: id, position: whole, range: v.boolean() }),
+    // `selected`: what the click made of the row. The page does it again on views that have it already.
+    v.object({
+        what: v.literal('select'),
+        character: id,
+        position: whole,
+        range: v.boolean(),
+        selected: v.boolean(),
+    }),
     v.object({ what: v.literal('selectAll'), selected: v.boolean() }),
 ]);
 export type Change = v.InferOutput<typeof change>;
@@ -453,7 +463,7 @@ export function changed(state: ListState, done: Change): ListState {
         case 'selecting':
             return { ...state, selection: { ...NOTHING_SELECTED, selecting: done.selecting } };
         case 'select':
-            return { ...state, selection: clicked(selection, done.character, done.position, done.range) };
+            return { ...state, selection: clicked(selection, done) };
         case 'selectAll':
             return { ...state, selection: { ...NOTHING_SELECTED, selecting: selection.selecting, all: done.selected } };
     }

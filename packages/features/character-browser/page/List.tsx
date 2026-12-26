@@ -497,7 +497,10 @@ export function CharacterList(props: { ports: ListPorts }) {
                                     withTags(() => []);
                                 }
                             },
-                            close: () => void setTagging(null),
+                            close: () => {
+                                setTagging(null);
+                                selection.mode(false);
+                            },
                         }}
                     />
                 )}
