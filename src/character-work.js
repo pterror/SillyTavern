@@ -182,6 +182,7 @@ export function characterWork({ jobsChanged, userNameOf }) {
             }
             const { character, name: characterName, tagged } = done;
             job.imported++;
+            job.replaced = to.over !== undefined;
             job.droppedGreetings += done.droppedGreetings;
             job.last = { character, name: characterName, tagged };
             return null;

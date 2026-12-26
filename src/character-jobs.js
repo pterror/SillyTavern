@@ -50,7 +50,7 @@ export function createJobs(changed) {
         start(user, kind, todo, { one, kept = () => true }) {
             const id = crypto.randomUUID();
             /** @type {Job} */
-            const job = { id, kind, total: todo.length, done: 0, failed: 0, failures: [], state: 'running', imported: 0, last: null, already: 0, droppedGreetings: 0, lorebooks: 0 };
+            const job = { id, kind, total: todo.length, done: 0, failed: 0, failures: [], state: 'running', imported: 0, replaced: false, last: null, already: 0, droppedGreetings: 0, lorebooks: 0 };
             const mine = jobs.get(user.handle) ?? new Map();
             jobs.set(user.handle, mine.set(id, job));
             void (async () => {

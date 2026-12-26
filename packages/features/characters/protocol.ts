@@ -132,6 +132,7 @@ export type Job = {
     state: 'running' | 'done' | 'stopped';
     // Of a download: the characters made or replaced, and the last of them.
     imported: number;
+    replaced: boolean;
     last: NewCharacter | null;
     // That were there before: characters downloaded, or personas.
     already: number;

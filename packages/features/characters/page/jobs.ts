@@ -45,7 +45,17 @@ const PROGRESS: Record<JobKind, (done: number, total: number) => Text> = {
 };
 
 /** What went well and isn't seen by itself. */
-function doneTexts({ kind, done, failed, already, imported, last, droppedGreetings, lorebooks }: Job): Text[] {
+function doneTexts({
+    kind,
+    done,
+    failed,
+    already,
+    imported,
+    replaced,
+    last,
+    droppedGreetings,
+    lorebooks,
+}: Job): Text[] {
     const texts: Text[] = [];
     if (kind === 'persona') {
         const put = done - failed - already;
@@ -54,7 +64,7 @@ function doneTexts({ kind, done, failed, already, imported, last, droppedGreetin
             texts.push(amount(already, text`1 was in Personas already.`, text`${already} were in Personas already.`));
         return texts;
     }
-    if (last && imported === 1) texts.push(importedText(last, false));
+    if (last && imported === 1) texts.push(importedText(last, replaced));
     else if (imported > 0) texts.push(text`Imported ${imported} characters`);
     if (kind === 'download') {
         if (already > 0) texts.push(alreadyText(already));
