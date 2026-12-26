@@ -1,36 +1,21 @@
-import { createSignal, createStore, flush, reconcile } from 'solid-js';
-import { preserveFocus } from '@st/page/element';
 import type { TagChip as FolderChip } from '@st/page/tags';
+import type { Condition, Filters } from '../protocol.ts';
 
-export type Condition = { field: string; op: 'contains' | 'not_contains'; value: string };
-export type Bound = { min?: number; max?: number };
-export type FilterView = {
-    text: string;
-    conditions: Condition[];
-    tags: { include: string[]; exclude: string[]; mode?: 'and' | 'or' };
-    fav: boolean | undefined;
-    ranges?: Record<string, Bound> | undefined;
-    sort: {
-        field: string;
-        order: 'asc' | 'desc';
-        seed?: number;
-        tie?: { field: string; order: 'asc' | 'desc'; seed?: number };
-    };
-    folderCase: string;
-};
-export type Tag = { id: string; name: string; thing?: string; canonicalId?: string };
+export type { Bound, Condition } from '../protocol.ts';
+export type FilterView = Filters;
+export type Tag = { id: string; name: string; thing?: string };
 export type TagChip = Tag & { icon: string; className: string; title: string; state: string; action: boolean };
 export type TagBarView = {
     tags: TagChip[];
     folders: FolderChip[];
     visible: boolean;
-    tail: 'more' | 'failed' | null;
-    expanded: boolean;
+    more: boolean;
 };
 export type SavedState = {
     current: string | null;
     name: string;
     dirty: boolean;
+    // Another one was chosen, and what was changed isn't saved.
     pending: boolean;
     open: boolean;
     filter: string;
@@ -51,77 +36,29 @@ export type SavedPorts = {
     keep(): void;
     rename(id: string, name: string): Promise<void>;
     remove(id: string): Promise<void>;
-    move(id: string, direction: number): Promise<void>;
+    move(id: string, direction: 1 | -1): Promise<void>;
 };
 export type ControlPorts = {
     change(view: FilterView, typing: boolean): void;
-    token(text: string): { text: string; condition: Condition } | null;
-    searchTags(term: string): Promise<Tag[] | null>;
-    tagNames(ids: string[]): Promise<(Tag & { deleted?: boolean })[] | null>;
+
+    // Null: they could not be read.
+    searchTags(term: string): Promise<readonly Tag[] | null>;
+    // `deleted`: it is gone.
+    tagNames(ids: string[]): Promise<(Tag & { deleted?: boolean })[]>;
     sort(value: string): void;
     reroll(): void;
-    sorts: { value: string; label: string; search: boolean }[];
-    fields: { value: string; label: string; aliases: string[] }[];
-    ranges: { field: string; label: string; unit: 'date' | 'kb' | 'count' }[];
-    tagAction(id: string, element: HTMLElement, event: MouseEvent): Promise<void>;
-    moreTags(element: HTMLElement, retry: boolean): void;
+    tagAction(id: string, event: MouseEvent): void;
+    moreTags(): void;
     removeFolder(this: void, id: string): void;
     clearFolders(this: void): void;
     saved: SavedPorts;
-    // Accessible name of the search box; the component translates it.
-    searchLabel?: string;
 };
 
-export type GroupFilterPorts = Pick<ControlPorts, 'tagAction' | 'moreTags'> & {
-    search(text: string): void;
-    visible(): void;
+export type Controls = {
+    search: () => SearchView | null;
+    tags: () => TagBarView;
+    saved: () => SavedState;
 };
 
 /** `prefix` keeps ids unique when several lists render at once. */
-export function elementId(prefix: string | undefined, name: string): string {
-    return prefix === undefined || prefix === '' ? name : `${prefix}-${name}`;
-}
-
-export function createControls() {
-    const [search, setSearch] = createSignal<SearchView | null>(null);
-    const [tagState, setTags] = createStore<{ value: TagBarView }>({
-        value: { tags: [], folders: [], visible: false, tail: null, expanded: false },
-    });
-    const [savedState, setSaved] = createStore<{ value: SavedState }>({
-        value: {
-            current: null,
-            name: 'All characters',
-            dirty: false,
-            pending: false,
-            open: false,
-            filter: '',
-            views: [],
-            folders: [],
-            more: false,
-            moreFolders: false,
-        },
-    });
-    return {
-        search,
-        tags: () => tagState.value,
-        saved: () => savedState.value,
-        showSearch: (view: SearchView) => {
-            flush(() => {
-                setSearch(view);
-            });
-        },
-        showTags: (view: TagBarView) => {
-            preserveFocus(() =>
-                flush(() => {
-                    setTags(reconcile({ value: view }, 'id'));
-                }),
-            );
-        },
-        showSaved: (view: SavedState) => {
-            flush(() => {
-                setSaved(reconcile({ value: view }, 'id'));
-            });
-        },
-    };
-}
-export type Controls = ReturnType<typeof createControls>;
+export const elementId = (prefix: string, name: string): string => `${prefix}-${name}`;

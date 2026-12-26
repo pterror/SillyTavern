@@ -72,8 +72,6 @@ type Asked = { readonly erase: Item } | 'all';
 export function Bin(props: {
     /** `bin.list`; rejects with an Error for the user. */
     list: (page: { after: string | null; limit: number }) => Promise<Item[]>;
-    /** Shows what came back wherever the page holds a list of its own. */
-    restored: () => Promise<unknown>;
 }): View {
     const { client, active } = useTab();
     const [items, setItems] = createSignal<readonly Item[] | null>(null);
@@ -112,7 +110,7 @@ export function Bin(props: {
     const restore = async (item: Item) => {
         await send('bin.restore', { thing: item.thing });
         setOpened(null);
-        await Promise.all([reread(), props.restored()]);
+        await reread();
     };
     const erase = async (what: Asked) => {
         if (what === 'all') await send('bin.emptyAll', {});

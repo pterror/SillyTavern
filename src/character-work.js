@@ -1,0 +1,259 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { importChubRelatedLorebooks } from './card-import-extras.js';
+import { createJobs } from './character-jobs.js';
+import { damageMessage } from './damaged.js';
+import { downloadContent } from './endpoints/content-manager.js';
+import { duplicateOneCharacter, importCard, mergeCharacterUpdate, pictureCharacter, readCardContent, renameCharacter, requestOf } from './endpoints/characters.js';
+import { importWorldInfoFromRaw } from './endpoints/worldinfo.js';
+import { LISTS } from './library-codes.js';
+import { listsOf } from './library-engine.js';
+import { settingsContextOf } from './settings-reads.js';
+import { normalizeCrop } from './thumbnail-urls.js';
+import { userStore } from './user-stores.js';
+
+/** @typedef {import('@st/server-ui').User} User */
+/** @typedef {import('@st/server-ui').ViewContext} ViewContext */
+/** @typedef {import('./library-engine.js').LibraryEngine} LibraryEngine */
+
+/** @param {User} user */
+const directoriesOf = user => /** @type {import('./users.js').UserDirectoryList} */ (/** @type {any} */ (user.directories));
+/** @param {User} user */
+const libOf = async user => (await userStore(directoriesOf(user), user.handle)).lib;
+/** @param {User} user */
+const asked = user => requestOf({ directories: directoriesOf(user), handle: user.handle });
+
+const messageOf = (/** @type {unknown} */ error) => (error instanceof Error ? error.message : String(error));
+
+/**
+ * @param {LibraryEngine} lib
+ * @param {bigint} character
+ */
+async function nameOf(lib, character) {
+    const [row] = await lib.rows([character]);
+    return String(/** @type {any} */ (row?.item)?.name ?? '');
+}
+
+/**
+ * @param {User} user
+ * @param {bigint} character
+ * @returns {Promise<string>}
+ */
+async function descriptionOf(user, character) {
+    const { data, description } = JSON.parse(await readCardContent(directoriesOf(user), character) ?? '{}');
+    return String(data?.description ?? description ?? '');
+}
+
+const ROLES = /{{(char|user)}}/gi;
+const hasRoles = (/** @type {string} */ description) => description.search(ROLES) !== -1;
+const swappedRoles = (/** @type {string} */ description) => description.replace(ROLES, (_, role) => (role.toLowerCase() === 'char' ? '{{user}}' : '{{char}}'));
+
+/**
+ * What is done to each character of a bulk edit; null once it is, else why not.
+ * @type {Record<import('@st/character-browser/protocol').BulkAction, (o: { user: User, lib: LibraryEngine, character: bigint, tags: string[], swap: boolean, job: import('@st/characters/protocol').Job }) => Promise<string | null>>}
+ */
+const EDITS = {
+    async favorite({ lib, character }) {
+        const [entity] = await lib.entities([character], { fields: [], lists: [] });
+        return entity && await lib.setFav(character, !entity.fav) !== null ? null : 'It is gone.';
+    },
+    async duplicate({ user, character }) {
+        const copied = await duplicateOneCharacter(asked(user), character);
+        return copied.ok ? null : copied.error;
+    },
+    async persona({ user, lib, character, swap, job }) {
+        const entity = await lib.character(character);
+        if (!entity) return 'It is gone.';
+        const lists = listsOf(entity);
+        if (lists.includes(LISTS.personas)) {
+            job.already++;
+            return null;
+        }
+        const description = swap ? await descriptionOf(user, character) : '';
+        if (!hasRoles(description)) {
+            await lib.setLists(character, [...lists, LISTS.personas]);
+            return null;
+        }
+        const copied = await duplicateOneCharacter(asked(user), character);
+        if (!copied.ok) return copied.error;
+        const swapped = swappedRoles(description);
+        const merged = await mergeCharacterUpdate(copied.character, { description: swapped, data: { description: swapped } }, asked(user));
+        if (!merged.ok) return merged.error ?? 'Its copy could not be changed.';
+        await lib.setLists(copied.character, [LISTS.personas]);
+        return null;
+    },
+    async tagAdd({ lib, character, tags }) {
+        for (const tag of tags) {
+            if ((await lib.tags.assign(character, tag)).result !== 'ok') return 'It or the tag is gone.';
+        }
+        return null;
+    },
+    async tagRemove({ lib, character, tags }) {
+        for (const tag of tags) await lib.tags.unassign(character, tag);
+        return null;
+    },
+    async tagReset({ lib, character }) {
+        for (const tag of (await lib.tags.tagIdsFor([character]))[String(character)] ?? []) await lib.tags.unassign(character, tag);
+        return null;
+    },
+};
+
+/**
+ * @param {{ jobsChanged: (user: User) => void, userNameOf: (context: ViewContext) => Promise<string> }} o
+ *   `userNameOf`: whom the user plays in the tab
+ */
+export function characterWork({ jobsChanged, userNameOf }) {
+    const jobs = createJobs(jobsChanged);
+
+    /**
+     * Gets the lorebooks the card links to, in a job.
+     * @param {ViewContext} context
+     * @param {bigint} character
+     * @param {any} card
+     */
+    const getLinkedLorebooks = (context, character, card) => {
+        if (!card?.data?.extensions?.chub?.related_lorebooks?.length) return;
+        const directories = directoriesOf(context.user);
+        jobs.start(context.user, 'lorebooks', [character], {
+            async one(id, job) {
+                job.lorebooks = (await importChubRelatedLorebooks(directories, await settingsContextOf(directories, { tab: context }), id, card)).length;
+                return null;
+            },
+            kept: job => job.lorebooks > 0,
+        });
+    };
+
+    /**
+     * @param {ViewContext} context
+     * @param {{ path: string, name: string }} file
+     * @param {{ over?: string, tags: string[], sourceUrl?: string }} to
+     * @returns {Promise<import('@st/characters/protocol').Imported | 'gone' | { refused: string }>}
+     */
+    const importInto = async (context, file, { over, tags, sourceUrl }) => {
+        const { user, session } = context;
+        const request = requestOf({ directories: directoriesOf(user), handle: user.handle, session, userName: await userNameOf(context) });
+        let done;
+        try {
+            done = await importCard(request, { ...file, over: over === undefined ? null : BigInt(over), sourceUrl });
+        } catch (error) {
+            console.error('[characters]', error);
+            return { refused: messageOf(error) };
+        }
+        if (done === 'gone') return 'gone';
+        if ('duplicateOf' in done) return { character: String(done.duplicateOf), duplicate: true };
+        const lib = await libOf(user);
+        for (const tag of tags) await lib.tags.assign(done.character, tag);
+        getLinkedLorebooks(context, done.character, done.card);
+        return {
+            character: String(done.character),
+            name: done.card?.name ?? '',
+            tagged: done.tagDefinitions.length > 0,
+            droppedGreetings: done.dropped.length,
+            duplicate: false,
+        };
+    };
+
+    /**
+     * @param {ViewContext} context
+     * @param {string} source
+     * @param {{ over?: string, tags: string[] }} to
+     * @param {import('@st/characters/protocol').Job} job
+     * @returns {Promise<string | null>} why not
+     */
+    const download = async (context, source, to, job) => {
+        const { type, name, content } = await downloadContent(source);
+        if (type === 'lorebook') {
+            await importWorldInfoFromRaw(directoriesOf(context.user), name, content.toString('utf8'));
+            job.lorebooks++;
+            return null;
+        }
+        const folder = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'character-download-'));
+        try {
+            const file = path.join(folder, 'card');
+            await fs.promises.writeFile(file, content);
+            const done = await importInto(context, { path: file, name }, { ...to, sourceUrl: source });
+            if (done === 'gone') return 'The character to replace is gone.';
+            if ('refused' in done) return done.refused;
+            if (done.duplicate) {
+                job.already++;
+                return null;
+            }
+            const { character, name: characterName, tagged } = done;
+            job.imported++;
+            job.droppedGreetings += done.droppedGreetings;
+            job.last = { character, name: characterName, tagged };
+            return null;
+        } finally {
+            await fs.promises.rm(folder, { recursive: true, force: true });
+        }
+    };
+
+    /** @type {Omit<import('@st/characters/server').Ports, 'delete' | 'linked' | 'list'>} */
+    const ports = {
+        favorite: async (user, character, favorite) => await (await libOf(user)).setFav(BigInt(character), favorite) !== null,
+        rename: (user, character, name, pastChats) => renameCharacter(asked(user), BigInt(character), name, { pastChats }),
+        async picture(user, character, { image, crop }) {
+            try {
+                return await pictureCharacter(asked(user), BigInt(character), { image, crop: normalizeCrop(crop) });
+            } catch (error) {
+                if (error instanceof Error && error.name === 'ImageReadError') return { refused: error.message };
+                throw error;
+            }
+        },
+        async duplicate(user, character) {
+            const copied = await duplicateOneCharacter(asked(user), BigInt(character));
+            if (copied.ok) return String(copied.character);
+            return copied.status === 404 ? null : { refused: copied.error };
+        },
+        import: importInto,
+        jobs: {
+            read: jobs.read,
+            dismiss: jobs.dismiss,
+            download: (context, { sources, over, tags }) => jobs.start(context.user, 'download', sources, {
+                async one(source, job) {
+                    const reason = await download(context, source, { over, tags }, job).catch((error) => {
+                        console.error('[characters]', error);
+                        return messageOf(error);
+                    });
+                    return reason === null ? null : { name: source, reason };
+                },
+            }),
+        },
+    };
+
+    return {
+        ports,
+        /**
+         * Edits characters one after another, in a job.
+         * @param {User} user
+         * @param {{ action: import('@st/character-browser/protocol').BulkAction, tags: string[], characters: string[], swap: boolean }} o
+         */
+        run(user, { action, tags, characters, swap }) {
+            jobs.start(user, action, characters, {
+                async one(id, job) {
+                    const lib = await libOf(user);
+                    const character = BigInt(id);
+                    const reason = await EDITS[action]({ user, lib, character, tags, swap, job }).catch(async (error) => {
+                        const damaged = await damageMessage(directoriesOf(user), error);
+                        if (damaged === null) throw error;
+                        return damaged;
+                    });
+                    return reason === null ? null : { name: await nameOf(lib, character), reason };
+                },
+            });
+        },
+        /** @type {import('@st/character-browser/server').Ports['namesRoles']} */
+        async namesRoles(user, characters) {
+            const lib = await libOf(user);
+            for (const id of characters.map(BigInt)) {
+                const entity = await lib.character(id);
+                if (!entity || listsOf(entity).includes(LISTS.personas)) continue;
+                // One whose card can't be read is told of by the job.
+                if (hasRoles(await descriptionOf(user, id).catch(() => ''))) return nameOf(lib, id);
+            }
+            return null;
+        },
+    };
+}

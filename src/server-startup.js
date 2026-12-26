@@ -23,7 +23,6 @@ import { router as filesRouter } from './endpoints/files.js';
 import { router as charactersRouter } from './endpoints/characters.js';
 import { router as chatsRouter } from './endpoints/chats.js';
 import { router as worldInfoRouter } from './endpoints/worldinfo.js';
-import { router as contentManagerRouter } from './endpoints/content-manager.js';
 import { router as settingsRouter } from './endpoints/settings.js';
 import { router as tagsRouter } from './endpoints/tags.js';
 import { router as viewsRouter } from './endpoints/views.js';
@@ -80,7 +79,6 @@ export function setupPrivateEndpoints(app) {
     app.use('/api/worldinfo', worldInfoRouter);
     app.use(CONNECTION_PATH, connectionRouter);
     app.use('/api/ui', ui.router);
-    app.use('/api/content', contentManagerRouter);
     app.use('/api/settings', settingsRouter);
     app.use('/api/tags', tagsRouter);
     app.use('/api/views', viewsRouter);

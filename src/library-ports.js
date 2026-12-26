@@ -62,20 +62,23 @@ export const binPorts = {
 
 /**
  * @param {{ historiesDeleted: (user: User, histories: string[]) => Promise<void> }} o
- * @returns {import('@st/characters/server').Ports}
+ * @returns {Pick<import('@st/characters/server').Ports, 'delete' | 'linked' | 'list'>}
  */
 export const characterPorts = ({ historiesDeleted }) => ({
     async delete(user, session, { characters, along, keepPictures }) {
-        const done = await deleteCharacters(await storeOf(user), directoriesOf(user), characters.map(BigInt), {
+        const store = await storeOf(user);
+        const [only] = characters.length === 1 ? await store.lib.rows(characters.map(BigInt)) : [];
+        const name = only ? /** @type {any} */ (String(only.item.name ?? '')) : null;
+        const done = await deleteCharacters(store, directoriesOf(user), characters.map(BigInt), {
             along: along && alongOf(along),
             keepPictures,
             actor: { user: user.handle, session },
         });
         if ('missing' in done) return done.missing === 'along' ? 'along gone' : 'character gone';
         const linked = done.linked && linkedShown(done.linked, new Set(characters).size);
-        if (!('histories' in done)) return { done: false, linked };
+        if (!('histories' in done)) return { done: false, linked, name };
         await historiesDeleted(user, done.histories.map(String));
-        return { done: true, linked };
+        return { done: true, linked, name };
     },
     async linked(user, characters) {
         const ids = [...new Set(characters)].map(BigInt);

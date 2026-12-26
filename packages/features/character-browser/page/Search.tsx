@@ -1,13 +1,14 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
+import { For, Show, createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
 import { useUi } from '@st/page/context';
 import { Select } from '@st/page/select';
 import { Name } from '@st/page/name';
 import { elementSetup } from '@st/page/element';
 import { Floating } from './Floating.tsx';
+import { FIELDS, RANGES, SORTS, typedCondition } from '../protocol.ts';
 import { elementId } from './controls.ts';
 import type { Bound, Condition, Controls, ControlPorts, FilterView, Tag } from './controls.ts';
 
-type Props = { controls: Controls; old: ControlPorts; idPrefix?: string | undefined };
+type Props = { controls: Controls; ports: ControlPorts; idPrefix: string };
 type Popup = { anchor: HTMLElement } & (
     | { kind: 'field'; index: number | null }
     | { kind: 'tag'; replace: string | null; included: boolean }
@@ -25,11 +26,12 @@ export function SortPicker(props: Props) {
                         class="text_pole textarea_compact character-sort-order"
                         label={t('Characters sorting order')}
                         value={state().sort}
-                        options={props.old.sorts
-                            .filter((sort) => !sort.search || state().searchSort)
-                            .map((sort) => ({ value: sort.value, label: t(sort.label) }))}
+                        options={SORTS.filter((sort) => !sort.search || state().searchSort).map((sort) => ({
+                            value: sort.value,
+                            label: t(sort.label),
+                        }))}
                         onChange={(value) => {
-                            props.old.sort(value);
+                            props.ports.sort(value);
                         }}
                     />
                     <Show when={state().random}>
@@ -39,7 +41,7 @@ export function SortPicker(props: Props) {
                             class="right_menu_button fa-fw fa-solid fa-shuffle"
                             title={t('Get a new random order')}
                             onClick={() => {
-                                props.old.reroll();
+                                props.ports.reroll();
                             }}
                         />
                     </Show>
@@ -65,7 +67,7 @@ export function Search(props: Props) {
     );
     const change = (next: FilterView, typing = false) => {
         setDraft(next);
-        props.old.change(next, typing);
+        props.ports.change(next, typing);
     };
     const patch = (next: Partial<FilterView>, typing = false) => {
         const current = view();
@@ -78,8 +80,8 @@ export function Search(props: Props) {
             const ids = [...tags.include, ...tags.exclude];
             if (ids.length === 0) return;
             let active = true;
-            void props.old.tagNames(ids).then((namedTags) => {
-                if (active && namedTags)
+            void props.ports.tagNames(ids).then((namedTags) => {
+                if (active)
                     setKnownTags((current) => ({
                         ...current,
                         ...Object.fromEntries(namedTags.map((tag) => [tag.id, tag])),
@@ -90,19 +92,6 @@ export function Search(props: Props) {
             };
         },
     );
-    const visibleTags = createMemo(() => {
-        const seen = new Set<string>();
-        const first = (id: string) => {
-            const canonical = knownTags()[id]?.canonicalId ?? id;
-            if (seen.has(canonical)) return false;
-            seen.add(canonical);
-            return true;
-        };
-        return {
-            include: (view()?.tags.include ?? []).filter(first),
-            exclude: (view()?.tags.exclude ?? []).filter(first),
-        };
-    });
     const remember = (tag: Tag) => {
         setKnownTags((current) => ({ ...current, [tag.id]: tag }));
     };
@@ -150,7 +139,7 @@ export function Search(props: Props) {
                 title={t('Change the field')}
                 onClick={(event) => setPopup({ kind: 'field', anchor: event.currentTarget, index })}
             >
-                {t(props.old.fields.find((field) => field.value === item.field)?.label ?? item.field)}
+                {t(FIELDS.find((field) => field.value === item.field)?.label ?? item.field)}
             </button>
             <button
                 type="button"
@@ -304,12 +293,12 @@ export function Search(props: Props) {
             t("Click a filter's parts to change them, or + to add one."),
             '',
             t('Fields you can type:'),
-            ...props.old.fields.map((field) => `${t(field.label)}: ${[field.value, ...field.aliases].join(', ')}`),
+            ...FIELDS.map((field) => `${t(field.label)}: ${[field.value, ...field.aliases].join(', ')}`),
         ].join('\n');
     return (
         <>
             <div id={elementId(props.idPrefix, 'character_search_pills')}>
-                <For each={visibleTags().include}>
+                <For each={view()?.tags.include ?? []}>
                     {(id, index) => (
                         <>
                             <Show when={index() > 0}>
@@ -328,7 +317,7 @@ export function Search(props: Props) {
                         </>
                     )}
                 </For>
-                <For each={visibleTags().exclude}>{(id) => tagPill(id, false)}</For>
+                <For each={view()?.tags.exclude ?? []}>{(id) => tagPill(id, false)}</For>
                 <Show when={typeof view()?.fav === 'boolean'}>
                     <span class="search_pill view_fav_pill" data-fav={String(view()?.fav)}>
                         <span class="search_pill_label">{t('Favorite')}</span>
@@ -355,7 +344,7 @@ export function Search(props: Props) {
                     {([field, bound]) => (
                         <span class="search_pill view_range_pill" data-range={field}>
                             <span class="search_pill_label">
-                                {t(props.old.ranges.find((range) => range.field === field)?.label ?? field)}
+                                {t(RANGES.find((range) => range.field === field)?.label ?? field)}
                             </span>
                             <button
                                 type="button"
@@ -364,7 +353,7 @@ export function Search(props: Props) {
                             >
                                 {describeRange(
                                     bound,
-                                    props.old.ranges.find((range) => range.field === field)?.unit ?? 'count',
+                                    RANGES.find((range) => range.field === field)?.unit ?? 'count',
                                     t,
                                 )}
                             </button>
@@ -398,14 +387,13 @@ export function Search(props: Props) {
                 id={elementId(props.idPrefix, 'character_search_bar')}
                 type="search"
                 placeholder={t('Search... (try tag:foo)')}
-                aria-label={props.old.searchLabel === undefined ? undefined : t(props.old.searchLabel)}
                 value={view()?.text ?? ''}
                 ref={(element) => {
                     input = element;
                 }}
                 onInput={(event) => {
                     const text = event.currentTarget.value;
-                    const token = props.old.token(text);
+                    const token = typedCondition(text);
                     if (token)
                         patch({ text: token.text, conditions: [...(view()?.conditions ?? []), token.condition] }, true);
                     else patch({ text }, true);
@@ -428,15 +416,15 @@ export function Search(props: Props) {
                     >
                         <Show when={at().kind === 'field'}>
                             <FieldPicker
-                                fields={props.old.fields}
-                                ranges={props.old.ranges}
+                                fields={FIELDS}
+                                ranges={RANGES}
                                 special={(at() as Popup & { kind: 'field' }).index === null}
                                 pick={(field) => chooseField(field, at() as Popup & { kind: 'field' })}
                             />
                         </Show>
                         <Show when={at().kind === 'tag'}>
                             <TagPicker
-                                read={(term) => props.old.searchTags(term)}
+                                read={(term) => props.ports.searchTags(term)}
                                 pick={(tag) => {
                                     const p = at() as Popup & { kind: 'tag' };
                                     const tags = view()?.tags;
@@ -467,9 +455,8 @@ export function Search(props: Props) {
                         <Show when={at().kind === 'range'}>
                             <RangeEditor
                                 unit={
-                                    props.old.ranges.find(
-                                        (range) => range.field === (at() as Popup & { kind: 'range' }).field,
-                                    )?.unit ?? 'count'
+                                    RANGES.find((range) => range.field === (at() as Popup & { kind: 'range' }).field)
+                                        ?.unit ?? 'count'
                                 }
                                 bound={view()?.ranges?.[(at() as Popup & { kind: 'range' }).field] ?? {}}
                                 apply={(bound) => {
@@ -490,8 +477,8 @@ export function Search(props: Props) {
 }
 
 function FieldPicker(props: {
-    fields: ControlPorts['fields'];
-    ranges: ControlPorts['ranges'];
+    fields: typeof FIELDS;
+    ranges: typeof RANGES;
     special: boolean;
     pick: (field: string) => void;
 }) {
@@ -542,10 +529,10 @@ function FieldPicker(props: {
     );
 }
 
-function TagPicker(props: { read: (term: string) => Promise<Tag[] | null>; pick: (tag: Tag) => void }) {
+function TagPicker(props: { read: (term: string) => Promise<readonly Tag[] | null>; pick: (tag: Tag) => void }) {
     const { t } = useUi();
     const [term, setTerm] = createSignal('');
-    const [tags, setTags] = createSignal<Tag[]>([]);
+    const [tags, setTags] = createSignal<readonly Tag[]>([]);
     const [error, setError] = createSignal('');
     let request = 0;
     onCleanup(() => {

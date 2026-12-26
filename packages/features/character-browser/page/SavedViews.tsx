@@ -6,7 +6,7 @@ import { Floating } from './Floating.tsx';
 import { elementId } from './controls.ts';
 import type { Controls, ControlPorts } from './controls.ts';
 
-export function SavedViews(props: { controls: Controls; old: ControlPorts; idPrefix?: string | undefined }) {
+export function SavedViews(props: { controls: Controls; ports: ControlPorts; idPrefix: string }) {
     const { t, focusActions } = useUi();
     const state = () => props.controls.saved();
     const [error, setError] = createSignal('');
@@ -29,25 +29,25 @@ export function SavedViews(props: { controls: Controls; old: ControlPorts; idPre
     };
     const close = () => {
         setEdit(null);
-        props.old.saved.close();
+        props.ports.saved.close();
         picker?.focus();
     };
     const choose = (id: string | null) => {
         setEdit(null);
-        props.old.saved.choose(id);
+        props.ports.saved.choose(id);
     };
     const saveAs = async () => {
         if (newName().trim() === '') {
             saveInput?.focus();
             return;
         }
-        await props.old.saved.save(newName().trim());
+        await props.ports.saved.save(newName().trim());
         setNewName('');
     };
     const rename = async (value: string) => {
         const current = edit();
         if (!current) return;
-        await props.old.saved.rename(current.id, value.trim());
+        await props.ports.saved.rename(current.id, value.trim());
         setEdit(null);
     };
     const row = (saved: { id: string; name: string }, index: number) => (
@@ -65,7 +65,7 @@ export function SavedViews(props: { controls: Controls; old: ControlPorts; idPre
                                 class="fa-solid fa-arrow-up view_picker_action"
                                 title={t('Move up')}
                                 data-action="up"
-                                onClick={() => void run(() => props.old.saved.move(saved.id, -1))}
+                                onClick={() => void run(() => props.ports.saved.move(saved.id, -1))}
                             />
                         </Show>
                         <Show when={index + 1 < state().views.length}>
@@ -74,7 +74,7 @@ export function SavedViews(props: { controls: Controls; old: ControlPorts; idPre
                                 class="fa-solid fa-arrow-down view_picker_action"
                                 title={t('Move down')}
                                 data-action="down"
-                                onClick={() => void run(() => props.old.saved.move(saved.id, 1))}
+                                onClick={() => void run(() => props.ports.saved.move(saved.id, 1))}
                             />
                         </Show>
                         <button
@@ -107,7 +107,7 @@ export function SavedViews(props: { controls: Controls; old: ControlPorts; idPre
                                 disabled={saving()}
                                 onClick={() =>
                                     void run(async () => {
-                                        await props.old.saved.remove(saved.id);
+                                        await props.ports.saved.remove(saved.id);
                                         setEdit(null);
                                     })
                                 }
@@ -158,7 +158,7 @@ export function SavedViews(props: { controls: Controls; old: ControlPorts; idPre
                 title={`${t('Views')}: ${state().name}`}
                 onClick={() => {
                     if (state().open) close();
-                    else void run(() => props.old.saved.open());
+                    else void run(() => props.ports.saved.open());
                 }}
             >
                 <i class="fa-solid fa-layer-group" />
@@ -177,7 +177,7 @@ export function SavedViews(props: { controls: Controls; old: ControlPorts; idPre
                                     class="menu_button"
                                     data-action="save"
                                     disabled={saving()}
-                                    onClick={() => void run(() => props.old.saved.save())}
+                                    onClick={() => void run(() => props.ports.saved.save())}
                                 >
                                     {t('Save')}
                                 </button>
@@ -197,7 +197,7 @@ export function SavedViews(props: { controls: Controls; old: ControlPorts; idPre
                                 class="menu_button"
                                 data-action="discard"
                                 onClick={() => {
-                                    props.old.saved.discard();
+                                    props.ports.saved.discard();
                                 }}
                             >
                                 {t('Discard')}
@@ -208,7 +208,7 @@ export function SavedViews(props: { controls: Controls; old: ControlPorts; idPre
                                     class="menu_button"
                                     data-action="keep"
                                     onClick={() => {
-                                        props.old.saved.keep();
+                                        props.ports.saved.keep();
                                     }}
                                 >
                                     {t('Keep editing')}
@@ -222,7 +222,7 @@ export function SavedViews(props: { controls: Controls; old: ControlPorts; idPre
                         placeholder={t('Find a view')}
                         value={state().filter}
                         onInput={(event) => {
-                            void props.old.saved
+                            void props.ports.saved
                                 .search(event.currentTarget.value)
                                 .catch((reason) => setError(String(reason)));
                         }}
@@ -252,7 +252,7 @@ export function SavedViews(props: { controls: Controls; old: ControlPorts; idPre
                             <button
                                 type="button"
                                 class="menu_button view_picker_more"
-                                onClick={() => void run(() => props.old.saved.more(false))}
+                                onClick={() => void run(() => props.ports.saved.more(false))}
                             >
                                 {t('Show more')}
                             </button>
@@ -290,7 +290,7 @@ export function SavedViews(props: { controls: Controls; old: ControlPorts; idPre
                             <button
                                 type="button"
                                 class="menu_button view_picker_more"
-                                onClick={() => void run(() => props.old.saved.more(true))}
+                                onClick={() => void run(() => props.ports.saved.more(true))}
                             >
                                 {t('Show more folders')}
                             </button>

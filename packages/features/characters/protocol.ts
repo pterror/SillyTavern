@@ -1,15 +1,21 @@
 import * as v from 'valibot';
-import type { ActionSchemas, PageSpec } from '@st/protocol';
+import type { ActionSchemas } from '@st/protocol';
 import type { Data } from '@st/protocol/text';
 
-// Character list page tab. The list is read through the character repository's routes, and its state lives in the tab
-// session's view settings (`character_list/…`).
-export const PAGE: PageSpec = { id: 'characters', actsOnChat: false };
+// What is done to characters, from any page.
+
+// The work the server goes on with by itself.
+export const JOBS_VIEW = 'characters.jobs';
 
 export const LISTS = ['characters', 'personas'] as const;
 export type List = (typeof LISTS)[number];
 
 const id = v.pipe(v.string(), v.regex(/^[1-9]\d*$/));
+const tags = v.optional(v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(300))), v.maxLength(1000)), []);
+const size = v.pipe(v.number(), v.minValue(0));
+// In pixels of the picture.
+const crop = v.object({ x: size, y: size, width: size, height: size });
+export type Crop = v.InferOutput<typeof crop>;
 
 const characters = v.pipe(v.array(id), v.minLength(1));
 
@@ -23,6 +29,8 @@ export const along = v.object({
 });
 export type Along = v.InferOutput<typeof along>;
 
+export const IMPORTED_EXTENSIONS = ['json', 'png', 'webp', 'jpg', 'jpeg', 'yaml', 'yml', 'charx', 'byaf'] as const;
+
 export const actions = {
     // To the recycle bin, all of them or, if one is gone, none. `keepPictures`: states that stay go on showing them.
     // Without `along`, nothing is deleted if the characters are in any states (`Deleted`).
@@ -33,6 +41,36 @@ export const actions = {
     }),
     // Puts the character in these lists and takes it out of the others.
     'characters.listed': v.object({ character: id, lists: v.pipe(v.array(v.picklist(LISTS)), v.minLength(1)) }),
+    'characters.favorite': v.object({ character: id, favorite: v.boolean() }),
+    // `pastMessages`: what it said before is shown with the new name, too.
+    'characters.rename': v.object({
+        character: id,
+        name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(1000)),
+        pastMessages: v.boolean(),
+    }),
+    // With its lists, tags, lorebooks and settings. The outcome is `Duplicated`.
+    'characters.duplicate': v.object({ character: id }),
+    // The upload is the picture.
+    'characters.picture': v.object({ character: id, crop: v.optional(v.nullable(crop), null) }),
+    'characters.removePicture': v.object({ character: id }),
+    // Null: the whole picture.
+    'characters.crop': v.object({ character: id, crop: v.nullable(crop) }),
+    // The upload is a card, which becomes a character with the card's tags and `tags`, or replaces the card of `over`.
+    // The outcome is `Imported`.
+    'characters.import': v.object({ over: v.optional(id), tags }),
+    // Downloads cards, and lorebooks, and imports them, as a job. `sources`: URLs, or the sites' own ids. The outcome is
+    // `Started`.
+    'characters.download': v.object({
+        sources: v.pipe(
+            v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(4000))),
+            v.minLength(1),
+            v.maxLength(1000),
+        ),
+        over: v.optional(id),
+        tags,
+    }),
+    // A job that is over isn't listed any more.
+    'characters.dismissJob': v.object({ job: v.string() }),
 } satisfies ActionSchemas;
 
 export const queries = {
@@ -56,5 +94,49 @@ export type Linked = {
 };
 
 // The outcome of `characters.delete`. `linked`: what could go along, if `along` was left out and there is any, or if it
-// asked for a group while `linked` wasn't `settled`.
-export type Deleted = { done: boolean; linked: Linked | null };
+// asked for a group while `linked` wasn't `settled`. `name`: of the only one.
+export type Deleted = { done: boolean; linked: Linked | null; name: Data | null };
+
+export type Duplicated = { character: string };
+
+// `duplicate`: that file was imported before, as this character. `droppedGreetings`: that were in the card twice.
+export type NewCharacter = { character: string; name: Data; tagged: boolean };
+export type Imported =
+    | (NewCharacter & { droppedGreetings: number; duplicate: false })
+    | { character: string; duplicate: true };
+export type Started = { job: string };
+
+// What a job does, one thing after another. `lorebooks`: gets those that an imported card links to.
+export const JOB_KINDS = [
+    'favorite',
+    'duplicate',
+    'persona',
+    'tagAdd',
+    'tagRemove',
+    'tagReset',
+    'download',
+    'lorebooks',
+] as const;
+export type JobKind = (typeof JOB_KINDS)[number];
+export const FAILURES_MAX = 20;
+export type Job = {
+    id: string;
+    kind: JobKind;
+    total: number;
+    // `failed` among them.
+    done: number;
+    failed: number;
+    // The first of them, at most `FAILURES_MAX`.
+    failures: { name: Data; reason: string }[];
+    // 'stopped': it gave up, with the rest not done.
+    state: 'running' | 'done' | 'stopped';
+    // Of a download: the characters made or replaced, and the last of them.
+    imported: number;
+    last: NewCharacter | null;
+    // That were there before: characters downloaded, or personas.
+    already: number;
+    droppedGreetings: number;
+    lorebooks: number;
+};
+// By id: those that run, and those over that nobody dismissed. `run` names the server's run: its jobs end with it.
+export type JobsView = { run: string; jobs: Record<string, Job> };

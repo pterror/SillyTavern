@@ -1,28 +1,65 @@
 import type * as v from 'valibot';
-import { actions, queries } from './protocol.ts';
-import type { Deleted, Linked, List } from './protocol.ts';
 import { defineFeature } from '@st/server-ui';
-import type { ActionResult, User } from '@st/server-ui';
+import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-ui';
+import { actions, JOBS_VIEW, queries } from './protocol.ts';
+import type { Crop, Deleted, Imported, JobsView, Linked, List } from './protocol.ts';
 
-type Asked = v.InferOutput<(typeof actions)['characters.delete']>;
+type Asked<Type extends keyof typeof actions> = v.InferOutput<(typeof actions)[Type]>;
 
 export type Ports = {
     // To the recycle bin. A reason, with nothing deleted, if one of them or of what is to go along is gone.
-    delete(user: User, session: string, asked: Asked): Promise<Deleted | 'character gone' | 'along gone'>;
+    delete(
+        user: User,
+        session: string,
+        asked: Asked<'characters.delete'>,
+    ): Promise<Deleted | 'character gone' | 'along gone'>;
     linked(user: User, characters: string[]): Promise<Linked>;
-    // False if the character is gone.
+    // These are false if the character is gone.
     list(user: User, character: string, lists: List[]): Promise<boolean>;
+    favorite(user: User, character: string, favorite: boolean): Promise<boolean>;
+    rename(user: User, character: string, name: string, pastMessages: boolean): Promise<boolean>;
+    // `image`: a file's path; null for none; left out, only the crop is changed.
+    picture(
+        user: User,
+        character: string,
+        to: { image?: string | null; name?: string; crop?: Crop | null },
+    ): Promise<boolean | { refused: string }>;
+    // The copy; null if the character is gone.
+    duplicate(user: User, character: string): Promise<string | null | { refused: string }>;
+    import(
+        context: ViewContext,
+        file: Upload,
+        to: { over: string | undefined; tags: string[] },
+    ): Promise<Imported | 'gone' | { refused: string }>;
+    jobs: {
+        read(user: User): JobsView;
+        // Its id.
+        download(context: ViewContext, asked: Asked<'characters.download'>): string;
+        dismiss(user: User, job: string): void;
+    };
 };
 
-const done = (found: boolean, gone: string): ActionResult => (found ? { changed: [] } : { rejected: gone });
+type Upload = NonNullable<ActionContext['upload']>;
+
+const GONE = 'That character is gone.';
+const done = (found: boolean | { refused: string }): ActionResult => {
+    if (typeof found === 'object') return { rejected: found.refused };
+    return found ? { changed: [] } : { rejected: GONE };
+};
 
 export const charactersFeature = (ports: Ports) =>
     defineFeature({
         schemas: actions,
-        views: {},
+        views: { [JOBS_VIEW]: async ({ user }) => ports.jobs.read(user) },
         querySchemas: queries,
         queries: { 'characters.linked': ({ user }, { characters }) => ports.linked(user, characters) },
-        saves: { 'characters.delete': 'steps' },
+        saves: {
+            'characters.delete': 'steps',
+            'characters.duplicate': 'steps',
+            'characters.picture': 'files',
+            'characters.import': 'files',
+            'characters.download': 'steps',
+        },
         actions: {
             'characters.delete': async ({ user, session }, asked) => {
                 const deleted = await ports.delete(user, session, asked);
@@ -32,12 +69,47 @@ export const charactersFeature = (ports: Ports) =>
                     return {
                         rejected:
                             asked.characters.length === 1
-                                ? 'That character is gone.'
+                                ? GONE
                                 : 'One of these characters is gone, so none was deleted.',
                     };
                 return { changed: [], outcome: deleted };
             },
             'characters.listed': async ({ user }, { character, lists }) =>
-                done(await ports.list(user, character, lists), 'That character is gone.'),
+                done(await ports.list(user, character, lists)),
+            'characters.favorite': async ({ user }, { character, favorite }) =>
+                done(await ports.favorite(user, character, favorite)),
+            'characters.rename': async ({ user }, { character, name, pastMessages }) =>
+                done(await ports.rename(user, character, name, pastMessages)),
+            'characters.duplicate': async ({ user }, { character }) => {
+                const copy = await ports.duplicate(user, character);
+                if (copy === null) return { rejected: GONE };
+                return typeof copy === 'string'
+                    ? { changed: [], outcome: { character: copy } }
+                    : { rejected: copy.refused };
+            },
+            'characters.picture': async ({ user, upload }, { character, crop }) => {
+                if (!upload) return { rejected: 'Choose a picture.' };
+                return done(await ports.picture(user, character, { image: upload.path, name: upload.name, crop }));
+            },
+            'characters.removePicture': async ({ user }, { character }) =>
+                done(await ports.picture(user, character, { image: null })),
+            'characters.crop': async ({ user }, { character, crop }) =>
+                done(await ports.picture(user, character, { crop })),
+            'characters.import': async (context, { over, tags }) => {
+                if (!context.upload) return { rejected: 'Choose a file to import.' };
+                const imported = await ports.import(context, context.upload, { over, tags });
+                if (imported === 'gone') return { rejected: GONE };
+                return 'refused' in imported
+                    ? { rejected: imported.refused }
+                    : { changed: [JOBS_VIEW], own: [], outcome: imported };
+            },
+            'characters.download': async (context, asked) => ({
+                changed: [JOBS_VIEW],
+                outcome: { job: ports.jobs.download(context, asked) },
+            }),
+            'characters.dismissJob': async ({ user }, { job }) => {
+                ports.jobs.dismiss(user, job);
+                return { changed: [JOBS_VIEW] };
+            },
         },
     });

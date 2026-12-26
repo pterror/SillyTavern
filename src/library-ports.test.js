@@ -26,7 +26,7 @@ test('characters go to the bin and come back, all of those named or none', async
     assert.deepEqual(await inBin(), []);
     assert.deepEqual(
         await characters.actions['characters.delete'](context, { characters: [ann, bea], keepPictures: true }),
-        { changed: [], outcome: { done: true, linked: null } },
+        { changed: [], outcome: { done: true, linked: null, name: null } },
     );
     assert.deepEqual((await inBin()).map((item) => item.name).sort(), ['Ann', 'Bea']);
     assert.deepEqual(await bin.actions['bin.restore'](context, { thing: { entity: ann } }), { changed: [] });

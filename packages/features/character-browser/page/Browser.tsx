@@ -1,51 +1,17 @@
-import { For, Show, createEffect, createSignal, createStore, flush, onCleanup, onSettled, reconcile } from 'solid-js';
+import { For, Show, flush, onSettled } from 'solid-js';
 import { useUi } from '@st/page/context';
 import { InlineTags } from '@st/page/tags';
 import { Name } from '@st/page/name';
 import { Select } from '@st/page/select';
-import type { BrowserView, OldPage, Row } from './types.ts';
+import { PAGE_SIZES } from '../protocol.ts';
+import type { Browser, PagePorts, Row } from './types.ts';
+import { elementId } from './controls.ts';
 import type { RowActions } from './Actions.tsx';
 
-export function createBrowser() {
-    const [state, setState] = createStore<{ view: BrowserView }>({
-        view: { rows: [], page: 1, size: 25, total: 0, approximate: false },
-    });
-    const [busy, setBusy] = createSignal(false);
-    const [error, setError] = createSignal('');
-    return {
-        view: () => state.view,
-        busy,
-        error,
-        loading(loading: boolean, reason = '') {
-            setBusy(loading);
-            setError(reason);
-        },
-        async show(view: BrowserView) {
-            flush(() => {
-                setState(reconcile({ view }, 'id'));
-                setBusy(false);
-                setError('');
-            });
-        },
-    };
-}
-
-type Browser = ReturnType<typeof createBrowser>;
-type Props = { browser: Browser; old: OldPage };
-
-export function BrowserRows(props: { browser: Browser; actions?: RowActions; host?: HTMLElement | undefined }) {
+export function BrowserRows(props: { browser: Browser; actions: RowActions }) {
     const { t } = useUi();
-    createEffect(
-        () => props.actions?.state.view().selecting === true,
-        (selecting) => {
-            props.host?.classList.toggle('group_overlay_mode_select', selecting);
-            props.host?.classList.toggle('bulk_select', selecting);
-        },
-    );
-    onCleanup(() => props.host?.classList.remove('group_overlay_mode_select', 'bulk_select'));
     return (
         <>
-            <Show when={props.browser.error()}>{(message) => <p role="alert">{message()}</p>}</Show>
             <For each={props.browser.view().rows}>{(row) => <BrowserRow row={row} actions={props.actions} />}</For>
             <Show when={props.browser.view().rows.length === 0 && !props.browser.busy()}>
                 <div class="text_block empty_block">
@@ -58,23 +24,24 @@ export function BrowserRows(props: { browser: Browser; actions?: RowActions; hos
     );
 }
 
-// Breadcrumbs: "All characters", or "All characters › <folder>" while the list shows a folder. Backspace with focus in `list` goes back, and so does
-// Escape while nothing is selected.
+// "All characters", or "All characters › <folder>" while the list shows a folder. With focus in `list`, Backspace goes
+// back, and so does Escape while nothing is selected.
 export function FolderLocation(props: {
     browser: Browser;
-    old: OldPage;
-    actions?: RowActions | undefined;
-    list?: HTMLElement | undefined;
+    ports: PagePorts;
+    actions: RowActions;
+    list: () => HTMLElement | undefined;
 }) {
     const { t, commands } = useUi();
     const folder = () => props.browser.view().folder;
     onSettled(() => {
-        if (!props.list) return;
+        const target = props.list();
+        if (!target) return;
         const back = {
             category: t('Characters'),
             icon: 'fa-arrow-left',
             run: () => {
-                props.old.leaveFolder();
+                props.ports.leaveFolder();
             },
         };
         return commands.register(
@@ -84,7 +51,7 @@ export function FolderLocation(props: {
                     id: 'characters.leaveFolder',
                     label: t('Back to all characters'),
                     keys: ['Backspace'],
-                    when: () => folder() !== undefined,
+                    when: () => folder() !== null,
                 },
                 {
                     ...back,
@@ -92,10 +59,10 @@ export function FolderLocation(props: {
                     label: t('Back to all characters'),
                     keys: ['Escape'],
                     hidden: true,
-                    when: () => folder() !== undefined && (props.actions?.state.view().count ?? 0) === 0,
+                    when: () => folder() !== null && props.actions.state.view().count === 0,
                 },
             ],
-            { target: props.list },
+            { target },
         );
     });
     // Drawn in and out of a folder, one line high either way, so entering or leaving one never moves the list.
@@ -116,7 +83,7 @@ export function FolderLocation(props: {
                                 <button
                                     type="button"
                                     class="st-folder-location-back"
-                                    onClick={() => props.old.leaveFolder()}
+                                    onClick={() => props.ports.leaveFolder()}
                                 >
                                     {t('All characters')}
                                 </button>
@@ -138,104 +105,85 @@ export function FolderLocation(props: {
     );
 }
 
-function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
+const pointAt = ({ clientX, clientY }: MouseEvent) => ({
+    getBoundingClientRect: () => ({ left: clientX, right: clientX, top: clientY, bottom: clientY }),
+});
+
+function BrowserRow(props: { row: Row; actions: RowActions }) {
     const { t } = useUi();
-    const collage = () => props.row.collage ?? [];
-    const selected = () => props.actions?.state.selected(props.row.entity) === true;
-    const choosing = () => props.actions?.state.view().selecting === true;
+    const state = () => props.actions.state;
+    const ports = () => props.actions.ports;
+    const collage = () => props.row.collage;
+    const isCharacter = () => props.row.type === 'character';
+    const selected = () => state().selected(props.row.entity);
+    const choosing = () => state().view().selecting;
+    const toggle = (shift = false) => {
+        ports().toggle(props.row.entity, props.row.position, shift);
+    };
     // `permanent`: Ctrl, Alt, Cmd or middle button.
-    const click = (shift: boolean, permanent = false) => {
-        if (!props.actions || props.actions.state.busy() || props.row.damaged) return;
-        if (choosing()) {
-            if (props.row.type === 'character') props.actions.old.toggle(props.row.entity, props.row.position, shift);
-        } else {
-            void props.actions.state.run(() =>
-                props.actions!.old.activate(props.row.type, props.row.entity, permanent),
-            );
-        }
+    const click = (shift: boolean, permanent: boolean) => {
+        if (state().busy() || props.row.damaged) return;
+        if (!choosing()) void state().run(() => ports().activate(props.row.type, props.row.entity, permanent));
+        else if (isCharacter()) toggle(shift);
     };
     const held = (event: MouseEvent | KeyboardEvent) => event.ctrlKey || event.altKey || event.metaKey;
-    const activate = (event: KeyboardEvent & { currentTarget: HTMLDivElement }) => {
-        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+    const openMenu = (event: MouseEvent) => {
+        if (!isCharacter() || props.row.damaged) return;
         event.preventDefault();
-        if (props.actions) {
-            event.stopPropagation();
-            click(event.shiftKey, held(event));
-        } else event.currentTarget.click();
+        event.stopPropagation();
+        if (state().busy()) return;
+        const wasChoosing = choosing();
+        const wasSelected = selected();
+        if (!wasChoosing) ports().mode(true);
+        if (!wasSelected) toggle();
+        // What the menu offers depends on the selection.
+        flush();
+        props.actions.menu(pointAt(event), {
+            character: props.row.entity,
+            leave: () => {
+                if (!wasChoosing) ports().mode(false);
+                else if (!wasSelected) toggle();
+            },
+        });
     };
     return (
         <div
             class={[
                 'entity_block flex-container wide100p alignitemsflexstart name-style-scope',
                 {
-                    character_select: props.row.type === 'character',
-                    bogus_folder_select: props.row.type === 'folder',
+                    character_select: isCharacter(),
+                    bogus_folder_select: !isCharacter(),
                     is_fav: props.row.favorite,
                     character_selected: selected(),
-                    disabled: choosing() && (props.row.type !== 'character' || props.row.damaged),
+                    disabled: choosing() && (!isCharacter() || props.row.damaged),
                 },
             ]}
-
-            data-avatar={props.row.type === 'character' ? props.row.entity : undefined}
-            data-folder-case={props.row.type === 'folder' ? props.row.entity : undefined}
+            data-avatar={isCharacter() ? props.row.entity : undefined}
+            data-folder-case={isCharacter() ? undefined : props.row.entity}
             data-search-result-id={props.row.id}
             data-list-position={props.row.position}
             role="listitem"
             tabindex={0}
-            onKeyDown={activate}
-            onClick={
-                props.actions
-                    ? (event) => {
-                          event.stopPropagation();
-                          click(event.shiftKey, held(event));
-                      }
-                    : undefined
-            }
-            onAuxClick={
-                props.actions
-                    ? (event) => {
-                          if (event.button !== 1) return;
-                          event.stopPropagation();
-                          click(false, true);
-                      }
-                    : undefined
-            }
-            onContextMenu={
-                props.actions
-                    ? (event) => {
-                          if (props.row.type !== 'character' || props.row.damaged) return;
-                          event.preventDefault();
-                          event.stopPropagation();
-                          if (props.actions!.state.busy()) return;
-                          const wasChoosing = choosing();
-                          const wasSelected = selected();
-                          if (!wasChoosing) props.actions!.old.mode(true);
-                          if (!wasSelected) props.actions!.old.toggle(props.row.entity, props.row.position, false);
-                          props.actions!.menu(
-                              {
-                                  getBoundingClientRect: () => ({
-                                      left: event.clientX,
-                                      right: event.clientX,
-                                      top: event.clientY,
-                                      bottom: event.clientY,
-                                  }),
-                              },
-                              {
-                                  character: props.row.entity,
-                                  leave: () => {
-                                      if (!wasChoosing) props.actions!.old.mode(false);
-                                      else if (!wasSelected)
-                                          props.actions!.old.toggle(props.row.entity, props.row.position, false);
-                                  },
-                              },
-                          );
-                      }
-                    : undefined
-            }
+            onKeyDown={(event) => {
+                if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+                event.preventDefault();
+                event.stopPropagation();
+                click(event.shiftKey, held(event));
+            }}
+            onClick={(event) => {
+                event.stopPropagation();
+                click(event.shiftKey, held(event));
+            }}
+            onAuxClick={(event) => {
+                if (event.button !== 1) return;
+                event.stopPropagation();
+                click(false, true);
+            }}
+            onContextMenu={openMenu}
             aria-label={
-                props.row.type === 'folder'
-                    ? `${t('Folder')} ${props.row.name}, ${props.row.count} ${t('characters')}`
-                    : props.row.name
+                isCharacter()
+                    ? props.row.name
+                    : `${t('Folder')} ${props.row.name}, ${props.row.count} ${t('characters')}`
             }
         >
             <Show when={choosing() && props.row.type === 'character' && !props.row.damaged}>
@@ -244,9 +192,9 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                     class="bulk_select_checkbox"
                     checked={selected()}
                     aria-label={`${t('Select')} ${props.row.name}`}
-                    disabled={props.actions?.state.busy()}
+                    disabled={state().busy()}
                     onClick={(event) => event.stopPropagation()}
-                    onChange={() => props.actions?.old.toggle(props.row.entity, props.row.position, false)}
+                    onChange={() => toggle()}
                 />
             </Show>
             <div
@@ -257,9 +205,7 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                           ? 'avatar'
                           : `avatar avatar_collage collage_${collage().length}`
                 }
-                title={
-                    props.row.type === 'character' ? `${props.row.name}\nFile: ${props.row.filename}` : props.row.name
-                }
+                title={isCharacter() ? `${props.row.name}\nFile: ${props.row.file}` : props.row.name}
             >
                 <Show when={props.row.type === 'character' && !props.row.damaged}>
                     <img src={props.row.image} alt={props.row.name} loading="lazy" />
@@ -271,7 +217,7 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                 </For>
                 <Show when={props.row.type === 'folder' && collage().length === 0}>
                     <i
-                        class={`bogus_folder_icon fa-solid fa-xl ${props.row.open === true ? 'fa-folder-open' : 'fa-folder-closed'}`}
+                        class={`bogus_folder_icon fa-solid fa-xl ${props.row.open ? 'fa-folder-open' : 'fa-folder-closed'}`}
                         aria-hidden="true"
                     />
                 </Show>
@@ -288,15 +234,10 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
                         <small
                             class={[
                                 'ch_additional_info character_version',
-                                {
-                                    displayNone:
-                                        (props.row.auxiliary === 'creator'
-                                            ? (props.row.creator ?? '')
-                                            : props.row.version) === '',
-                                },
+                                { displayNone: props.row.auxiliary === '' },
                             ]}
                         >
-                            {props.row.auxiliary === 'creator' ? props.row.creator : props.row.version}
+                            {props.row.auxiliary}
                         </small>
                     </Show>
                     <Show when={props.row.type === 'folder'}>
@@ -321,45 +262,31 @@ function BrowserRow(props: { row: Row; actions?: RowActions | undefined }) {
     );
 }
 
-export function BrowserPagination(
-    props: Props & { id?: string; label?: string | undefined; sizes?: readonly number[] | undefined },
-) {
+export function BrowserPagination(props: { browser: Browser; ports: PagePorts; idPrefix: string }) {
     const { t } = useUi();
     const view = () => props.browser.view();
-    const [error, setError] = createSignal('');
-    const act = async (operation: () => Promise<void>) => {
-        try {
-            setError('');
-            await operation();
-        } catch (reason) {
-            setError(reason instanceof Error ? reason.message : String(reason));
-        }
-    };
+    const isFirst = () => view().page <= 1;
+    const isLast = () => view().page * view().size >= view().total;
     return (
         <div class="paginationjs st-character-pagination">
             <div class="paginationjs-pages">
                 <ul>
-                    <li class={['paginationjs-prev J-paginationjs-prev', { disabled: view().page <= 1 }]}>
+                    <li class={['paginationjs-prev J-paginationjs-prev', { disabled: isFirst() }]}>
                         <button
                             type="button"
                             aria-label={t('Previous page')}
-                            disabled={props.browser.busy() || view().page <= 1}
-                            onClick={() => void act(() => props.old.page(view().page - 1))}
+                            disabled={props.browser.busy() || isFirst()}
+                            onClick={() => props.ports.page(view().page - 1)}
                         >
                             ‹
                         </button>
                     </li>
-                    <li
-                        class={[
-                            'paginationjs-next J-paginationjs-next',
-                            { disabled: view().page * view().size >= view().total },
-                        ]}
-                    >
+                    <li class={['paginationjs-next J-paginationjs-next', { disabled: isLast() }]}>
                         <button
                             type="button"
                             aria-label={t('Next page')}
-                            disabled={props.browser.busy() || view().page * view().size >= view().total}
-                            onClick={() => void act(() => props.old.page(view().page + 1))}
+                            disabled={props.browser.busy() || isLast()}
+                            onClick={() => props.ports.page(view().page + 1)}
                         >
                             ›
                         </button>
@@ -372,19 +299,13 @@ export function BrowserPagination(
                 {view().total}
             </div>
             <Select
-                id={props.id ?? 'character-page-size'}
+                id={elementId(props.idPrefix, 'character-page-size')}
                 class="text_pole"
-                label={t(props.label ?? 'Characters per page')}
+                label={t('Characters per page')}
                 value={String(view().size)}
-                options={(props.sizes ?? [10, 25, 50, 100, 250, 500, 1000]).map((size) => ({
-                    value: String(size),
-                    label: String(size),
-                }))}
-                onChange={(value) => {
-                    void act(() => props.old.size(Number(value)));
-                }}
+                options={PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }))}
+                onChange={(value) => props.ports.size(Number(value))}
             />
-            <Show when={error()}>{(message) => <p role="alert">{message()}</p>}</Show>
         </div>
     );
 }

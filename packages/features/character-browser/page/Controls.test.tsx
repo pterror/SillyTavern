@@ -1,13 +1,12 @@
 import { render } from '@solidjs/web';
-import { createRoot, flush } from 'solid-js';
+import { createRoot, createSignal, createStore, flush, reconcile } from 'solid-js';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { createCommands } from '@st/page/commands';
 import { createFocusActions } from '@st/page/focus-actions';
 import { createWindow } from '@st/page/client';
 import { UiProvider, untranslated } from '@st/page/context';
 import { createNotices } from '@st/page/notices';
-import { createControls } from './controls.ts';
-import type { ControlPorts, FilterView, SavedState, Tag } from './controls.ts';
+import type { ControlPorts, FilterView, SavedState, SearchView, Tag, TagBarView } from './controls.ts';
 import { Search } from './Search.tsx';
 import { SavedViews } from './SavedViews.tsx';
 import { TagFilters } from './TagFilters.tsx';
@@ -38,21 +37,47 @@ const saved: SavedState = {
     moreFolders: false,
 };
 
+function createControls() {
+    const [search, setSearch] = createSignal<SearchView | null>(null);
+    const [state, setState] = createStore<{ tags: TagBarView; saved: SavedState }>({
+        tags: { tags: [], folders: [], visible: false, more: false },
+        saved,
+    });
+    return {
+        search,
+        tags: () => state.tags,
+        saved: () => state.saved,
+        showSearch: (view: SearchView) => {
+            flush(() => void setSearch(view));
+        },
+        showTags: (tags: TagBarView) => {
+            flush(() => {
+                setState((now) => {
+                    reconcile(tags, 'id')(now.tags);
+                });
+            });
+        },
+        showSaved: (view: SavedState) => {
+            flush(() => {
+                setState((now) => {
+                    reconcile(view, 'id')(now.saved);
+                });
+            });
+        },
+    };
+}
+
 function mount() {
     const mounted = createRoot((dispose) => {
         const controls = createControls();
         const changed = vi.fn();
-        const old: ControlPorts = {
+        const ports: ControlPorts = {
             change: changed,
-            token: () => null,
             searchTags: async () => [],
             tagNames: async () => [],
             sort() {},
             reroll() {},
-            sorts: [],
-            fields: [{ value: 'name', label: 'Name', aliases: [] }],
-            ranges: [],
-            tagAction: async () => {},
+            tagAction() {},
             moreTags() {},
             removeFolder: vi.fn(),
             clearFolders: vi.fn(),
@@ -88,10 +113,10 @@ function mount() {
         const unmount = render(
             () => (
                 <UiProvider value={ui}>
-                    <Search controls={controls} old={old} />
-                    <SavedViews controls={controls} old={old} />
-                    <TagFilters controls={controls} old={old} />
-                    <FolderBreadcrumbs controls={controls} old={old} />
+                    <Search controls={controls} ports={ports} idPrefix="list" />
+                    <SavedViews controls={controls} ports={ports} idPrefix="list" />
+                    <TagFilters controls={controls} ports={ports} idPrefix="list" />
+                    <FolderBreadcrumbs controls={controls} ports={ports} />
                 </UiProvider>
             ),
             host,
@@ -101,7 +126,7 @@ function mount() {
             dispose();
             host.remove();
         });
-        return { controls, old, host, changed };
+        return { controls, ports, host, changed };
     });
     mounted.controls.showSearch({ view, sort: 'name:asc', searchSort: false, random: false });
     mounted.controls.showSaved(saved);
@@ -119,7 +144,7 @@ const input = (element: HTMLInputElement, value: string) => {
 
 test('sends typed search through the query intent', () => {
     const s = mount();
-    input(s.host.querySelector<HTMLInputElement>('#character_search_bar')!, 'castle');
+    input(s.host.querySelector<HTMLInputElement>('#list-character_search_bar')!, 'castle');
     expect(s.changed).toHaveBeenCalledWith({ ...view, text: 'castle' }, true);
     expect(view.text).toBe('');
 });
@@ -127,7 +152,7 @@ test('sends typed search through the query intent', () => {
 test('ignores late tag search responses', async () => {
     const s = mount();
     const pending: ((tags: Tag[]) => void)[] = [];
-    s.old.searchTags = () =>
+    s.ports.searchTags = () =>
         new Promise((resolve) => {
             pending.push(resolve);
         });
@@ -146,7 +171,7 @@ test('ignores late tag search responses', async () => {
 
 test('keeps the rename draft across a saved-view refresh', async () => {
     const s = mount();
-    click(s.host.querySelector('#character_view_picker'));
+    click(s.host.querySelector('#list-character_view_picker'));
     click(document.querySelector('[data-action="rename"]'));
     const editor = document.querySelector<HTMLInputElement>('.view_picker_rename')!;
     input(editor, 'Half typed');
@@ -167,34 +192,19 @@ test('keeps the rename draft across a saved-view refresh', async () => {
     expect(document.querySelector('.view_picker_popover')).not.toBeNull();
 });
 
-test('shows merged tag aliases as one pill', async () => {
-    const s = mount();
-    s.old.tagNames = async (ids) => ids.map((id) => ({ id, name: 'Merged', canonicalId: 'target' }));
-    s.controls.showSearch({
-        view: { ...view, tags: { include: ['source', 'target'], exclude: [], mode: 'and' } },
-        sort: 'name:asc',
-        searchSort: false,
-        random: false,
-    });
-    await vi.waitFor(() => expect(s.host.querySelectorAll('.view_tag_pill')).toHaveLength(1));
-    expect(s.controls.search()?.view.tags.include).toEqual(['source', 'target']);
-    expect(s.changed).not.toHaveBeenCalled();
-});
-
 test('keeps the focused tag-filter chip when its state changes', () => {
     const s = mount();
     const tag = { id: 'used', name: 'Used', icon: '', className: '', title: '', state: 'UNDEFINED', action: false };
-    s.controls.showTags({ tags: [tag], folders: [], visible: true, tail: null, expanded: false });
-    const chip = s.host.querySelector<HTMLElement>('#used')!;
+    s.controls.showTags({ tags: [tag], folders: [], visible: true, more: false });
+    const chip = s.host.querySelector<HTMLElement>('#list-used')!;
     chip.focus();
     s.controls.showTags({
         tags: [{ ...tag, state: 'SELECTED' }],
         folders: [],
         visible: true,
-        tail: null,
-        expanded: false,
+        more: false,
     });
-    expect(s.host.querySelector('#used')).toBe(chip);
+    expect(s.host.querySelector('#list-used')).toBe(chip);
     expect(document.activeElement).toBe(chip);
     expect(chip.classList.contains('selected')).toBe(true);
 });
@@ -213,7 +223,7 @@ test('keeps folder filter removal buttons focused across updates, and clears the
         actionable: false,
     });
     const show = (folders: ReturnType<typeof folder>[]) => {
-        s.controls.showTags({ tags: [], folders, visible: false, tail: null, expanded: false });
+        s.controls.showTags({ tags: [], folders, visible: false, more: false });
     };
     show([folder('first'), folder('second')]);
     // Not a landmark of its own: the line it shares with the breadcrumbs has those as its one landmark.
@@ -222,18 +232,18 @@ test('keeps folder filter removal buttons focused across updates, and clears the
     const chip = group.querySelector('#second')!;
     const remove = chip.querySelector<HTMLButtonElement>('button')!;
     remove.focus();
-    show([{ ...folder('second'), name: 'Renamed', thing: '456' }, folder('first')]);
+    show([folder('first'), { ...folder('second'), name: 'Renamed', thing: '456' }]);
     expect(group.querySelector('#second')).toBe(chip);
     expect(document.activeElement).toBe(remove);
     expect(chip.classList.contains('name-style-456')).toBe(true);
     expect(remove.getAttribute('aria-label')).toBe('Remove Renamed');
     remove.click();
-    expect(s.old.removeFolder).toHaveBeenCalledExactlyOnceWith('second');
+    expect(s.ports.removeFolder).toHaveBeenCalledExactlyOnceWith('second');
     expect(group.querySelectorAll('.tag')).toHaveLength(2);
     show([folder('first')]);
     expect(group.querySelector('#second')).toBeNull();
     [...group.querySelectorAll('button')].find((button) => button.textContent === 'Clear')!.click();
-    expect(s.old.clearFolders).toHaveBeenCalledOnce();
+    expect(s.ports.clearFolders).toHaveBeenCalledOnce();
     show([]);
     expect(s.host.querySelector('[aria-label="Folder filters"]')).toBeNull();
 });

@@ -36,6 +36,10 @@ import { STATS_BACKUP_FILE } from './old-stats-file.js';
 import { PAGE as BIN_PAGE } from '@st/bin/protocol';
 import { binFeature } from '@st/bin/server';
 import { charactersFeature } from '@st/characters/server';
+import { JOBS_VIEW } from '@st/characters/protocol';
+import { characterWork } from './character-work.js';
+import { characterBrowserFeature } from '@st/character-browser/server';
+import { characterListPorts } from './character-list-ports.js';
 import { binPorts, characterPorts } from './library-ports.js';
 import { helpFeature } from '@st/help/server';
 import { recentHistoryFeature } from '@st/recent-history/server';
@@ -45,9 +49,11 @@ import { characterEditorFeature } from '@st/character-editor/server';
 import { PAGE as CHARACTER_EDITOR_PAGE } from '@st/character-editor/protocol';
 import { characterEditorPorts } from './character-editor-store.js';
 import { OPTION_SETTINGS, PAGE as BACKGROUNDS_PAGE, VIEW as BACKGROUNDS_VIEW } from '@st/backgrounds/protocol';
-import { PAGE as CHARACTERS_PAGE } from '@st/characters/protocol';
+import { LIST_VIEW as CHARACTER_LIST_VIEW, PAGE as CHARACTERS_PAGE, STATE_VIEW as CHARACTER_LIST_STATE_VIEW, TAGS_VIEW as CHARACTER_LIST_TAGS_VIEW } from '@st/character-browser/protocol';
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
-import { PAGE as TAGS_PAGE } from '@st/tags/protocol';
+import { FOUND_VIEW as TAGS_FOUND_VIEW, ON_VIEW as TAGS_ON_VIEW, PAGE as TAGS_PAGE, VIEW as TAGS_VIEW } from '@st/tags/protocol';
+import { tagsFeature } from '@st/tags/server';
+import { tagPorts, watchTagMoves } from './tag-ports.js';
 import { PAGE as NAME_STYLES_PAGE, RENDERED_VIEW as NAME_STYLES_RENDERED_VIEW } from '@st/name-styles/protocol';
 import { FROM_MESSAGE, IN_USE_SETTING as PERSONA_IN_USE, IN_USE_VIEW as PERSONA_IN_USE_VIEW, PAGE as PERSONAS_PAGE } from '@st/personas/protocol';
 import { personasFeature } from '@st/personas/server';
@@ -285,11 +291,15 @@ export const SETTINGS_VIEWS = [VIEW, LIVE_VIEW, TOKENS_VIEW, PRESETS_VIEW];
 // The views a change of the connection's facts (model lists, a server's flavor) changes: no token setting's value.
 const CONNECTION_VIEWS = SETTINGS_VIEWS.filter(view => view !== TOKENS_VIEW);
 
+// Settings, whose changes no reading sees, that character lists and tags read.
+const LIST_SETTINGS = new Set(['tag_sort_mode', 'aux_field']);
+const LIST_SETTING_VIEWS = [TAGS_VIEW, TAGS_ON_VIEW, TAGS_FOUND_VIEW, CHARACTER_LIST_STATE_VIEW, CHARACTER_LIST_VIEW, CHARACTER_LIST_TAGS_VIEW];
+
 const WORLD_LIST_VIEWS = ['worldbuilding.worlds', 'worldbuilding.world'];
 
 /** Settings routes outside the UI actions, with the views their writes change. @type {[RegExp, string[]][]} */
 const OLD_WRITES = [
-    [/^\/api\/settings\/(save|save-partial)$/, [...SETTINGS_VIEWS, ...WORLD_LIST_VIEWS]],
+    [/^\/api\/settings\/(save|save-partial)$/, [...SETTINGS_VIEWS, ...WORLD_LIST_VIEWS, ...LIST_SETTING_VIEWS]],
 ];
 
 /**
@@ -369,12 +379,16 @@ const settingsPorts = {
     async write(context, character, range, entries) {
         const document = settingsDocumentOf(context.user.directories);
         if (!document) throw new Error(`settings not open for ${context.user.handle}`);
-        return document.writeAll(settingsWriteContextOf(context, idIn(character)), range, entries);
+        const refused = await document.writeAll(settingsWriteContextOf(context, idIn(character)), range, entries);
+        if (entries.some(([name]) => LIST_SETTINGS.has(name))) ui.changed(context.user, LIST_SETTING_VIEWS);
+        return refused;
     },
     async switchPreset(context, character, range, key, on) {
         const document = settingsDocumentOf(context.user.directories);
         if (!document) throw new Error(`settings not open for ${context.user.handle}`);
-        return document.switchAt(settingsWriteContextOf(context, idIn(character)), range, key, on);
+        const refused = await document.switchAt(settingsWriteContextOf(context, idIn(character)), range, key, on);
+        ui.changed(context.user, LIST_SETTING_VIEWS);
+        return refused;
     },
     async places(context, character) {
         const document = settingsDocumentOf(context.user.directories);
@@ -395,7 +409,9 @@ const settingsPorts = {
     async editStatements(context, character, level, change) {
         const document = settingsDocumentOf(context.user.directories);
         if (!document) throw new Error(`settings not open for ${context.user.handle}`);
-        return document.editAt(settingsWriteContextOf(context, idIn(character)), level, /** @type {any} */ (change));
+        const refused = await document.editAt(settingsWriteContextOf(context, idIn(character)), level, /** @type {any} */ (change));
+        ui.changed(context.user, LIST_SETTING_VIEWS);
+        return refused;
     },
     held: heldOf,
     async characterOf(context) {
@@ -912,6 +928,20 @@ const personas = personasFeature(personaPorts({
  */
 const pageOf = (spec, feature) => (feature.subject ? { ...spec, subject: feature.subject } : spec);
 
+const tags = tagsFeature(tagPorts({ nameStylesOf: nameStyles.nameStylesOf, sortWritten: user => ui.changed(user, LIST_SETTING_VIEWS) }));
+watchTagMoves(user => ui.changed(user, [TAGS_VIEW]));
+
+const work = characterWork({
+    jobsChanged: user => ui.changed(user, [JOBS_VIEW]),
+    async userNameOf(context) {
+        const { id } = await playedByTab(context);
+        const [row] = id === null ? [] : await (await libOf(context.user)).rows([id]);
+        return String(/** @type {any} */ (row?.item)?.name ?? '');
+    },
+});
+
+const characterBrowser = characterBrowserFeature(characterListPorts({ nameStylesOf: nameStyles.nameStylesOf, run: work.run, namesRoles: work.namesRoles }));
+
 export const tabs = tabsFeature({
     ...tabPorts,
     async goTo(user, session, ...to) {
@@ -931,19 +961,19 @@ export const tabs = tabsFeature({
     ...SETTINGS_PAGES,
     pageOf(USAGE_STATS_PAGE, usageStats.feature),
     pageOf(HELP_PAGE, help),
-    // No feature: the old page's tag controller fills the tag manager.
-    TAGS_PAGE,
+    pageOf(TAGS_PAGE, tags.feature),
     pageOf(NAME_STYLES_PAGE, nameStyles.feature),
     pageOf(WORLDBUILDING_PAGE, worldbuilding),
     pageOf(PERSONAS_PAGE, personas.feature),
     pageOf(CHARACTER_EDITOR_PAGE, characterEditor.feature),
     BIN_PAGE,
-    CHARACTERS_PAGE,
+    pageOf(CHARACTERS_PAGE, characterBrowser.feature),
 ]);
 
-const characters = charactersFeature(characterPorts({
-    historiesDeleted: (user, histories) => tabs.historiesDeleted(user, histories),
-}));
+const characters = charactersFeature({
+    ...characterPorts({ historiesDeleted: (user, histories) => tabs.historiesDeleted(user, histories) }),
+    ...work.ports,
+});
 
 const chats = chatsFeature({
     ...chatReads({ nameStylesFor: nameStyles.nameStylesFor }),
@@ -974,7 +1004,7 @@ async function showTabsChat(context) {
 /** @param {unknown} error e.g. the account was closed */
 const notRemembered = error => console.warn('[actions] an action is not remembered:', error);
 
-export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), chats, swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts, [MESSAGES_VIEW, BOX_VIEW]), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature, characters, binFeature(binPorts)], {
+export const ui = createUi([backgrounds, settings, personas.feature, presetsFeature({ ...presetPorts, scopeOf: presetScopeOf, isToken: isTokenSetting }), chats, swipesFeature(swipesPorts), activationsFeature(activationsPorts), repliesFeature(repliesPorts, [MESSAGES_VIEW, BOX_VIEW]), worldbuilding, nameStyles.feature, characterEditor.feature, usageStats.feature, help, recentHistory.feature, tabs.feature, characters, characterBrowser.feature, tags.feature, binFeature(binPorts)], {
     sessionStore: {
         read: async (user, session) => readTabStates(await libOf(user), session),
         write: async (user, session, name, value) => writeTabState(await libOf(user), session, name, value),

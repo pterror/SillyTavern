@@ -1,31 +1,18 @@
-import { For, Show, createSignal, flush, onCleanup, onSettled } from 'solid-js';
+import { For, Show, createSignal, onCleanup, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { TagChips } from '@st/page/tags';
 import type { TagChip } from '@st/page/tags';
 import { useUi } from '@st/page/context';
 import { elementId } from './controls.ts';
 
-export type BulkTagView = { count: number; samples: { name: string; image: string }[]; tags: TagChip[] };
+export type BulkTagView = { count: number; samples: readonly { name: string; image: string }[]; tags: TagChip[] };
 export type BulkTagPorts = {
-    input: {
-        search(term: string): Promise<{ value: string; thing?: string }[]>;
-        choose(name: string): Promise<void>;
-        manage(): Promise<void>;
-    };
+    manage(): void;
     action(action: 'reset' | 'mutual' | 'remove', id?: string): Promise<void>;
     close(): void;
 };
-export function createBulkTags() {
-    const [view, setView] = createSignal<BulkTagView>({ count: 0, samples: [], tags: [] });
-    return { view, show: (value: BulkTagView) => flush(() => setView(value)) };
-}
-export function BulkTags(props: {
-    state: ReturnType<typeof createBulkTags>;
-    old: BulkTagPorts;
-    input: () => JSX.Element;
-    // Same as the list controls' `idPrefix`.
-    idPrefix?: string | undefined;
-}) {
+
+export function BulkTags(props: { view: BulkTagView; ports: BulkTagPorts; input: JSX.Element; idPrefix: string }) {
     const { t } = useUi();
     const id = (name: string) => elementId(props.idPrefix, name);
     const [busy, setBusy] = createSignal(false);
@@ -38,7 +25,7 @@ export function BulkTags(props: {
         setBusy(true);
         setError('');
         try {
-            await props.old.action(action, id);
+            await props.ports.action(action, id);
         } catch (reason) {
             setError(reason instanceof Error ? reason.message : String(reason));
         } finally {
@@ -54,16 +41,16 @@ export function BulkTags(props: {
             }}
             onCancel={(event) => {
                 event.preventDefault();
-                if (!busy()) props.old.close();
+                if (!busy()) props.ports.close();
             }}
         >
             <div id={id('bulk_tag_popup')} class="popup-body">
                 <h3>
-                    {t('Modify tags')} ({props.state.view().count})
+                    {t('Modify tags')} ({props.view.count})
                 </h3>
                 <p>{t('Add or remove tags shared by all selected characters.')}</p>
                 <div id={id('bulk_tags_avatars_block')} class="avatars_inline avatars_inline_small tags tags_inline">
-                    <For each={props.state.view().samples}>
+                    <For each={props.view.samples}>
                         {(sample) => (
                             <div class="avatar">
                                 <img src={sample.image} alt={sample.name} title={sample.name} />
@@ -71,26 +58,26 @@ export function BulkTags(props: {
                         )}
                     </For>
                 </div>
-                <Show when={props.state.view().count > props.state.view().samples.length}>
+                <Show when={props.view.count > props.view.samples.length}>
                     <p>
-                        {props.state.view().count - props.state.view().samples.length} {t('more')}
+                        {props.view.count - props.view.samples.length} {t('more')}
                     </p>
                 </Show>
                 <div id={id('bulk_tags_div')}>
                     <div class="tag_controls">
-                        {props.input()}
+                        {props.input}
                         <button
                             type="button"
                             class="menu_button fa-solid fa-tags"
                             aria-label={t('Manage tags')}
                             onClick={() => {
-                                void props.old.input.manage();
+                                props.ports.manage();
                             }}
                         />
                     </div>
                     <div id={id('bulkTagList')} class="tags m-t-1">
                         <TagChips
-                            view={{ tags: props.state.view().tags, skipped: 0 }}
+                            view={{ tags: props.view.tags, skipped: 0 }}
                             actions={{
                                 remove: (id) => {
                                     void run('remove', id);
@@ -131,7 +118,7 @@ export function BulkTags(props: {
                         type="button"
                         class="menu_button"
                         disabled={busy()}
-                        onClick={() => props.old.close()}
+                        onClick={() => props.ports.close()}
                     >
                         {t('Close')}
                     </button>

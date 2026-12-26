@@ -7,15 +7,6 @@ import type { ActionResult, AppClient } from '@st/page/app';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 
-export type DeletedCharacter = { id: string; avatar: string; name: string };
-export type OldDeletion = {
-    /** Those there are, read before they go. */
-    describe(characters: readonly string[]): Promise<DeletedCharacter[]>;
-    /** Told of those that went, and of those that came back. */
-    gone(characters: readonly DeletedCharacter[]): Promise<void>;
-    back(): Promise<void>;
-};
-
 type Chosen = { along: Along; keepPictures: boolean };
 
 const amount = ({ messages, atLeast = false }: Pick<Group, 'messages'> & { atLeast?: boolean }): Text => {
@@ -158,13 +149,12 @@ function DeletedNotice(props: { title: Text; undo: () => Promise<void>; onClose:
 /** Deletes characters: those in no state at once, else after asking what goes along. */
 export function characterDeletion(options: {
     client: AppClient;
-    old: OldDeletion;
     /** Notes where the user is; what it gives takes them back there. */
     place: () => () => Promise<unknown>;
     /** Draws what `draw` gives over the page until it answers. */
     ask: <A>(draw: (answer: (value: A) => void) => View) => Promise<A>;
 }) {
-    const { client, old, ask } = options;
+    const { client, ask } = options;
     const restored = async (characters: readonly string[], goBack: () => Promise<unknown>) => {
         let failure: Data | null = null;
         let isAnyBack = false;
@@ -177,12 +167,10 @@ export function characterDeletion(options: {
         }
         if (!isAnyBack && failure !== null) throw text`${failure}`;
         await goBack();
-        await old.back();
     };
     /** Resolves to why they weren't deleted; null if they were, or if the user gave it up. */
     return async (ids: readonly string[]): Promise<string | null> => {
-        const described = await old.describe(ids);
-        const only = described.length === 1 ? (described[0]!.name as Data) : null;
+        let only: Data | null = null;
         const count = ids.length;
         const goBack = options.place();
         let chosen: Chosen | undefined;
@@ -190,7 +178,8 @@ export function characterDeletion(options: {
             // oxlint-disable-next-line no-await-in-loop -- until nothing is left to ask
             const answer = await client.send('characters.delete', { characters: [...ids], ...chosen });
             if (!answer.ok) return answer.error;
-            const { done, linked } = answer.outcome as Deleted;
+            const { done, linked, name } = answer.outcome as Deleted;
+            only = name;
             if (done || linked === null) break;
             if (chosen === undefined && isEmpty(linked)) {
                 const along = { alone: true, afterOthers: true, states: [], lorebooks: [] };
@@ -209,7 +198,6 @@ export function characterDeletion(options: {
             if (next === null) return null;
             chosen = next;
         }
-        await old.gone(described);
         void ask<null>((close) => (
             <DeletedNotice
                 title={only === null ? text`${count} characters were deleted` : text`${only} was deleted`}

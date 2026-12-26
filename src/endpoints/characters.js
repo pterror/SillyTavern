@@ -42,7 +42,7 @@ import { deleteCharacters } from '../bin.js';
 import { deletedPictures, isDeletedPicture } from '../deleted-pictures.js';
 import { avatarFile, avatarImage, avatarPathOf, repairAvatarExtension, inAvatarLane, linkWithAvatar, writeWithAvatar } from '../character-avatars.js';
 import { writeUserImage } from '../image-entities.js';
-import { requireSessionHeader, sessionHeaderOf } from '../request-session.js';
+import { requireSessionHeader, SESSION_HEADER, sessionHeaderOf } from '../request-session.js';
 import { VIEW_LISTS } from '../saved-views.js';
 import { idIn, idsIn, settingsContextOf } from '../settings-reads.js';
 import { pageNameStyles, tabs, uiUser } from '../ui-wiring.js';
@@ -218,7 +218,7 @@ export async function readCharacterData(inputFile, inputFormat = 'png', precompu
  * @param {bigint} character
  * @returns {Promise<string|undefined>} undefined if not found
  */
-async function readCardContent(directories, character) {
+export async function readCardContent(directories, character) {
     const { lib } = await userStore(directories);
     const [card] = await lib.character(character, { fields: [], lists: [] }) === null ? [null] : await lib.cards([character]);
     return card === null ? undefined : JSON.stringify(withV2FieldsOnTop(card));
@@ -426,6 +426,7 @@ async function characterObjects(request, characters, { shown = false } = {}) {
  * @property {string[]} [dropped] out: texts of dropped duplicate greetings
  * @property {{ id: bigint, avatar: string } | null} [over] the character whose card the imported one replaces
  * @property {readonly string[]} [lists] `LISTS` values for a new character; default Characters
+ * @property {string} [fileName] as the user has it
  */
 
 /**
@@ -702,7 +703,7 @@ async function importFromImage(uploadPath, context) {
     const imgData = await readCharacterData(uploadPath);
     if (imgData === undefined) throw new Error('Failed to read character data');
 
-    const extension = await imageFileExtension(uploadPath, request.file?.originalname ?? uploadPath);
+    const extension = await imageFileExtension(uploadPath, context.fileName ?? uploadPath);
     const { target, avatar } = await importTarget(context, extension);
     const data = buildPngImportData(imgData, request.user.directories, characterBasename(avatar));
     if (data === null) return null;
@@ -838,28 +839,60 @@ router.post('/create', async function (request, response) {
     }
 });
 
-/** `rename_past_chats`: chats show the new name on what the character said before, too. */
+/**
+ * Work on characters outside a request takes one all the same: this one.
+ * @param {{ directories: import('../users.js').UserDirectoryList, handle: string, session?: string | null, userName?: string }} o
+ *   `userName`: whose the user's side of imported chats is
+ * @returns {import('express').Request}
+ */
+export const requestOf = ({ directories, handle, session = null, userName = '' }) => /** @type {any} */ ({
+    user: { directories, profile: { handle } },
+    body: { user_name: userName },
+    get: (/** @type {string} */ name) => (name === SESSION_HEADER ? session ?? undefined : undefined),
+});
+
+/**
+ * @param {import('express').Request} request
+ * @param {bigint} character
+ * @param {string} name
+ * @param {{ pastChats: boolean }} o `pastChats`: chats show the new name on what the character said before, too
+ * @returns {Promise<boolean>} false if it is gone
+ */
+export async function renameCharacter(request, character, name, { pastChats }) {
+    const rawData = await readCardContent(request.user.directories, character);
+    if (rawData === undefined) return false;
+    const data = getCharaCardV2(JSON.parse(rawData));
+    const oldName = data.data?.name ?? data.name;
+    setAtPath(data, 'data.name', name);
+    data.name = name;
+    await writeCharacter(request, character, JSON.stringify(data), {
+        renamed: typeof oldName === 'string' && oldName !== name ? { from: oldName, pastChats } : undefined,
+    });
+    return true;
+}
+
+/**
+ * @param {import('express').Request} request
+ * @param {bigint} character
+ * @param {{ image?: string | null, crop?: unknown }} picture `image`: a file, or null for none; left out, only the crop is changed
+ * @returns {Promise<boolean>} false if the character is gone
+ * @throws {ImageReadError}
+ */
+export async function pictureCharacter(request, character, { image, crop }) {
+    const data = await readCardContent(request.user.directories, character);
+    if (data === undefined) return false;
+    await writeCharacter(request, character, data, { image, crop });
+    return true;
+}
+
 router.post('/rename', requireCharacter, async function (request, response) {
     if (!request.body.new_name) {
         return response.sendStatus(400);
     }
 
-    const character = characterOf(request);
-    const newName = sanitize(request.body.new_name);
-
     try {
-        const rawData = await readCardContent(request.user.directories, character);
-        if (rawData === undefined) return response.sendStatus(404);
-
-        const data = getCharaCardV2(JSON.parse(rawData));
-        const oldName = data.data?.name ?? data.name;
-        setAtPath(data, 'data.name', newName);
-        data.name = newName;
-        const renamed = typeof oldName === 'string' && oldName !== newName
-            ? { from: oldName, pastChats: request.body.rename_past_chats === true }
-            : undefined;
-        await writeCharacter(request, character, JSON.stringify(data), { renamed });
-        return response.sendStatus(204);
+        const found = await renameCharacter(request, characterOf(request), sanitize(request.body.new_name), { pastChats: request.body.rename_past_chats === true });
+        return response.sendStatus(found ? 204 : 404);
     } catch (err) {
         console.error(err);
         return sendWriteFailure(response, err);
@@ -876,16 +909,9 @@ router.post('/edit-avatar', requireCharacter, async function (request, response)
         if (!fs.existsSync(uploadPath)) {
             return response.status(400).send('Error: uploaded file does not exist');
         }
-        const character = characterOf(request);
-        const data = await readCardContent(request.user.directories, character);
-        if (data === undefined) {
-            fs.unlinkSync(uploadPath);
-            return response.status(404).send('Error: character does not exist');
-        }
-
-        const crop = tryParse(request.query.crop);
         try {
-            await writeCharacter(request, character, data, { image: uploadPath, crop });
+            const found = await pictureCharacter(request, characterOf(request), { image: uploadPath, crop: tryParse(request.query.crop) });
+            if (!found) return response.status(404).send('Error: character does not exist');
         } finally {
             fs.unlinkSync(uploadPath);
         }
@@ -902,12 +928,8 @@ router.post('/edit-avatar', requireCharacter, async function (request, response)
 
 router.post('/crop', requireCharacter, async function (request, response) {
     try {
-        const character = characterOf(request);
-        const data = await readCardContent(request.user.directories, character);
-        if (data === undefined) {
-            return response.status(404).send('Error: character does not exist');
-        }
-        await writeCharacter(request, character, data, { crop: normalizeCrop(request.body.crop) });
+        const found = await pictureCharacter(request, characterOf(request), { crop: normalizeCrop(request.body.crop) });
+        if (!found) return response.status(404).send('Error: character does not exist');
         return response.sendStatus(200);
     } catch (err) {
         console.error('An error occurred while cropping an avatar', err);
@@ -917,12 +939,8 @@ router.post('/crop', requireCharacter, async function (request, response) {
 
 router.post('/remove-avatar', requireCharacter, async function (request, response) {
     try {
-        const character = characterOf(request);
-        const data = await readCardContent(request.user.directories, character);
-        if (data === undefined) {
-            return response.status(404).send('Error: character does not exist');
-        }
-        await writeCharacter(request, character, data, { image: null });
+        const found = await pictureCharacter(request, characterOf(request), { image: null });
+        if (!found) return response.status(404).send('Error: character does not exist');
         cacheBuster.bust(request, response);
         return response.sendStatus(200);
     } catch (err) {
@@ -959,7 +977,7 @@ function processUnsetSentinels(target, source) {
  * @param {{ destination: string, filename: string } | null} [avatarUpload] uploaded replacement image
  * @returns {Promise<{ok: boolean, error?: string, skipped?: boolean, hashes?: Object<string, number>}>}
  */
-async function mergeCharacterUpdate(id, updateData, request, shouldSkip = null, avatarUpload = null) {
+export async function mergeCharacterUpdate(id, updateData, request, shouldSkip = null, avatarUpload = null) {
     const pngStringData = await readCardContent(request.user.directories, id);
     if (!pngStringData) {
         return { ok: false, error: 'Invalid character file' };
@@ -2173,55 +2191,37 @@ export async function importCharacterFileHeadless(filePath, format, directories,
 }
 
 /**
- * Imports the uploaded card as a character in the list `list` (default Characters), or over the character `over`, whose
- * former lorebooks stay in the library. Answers `{ character, card, tagDefinitions, tag_name_styles, extra_books?,
- * dropped_greetings? }`, or `{ duplicate: true, duplicate_of }` for a file that was imported before.
+ * Imports a card file, which it may remove, with the card's tags.
+ * @param {import('express').Request} request
+ * @param {{ path: string, name: string, over?: bigint | null, lists?: readonly string[], sourceUrl?: string | null }} o
+ *   `over`: the character whose card it replaces; its former lorebooks stay in the library. `sourceUrl`: named in failures
+ * @returns {Promise<{ character: bigint, card: any, tagDefinitions: object[], dropped: string[] } | { duplicateOf: bigint } | 'gone'>}
+ *   `duplicateOf`: that file was imported before; 'gone': `over` is; `dropped`: texts of greetings that were there twice
+ * @throws {Error} saying which file and why; its `code` is NO_CARD_DATA, or its `cause` an ImageReadError, if the file is at fault
  */
-router.post('/import', requireSessionHeader, async function (request, response) {
-    const inList = listIn(request.body?.list);
-    const overId = request.body?.over === undefined ? null : idIn(request.body.over);
-    if (!request.body || !request.file || !inList || (request.body.over !== undefined && overId === null)) return response.sendStatus(400);
-
-    const uploadPath = path.join(request.file.destination, request.file.filename);
-    const format = request.body.file_type;
-    const sourceUrl = typeof request.body.source_url === 'string' && request.body.source_url ? request.body.source_url : null;
-    const importName = sourceUrl ? `${sourceUrl} (${request.file.originalname})` : request.file.originalname;
-
+export async function importCard(request, { path: uploadPath, name, over: overId = null, lists, sourceUrl = null }) {
+    const importName = sourceUrl ? `${sourceUrl} (${name})` : name;
     try {
+        const format = path.extname(name).slice(1).toLowerCase();
         const importFunction = formatImportFunctions[format];
-
-        if (!importFunction) {
-            throw new Error(`Unsupported format: ${format}`);
-        }
+        if (!importFunction) throw new Error(`Unsupported format: ${format}`);
 
         const contentHash = await hashFileContents(uploadPath);
         const { lib } = await requestStore(request);
         const replaced = overId === null ? null : await lib.character(overId, { fields: [], lists: [] });
-        if (overId !== null && replaced === null) {
-            await fsPromises.unlink(uploadPath).catch(() => {});
-            return response.sendStatus(404);
-        }
+        if (overId !== null && replaced === null) return 'gone';
         const over = replaced && { id: replaced.id, avatar: replaced.key };
         const imported = await lib.importLane(contentHash, async () => {
-            if (!over) {
-                const duplicateOf = await lib.findByHash(HASH.content, contentHash);
-                if (duplicateOf) {
-                    await fsPromises.unlink(uploadPath).catch(() => {});
-                    return { duplicateOf };
-                }
-            }
+            const duplicateOf = over ? null : await lib.findByHash(HASH.content, contentHash);
+            if (duplicateOf) return { duplicateOf };
             const dropped = /** @type {string[]} */ ([]);
-            return { character: await importFunction(uploadPath, { request, contentHash, dropped, over, ...inList }), dropped };
+            return { character: await importFunction(uploadPath, { request, contentHash, dropped, over, fileName: name, ...(lists ? { lists } : {}) }), dropped };
         });
-        if ('duplicateOf' in imported) return response.send({ duplicate: true, duplicate_of: String(imported.duplicateOf) });
-        const { character } = imported;
-
+        if ('duplicateOf' in imported) return imported;
+        const { character, dropped } = imported;
         if (character === null) {
-            const error = importFailure(importName, 'not a recognized character card format');
-            console.warn(error.message);
-            return response.status(400).send({ error: error.message });
+            throw Object.assign(new Error('not a recognized character card format'), { code: NO_CARD_DATA });
         }
-
         /** @type {object[]} */
         let tagDefinitions = [];
         try {
@@ -2229,15 +2229,39 @@ router.post('/import', requireSessionHeader, async function (request, response) 
         } catch (err) {
             console.error(`Failed to seed card tags for ${character}:`, err);
         }
+        return { character, card: await wholeCharacter(request, character), tagDefinitions, dropped };
+    } catch (err) {
+        throw importFailure(importName, err);
+    }
+}
 
-        const card = await wholeCharacter(request, character);
+/**
+ * Imports the uploaded card as a character in the list `list` (default Characters), or over the character `over`.
+ * Answers `{ character, card, tagDefinitions, tag_name_styles, extra_books?, dropped_greetings? }`, or
+ * `{ duplicate: true, duplicate_of }` for a file that was imported before.
+ */
+router.post('/import', requireSessionHeader, async function (request, response) {
+    const inList = listIn(request.body?.list);
+    const over = request.body?.over === undefined ? null : idIn(request.body.over);
+    if (!request.body || !request.file || !inList || (request.body.over !== undefined && over === null)) return response.sendStatus(400);
+
+    const uploadPath = path.join(request.file.destination, request.file.filename);
+    const { originalname } = request.file;
+    const name = originalname.toLowerCase().endsWith(`.${request.body.file_type}`) ? originalname : `${originalname}.${request.body.file_type}`;
+    const sourceUrl = typeof request.body.source_url === 'string' && request.body.source_url ? request.body.source_url : null;
+    try {
+        const imported = await importCard(request, { path: uploadPath, name, over, sourceUrl, ...inList });
+        if (imported === 'gone') return response.sendStatus(404);
+        if ('duplicateOf' in imported) return response.send({ duplicate: true, duplicate_of: String(imported.duplicateOf) });
+        const { character, card, tagDefinitions, dropped } = imported;
         const extraBooks = await importChubRelatedLorebooks(request.user.directories, await settingsContextOf(request.user.directories, { request }), character, card);
 
-        response.send({ character: String(character), card, tagDefinitions, tag_name_styles: await tagNameStyles(request, tagDefinitions), ...(extraBooks.length ? { extra_books: extraBooks } : {}), ...(imported.dropped.length ? { dropped_greetings: imported.dropped.map(greetingExcerpt) } : {}) });
-    } catch (err) {
-        const error = importFailure(importName, err);
+        response.send({ character: String(character), card, tagDefinitions, tag_name_styles: await tagNameStyles(request, tagDefinitions), ...(extraBooks.length ? { extra_books: extraBooks } : {}), ...(dropped.length ? { dropped_greetings: dropped.map(greetingExcerpt) } : {}) });
+    } catch (error) {
         console.error(error);
-        response.status(error.code === NO_CARD_DATA || err instanceof ImageReadError ? 400 : 500).send({ error: error.message });
+        response.status(error.code === NO_CARD_DATA || error.cause instanceof ImageReadError ? 400 : 500).send({ error: error.message });
+    } finally {
+        await fsPromises.rm(uploadPath, { force: true });
     }
 });
 
@@ -2246,7 +2270,7 @@ router.post('/import', requireSessionHeader, async function (request, response) 
  * @param {bigint} id
  * @returns {Promise<{ok: true, character: bigint}|{ok: false, status: number, error: string}>}
  */
-async function duplicateOneCharacter(request, id) {
+export async function duplicateOneCharacter(request, id) {
     const { lib } = await requestStore(request);
     const source = await lib.character(id);
     if (!source) return { ok: false, status: 404, error: 'not found' };

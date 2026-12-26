@@ -33,7 +33,6 @@ afterEach(() => {
 async function mount(held: Item[], refusal: string | null = null) {
     const sent: { type: string; payload: unknown }[] = [];
     const reads: { after: string | null; limit: number }[] = [];
-    let restored = 0;
     const client: Client = {
         send: async (type, payload) => {
             sent.push({ type, payload });
@@ -72,9 +71,6 @@ async function mount(held: Item[], refusal: string | null = null) {
                                 const from = held.findIndex((each) => each.cursor === page.after) + 1;
                                 return held.slice(from, from + page.limit);
                             },
-                            restored: async () => {
-                                restored += 1;
-                            },
                         }),
                     )}
                 </TabProvider>
@@ -87,7 +83,7 @@ async function mount(held: Item[], refusal: string | null = null) {
         host.remove();
     });
     await settle();
-    return { host, sent, reads, restored: () => restored };
+    return { host, sent, reads };
 }
 
 const button = (name: string) => theOne(document.body, 'button', name);
@@ -109,13 +105,12 @@ test('says what each item is and what belongs to it', async () => {
     expect(host.textContent).toContain('Messages · About 2 KB · Hello there');
 });
 
-test('restores an item, and shows what came back', async () => {
-    const { host, sent, restored } = await mount([itemOf(1), itemOf(2)]);
+test('restores an item, and no longer lists it', async () => {
+    const { host, sent } = await mount([itemOf(1), itemOf(2)]);
     await open(host, 'Item 1');
     press(button('Restore'), 'Enter');
     await settle();
     expect(sent).toEqual([{ type: 'bin.restore', payload: { thing: { entity: '1' } } }]);
-    expect(restored()).toBe(1);
     expect(host.textContent).not.toContain('Item 1');
     expect(host.textContent).toContain('Item 2');
 });

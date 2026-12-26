@@ -1,15 +1,4 @@
-import { TagManager, createManager, DeleteTag, Maintenance, AssignTags, FindTag, createAssigned } from '@st/tags/page';
-import type {
-    ManagerPorts,
-    ManagerView,
-    TagName,
-    DeleteAnswer,
-    DeletePorts,
-    MaintenanceView,
-    InputPorts,
-    AssignedPorts,
-    TagSuggestion,
-} from '@st/tags/page';
+import { CharacterTags, DraftTags, TagManager } from '@st/tags/page';
 import { PAGE as TAGS_PAGE } from '@st/tags/protocol';
 import { createEffect, createRoot, createSignal, onCleanup, untrack } from 'solid-js';
 import type { Connected } from './connect.tsx';
@@ -18,33 +7,6 @@ import type { TextBoxPorts } from '@st/page/text-box';
 import { EditorLayer } from '@st/page/editor-layer';
 import { ExpandedText } from '@st/page/expanded-text';
 import { DialogSurface, parkTabDialogs } from '@st/page/dialog';
-import {
-    BulkControls,
-    BulkTags,
-    createBulkTags,
-    createCharacterActions,
-    actionMenu,
-    BrowserRows,
-    BrowserPagination,
-    createBrowser,
-    Search,
-    SortPicker,
-    SavedViews,
-    TagFilters,
-    FolderBreadcrumbs,
-    FolderLocation,
-    createControls,
-    elementId,
-} from '@st/character-browser/page';
-import type {
-    OldPage as CharacterBrowserOldPage,
-    ControlPorts,
-    ActionPorts,
-    BulkTagPorts,
-    BulkTagView,
-    BulkItem,
-    MenuRow,
-} from '@st/character-browser/page';
 import { localStorageOrNull, presetsCompat, recentStore } from '@st/presets/drawer';
 import { PagePresets, PresetList } from '@st/presets/page';
 import { iconClass, toElement, viewOf } from '@st/kit/host';
@@ -109,16 +71,14 @@ import { Chat } from '@st/chats/page';
 import { characterActions, characterCommands, characterInUse } from './character-actions.ts';
 import type { OpenedHow } from './character-actions.ts';
 import { characterDeletion } from './character-deletion.tsx';
-import type { OldDeletion } from './character-deletion.tsx';
+import { characterLists } from './character-list.tsx';
 import { chatCommands, chatOpening, chatPages, chatPorts, quietReply } from './chats.ts';
 import type { OldChats } from './chats.ts';
 import { mountCardStyles } from './card-styles.ts';
 import { createSeen } from './swipes-seen.ts';
 import { UsageStats } from '@st/usage-stats/page';
 import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
-import { Characters } from '@st/characters/page';
-import type { OldPage as CharactersOldPage } from '@st/characters/page';
-import { PAGE as CHARACTERS_PAGE } from '@st/characters/protocol';
+import { PAGE as CHARACTERS_PAGE } from '@st/character-browser/protocol';
 import type { List } from '@st/characters/protocol';
 import { CharacterEditor } from '@st/character-editor/page';
 import type { FieldTab, OldPage as CharacterEditorOldPage } from '@st/character-editor/page';
@@ -143,58 +103,20 @@ import { PAGE as WORLDBUILDING_PAGE } from '@st/worldbuilding/protocol';
 import { render } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 
-// Host elements for a character list and the old-page ports it calls. `bulk` is absent for a list without bulk
-// selection; `bulkActions` replace the character list's defaults. `pageSizes`: offered page sizes and the control's label.
-export type CharacterListHosts = {
-    bulk?: HTMLElement;
-    bulkActions?: BulkItem[];
-    pageSizes?: { sizes: number[]; label: string };
-    actions: ActionPorts;
-    rows: HTMLElement;
-    pagination: HTMLElement;
-    search: HTMLElement;
-    sort: HTMLElement;
-    saved: HTMLElement;
-    tagFilters: HTMLElement;
-    folderBreadcrumbs: HTMLElement;
-    old: CharacterBrowserOldPage;
-    controls: ControlPorts;
-};
-
 export type StartOptions = {
     /** Draws user text into `host` as chat draws a message, for the kit's `UserText`. */
     userText: NonNullable<Kit['userText']>;
     /** Draws an editor of a shared document as chat edits a message, for the kit's `UserTextEditor`. */
     userTextEditor: NonNullable<Kit['userTextEditor']>;
-    tagManager: {
-        // Fills the tag manager page while it is drawn: `show` now and after each change, until `stop`.
-        attach(show: (view: ManagerView) => void): { ports: ManagerPorts; stop(): void };
-    };
     swipes: Pick<OldPage, 'tokenizer' | 'confirmRemove' | 'greetingsChanged'>;
     chats: OldChats;
-    characterDeletion: OldDeletion;
     tabs: Pick<TabsOldPage, 'shown'> & {
         // The session's tab was closed.
         released(session: string): void;
     };
-    characters: CharactersOldPage;
     characterEditor: Omit<CharacterEditorOldPage, 'fieldTab' | 'openUsageStats' | 'openHistory' | 'animated'> & {
         // The field tab setting of the tab whose session is `session`.
         fieldTab(session: string): FieldTab;
-        // Tags of character `avatar` on its editor page. Calls `show` now and after each change.
-        tags(
-            avatar: string,
-            show: (view: Parameters<ReturnType<typeof createAssigned>['show']>[0]) => void,
-        ): { input: InputPorts; tags: AssignedPorts; stop(): void };
-        // Tags of an unsaved character, held by the caller (`read`/`write` tag ids, `readUses`/`writeUses` their
-        // switched uses). Calls `show` now, after each change, and on `refresh` (for when a read returns other values).
-        newTags(
-            read: () => string[],
-            write: (ids: string[]) => void,
-            show: (view: Parameters<ReturnType<typeof createAssigned>['show']>[0]) => void,
-            readUses: () => Record<string, boolean>,
-            writeUses: (uses: Record<string, boolean>) => void,
-        ): { input: InputPorts; tags: AssignedPorts; refresh(): void; stop(): void };
     };
     worldbuilding: Pick<WorldbuildingOldPage, 'text'>;
     personas: Omit<PersonasOldPage, 'post'>;
@@ -404,6 +326,10 @@ export function start({ session, notices, translation, placeNotices }: Connected
         const started = await opened.client.send('characterEditor.new', {});
         return started.ok ? null : started.error;
     };
+    const openTags = async () => {
+        const opened = await tabs.openPageFromShown(TAGS_PAGE.id);
+        if ('error' in opened) notices.failed(opened.error);
+    };
     // Ctrl, Alt, Cmd or middle click opens a permanent tab.
     const heldOpen = (event: Event | undefined) =>
         (event instanceof MouseEvent || event instanceof KeyboardEvent) &&
@@ -418,168 +344,6 @@ export function start({ session, notices, translation, placeNotices }: Connected
         active: () => tabs.active()?.session === session,
         openPage: tabs.openPage,
     });
-    // Regions of mounted character lists, and the one last pressed or focused in. Bulk-action lists share command
-    // ids; a command applies to the focused list, else the last used visible one, else the first visible one.
-    const listRegions: HTMLElement[] = [];
-    let usedList: HTMLElement | null = null;
-    const noteUsedList = (event: Event) => {
-        const target = event.target;
-        if (target instanceof Node) usedList = listRegions.find((region) => region.contains(target)) ?? usedList;
-    };
-    document.addEventListener('pointerdown', noteUsedList, true);
-    document.addEventListener('focusin', noteUsedList, true);
-    const regionShown = (region: HTMLElement) =>
-        region.isConnected && region.checkVisibility({ visibilityProperty: true });
-    const activeList = () => {
-        const focused = document.activeElement;
-        const holding = focused
-            ? listRegions.find((region) => region.contains(focused) && regionShown(region))
-            : undefined;
-        if (holding) return holding;
-        if (usedList && listRegions.includes(usedList) && regionShown(usedList)) return usedList;
-        return listRegions.find(regionShown) ?? null;
-    };
-    // Mounts a character list into `hosts` in `tab`. `idPrefix` prefixes the controls' element ids; `region` contains
-    // the whole list (default: the rows' parent).
-    const mountCharacterList = (
-        hosts: CharacterListHosts,
-        tab: Tab,
-        { idPrefix, region: given }: { idPrefix?: string | undefined; region?: HTMLElement | undefined } = {},
-    ) => {
-        const region = given ?? hosts.rows.parentElement ?? hosts.rows;
-        const browser = createBrowser();
-        const controls = createControls();
-        const ports = hosts.controls;
-        const inTab = (container: HTMLElement, surface: () => JSX.Element) => mountIn(container, surface, tab);
-        const disposers = [
-            inTab(hosts.search, () => <Search controls={controls} old={ports} idPrefix={idPrefix} />),
-            inTab(hosts.sort, () => <SortPicker controls={controls} old={ports} idPrefix={idPrefix} />),
-            inTab(hosts.saved, () => <SavedViews controls={controls} old={ports} idPrefix={idPrefix} />),
-            inTab(hosts.tagFilters, () => <TagFilters controls={controls} old={ports} idPrefix={idPrefix} />),
-        ];
-        listRegions.push(region);
-        disposers.push(() => {
-            listRegions.splice(listRegions.indexOf(region), 1);
-            if (usedList === region) usedList = null;
-        });
-        const actions = createCharacterActions();
-        const bulkCommands = actionMenu(actions, hosts.actions, t, {
-            items: hosts.bulkActions,
-            applies: () => activeList() === region,
-        });
-        if (hosts.bulk) disposers.push(commands.register(bulkCommands));
-        // A row's menu acts on its own list, regardless of `activeList()`.
-        const menuCommands = actionMenu(actions, hosts.actions, t, { items: hosts.bulkActions });
-        const rowActions = {
-            state: actions,
-            old: hosts.actions,
-            menu: (anchor: Anchor, row?: MenuRow) => {
-                if (!row) {
-                    surfaces.openMenu(anchor, menuCommands);
-                    return;
-                }
-                const edit: Command = {
-                    id: 'characters.edit',
-                    label: t('Edit'),
-                    category: t('Characters'),
-                    icon: 'fa-user-pen',
-                    run: (event) => {
-                        row.leave();
-                        void openCharacterEditor(row.character, { permanent: heldOpen(event) }).then((error) => {
-                            if (error !== null) notices.failed(error);
-                        });
-                    },
-                };
-                // Deleting is among the bulk actions.
-                const going = characters.all
-                    .filter(({ id }) => id !== 'character.delete')
-                    .map(({ id, label, icon, run }): Command => ({
-                        id,
-                        label: t(label),
-                        category: t('Characters'),
-                        icon: iconClass(icon),
-                        run: (event) => {
-                            row.leave();
-                            void run([row.character], { preview: !heldOpen(event) }).then((error) => {
-                                if (error !== null) notices.failed(error);
-                            });
-                        },
-                    }));
-                const first = menuCommands[0];
-                surfaces.openMenu(anchor, [edit, ...going, ...menuCommands], new Set(first ? [first.id] : []));
-            },
-        };
-        const Rows = (props: { host?: HTMLElement }) => (
-            <BrowserRows browser={browser} actions={rowActions} host={props.host} />
-        );
-        const Pagination = (props: { id: string }) => (
-            <BrowserPagination
-                browser={browser}
-                old={hosts.old}
-                id={props.id}
-                label={hosts.pageSizes?.label}
-                sizes={hosts.pageSizes?.sizes}
-            />
-        );
-        disposers.push(
-            inTab(hosts.folderBreadcrumbs, () => (
-                <>
-                    <FolderLocation browser={browser} old={hosts.old} actions={rowActions} list={hosts.rows} />
-                    <FolderBreadcrumbs controls={controls} old={ports} />
-                </>
-            )),
-            inTab(hosts.rows, () => <Rows host={hosts.rows} />),
-            inTab(hosts.pagination, () => <Pagination id={elementId(idPrefix, 'character-page-size')} />),
-        );
-        const bulkHost = hosts.bulk;
-        if (bulkHost) {
-            disposers.push(
-                inTab(bulkHost, () => <BulkControls {...rowActions} idPrefix={idPrefix} items={hosts.bulkActions} />),
-            );
-        }
-        return {
-            ...browser,
-            controls,
-            actions,
-            // Exposed for redrawing elsewhere (the group members' popout); copies share this list's page state.
-            Rows,
-            Pagination,
-            bulkTags(view: BulkTagView, old: BulkTagPorts) {
-                const host = document.createElement('div');
-                document.body.append(host);
-                const state = createBulkTags();
-                state.show(view);
-                const dispose = inTab(host, () => (
-                    <BulkTags
-                        state={state}
-                        idPrefix={idPrefix}
-                        old={old}
-                        // Old code's tag names are user content.
-                        input={() =>
-                            toElement(
-                                viewOf(FindTag, {
-                                    input: {
-                                        search: (term) => old.input.search(term) as Promise<TagSuggestion[]>,
-                                        choose: (name) => old.input.choose(name),
-                                    },
-                                }),
-                            )
-                        }
-                    />
-                ));
-                return {
-                    show: state.show,
-                    close() {
-                        dispose();
-                        host.remove();
-                    },
-                };
-            },
-            dispose() {
-                for (const each of disposers) each();
-            },
-        };
-    };
     // Draws a kit dialog over the page until it answers.
     const askKit = <A,>(draw: (answer: (value: A) => void) => View): Promise<A> =>
         new Promise((resolve) => {
@@ -747,7 +511,6 @@ export function start({ session, notices, translation, placeNotices }: Connected
                         if (!found.ok) throw new Error(found.error);
                         return found.value as BinItem[];
                     },
-                    restored: () => options.characterDeletion.back(),
                 }),
             ),
     };
@@ -810,6 +573,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
         },
     };
 
+    const nameStyles = nameStylesCompat(tabs.openPage);
     pages[NAME_STYLES_PAGE.id] = {
         label: t('Look'),
         icon: 'styles',
@@ -821,40 +585,6 @@ export function start({ session, notices, translation, placeNotices }: Connected
             ),
     };
 
-    pages[CHARACTERS_PAGE.id] = {
-        label: t('Characters'),
-        icon: 'characters',
-        body: () => <Characters old={options.characters} />,
-    };
-
-    const CharacterEditorTags = (props: { character: string }) => {
-        const list = createAssigned();
-        const ports = options.characterEditor.tags(props.character, (view) => list.show(view));
-        onCleanup(() => ports.stop());
-        return viewOf(AssignTags, { list, input: ports.input, tags: ports.tags });
-    };
-    const NewCharacterTags = (props: {
-        ids: readonly string[];
-        set: (ids: string[]) => void;
-        uses: Readonly<Record<string, boolean>>;
-        setUses: (uses: Record<string, boolean>) => void;
-    }) => {
-        const list = createAssigned();
-        const ports = options.characterEditor.newTags(
-            () => [...props.ids],
-            (ids) => props.set(ids),
-            (view) => list.show(view),
-            () => ({ ...props.uses }),
-            (uses) => props.setUses(uses),
-        );
-        createEffect(
-            // Reads every id and switch: the view updates them in place.
-            () => JSON.stringify([props.ids, props.uses]),
-            () => ports.refresh(),
-        );
-        onCleanup(() => ports.stop());
-        return viewOf(AssignTags, { list, input: ports.input, tags: ports.tags });
-    };
     pages[CHARACTER_EDITOR_PAGE.id] = {
         label: t('Character'),
         icon: 'character',
@@ -873,21 +603,22 @@ export function start({ session, notices, translation, placeNotices }: Connected
                 },
                 openHistory: (character) => characters.run('character.history', character, { from: tab.id }),
             };
-            return toElement(
-                viewOf(CharacterEditor, { old, tags: { of: CharacterEditorTags, new: NewCharacterTags } }),
-            );
+            return toElement(viewOf(CharacterEditor, { old, tags: { of: CharacterTags, new: DraftTags } }));
         },
     };
 
     pages[TAGS_PAGE.id] = {
         label: t('Tags'),
         icon: 'tags',
-        body: () => {
-            const manager = createManager();
-            const attached = options.tagManager.attach(manager.show);
-            onCleanup(() => attached.stop());
-            return toElement(viewOf(TagManager, { manager, old: attached.ports }));
-        },
+        body: () =>
+            toElement(
+                viewOf(TagManager, {
+                    openNameStyle: async (thing) => {
+                        const why = await nameStyles.open(thing);
+                        if (why !== null) throw text`Not opened: ${why as Data}`;
+                    },
+                }),
+            ),
     };
 
     pages[HELP_PAGE.id] = {
@@ -899,7 +630,6 @@ export function start({ session, notices, translation, placeNotices }: Connected
     const opening = chatOpening({ home: pageWindow.home, old: options.chats, open: tabs.open, shown });
     const deleteCharacters = characterDeletion({
         client,
-        old: options.characterDeletion,
         ask: askKit,
         place() {
             const page = untrack(drawnChats.active);
@@ -916,6 +646,25 @@ export function start({ session, notices, translation, placeNotices }: Connected
         return shown.ok ? null : shown.error;
     };
     const characters = characterActions(opening, historyOf, deleteCharacters);
+    const lists = characterLists({
+        home: pageWindow.home,
+        client,
+        notices,
+        t: (words) => t(words as string),
+        ask: askKit,
+        openMenu: surfaces.openMenu,
+        animated: backgrounds.animatedThumbnails,
+        heldOpen,
+        edit: openCharacterEditor,
+        create: newCharacter,
+        actions: characters,
+        openTags: () => void openTags(),
+        openList: async () => {
+            const opened = await tabs.openPageFromShown(CHARACTERS_PAGE.id);
+            return 'error' in opened ? opened : { session: opened.session };
+        },
+    });
+    pages[CHARACTERS_PAGE.id] = { label: t('Characters'), icon: 'characters', body: lists.page };
     const recentHistoryOld = (from: () => string | null): RecentHistoryOldPage => ({
         animatedThumbnails: backgrounds.animatedThumbnails,
         go: (chat, nodeId, where) =>
@@ -1116,16 +865,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
         listCharacter,
         personas: personasCompat(client, options.chats.post),
         presets,
-        characterLists: {
-            // Mounts in page-tab `session`, or the old page's session if omitted. Call the result's `dispose` to unmount.
-            mount(
-                hosts: CharacterListHosts,
-                where: { session?: string; idPrefix?: string; region?: HTMLElement } = {},
-            ) {
-                const { session, ...drawn } = where;
-                return mountCharacterList(hosts, session === undefined ? oldTab : sessionTab(session), drawn);
-            },
-        },
+        characterLists: { replaceFromFile: lists.replaceFromFile, replaceFromUrl: lists.replaceFromUrl },
         textBox(host: HTMLElement, initial: string, placeholder: string, old: TextBoxPorts) {
             const state = createTextBox(initial);
             const dispose = mount(host, () => <TextBox state={state} placeholder={placeholder} old={old} />);
@@ -1177,12 +917,6 @@ export function start({ session, notices, translation, placeNotices }: Connected
             );
             return { close, closed };
         },
-        tagManager: {
-            open: () => tabs.openPage(TAGS_PAGE.id),
-            maintenance: (view: MaintenanceView) => askKit<boolean>((answer) => viewOf(Maintenance, { view, answer })),
-            delete: (tag: TagName, old: DeletePorts) =>
-                askKit<DeleteAnswer | null>((answer) => viewOf(DeleteTag, { tag, old, answer })),
-        },
         swipes: swipesCompat(setOpenedList),
         worldbuilding,
         help: {
@@ -1204,7 +938,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
             drop: nameStyleSheet.drop,
         },
         nameStyles: {
-            ...nameStylesCompat(tabs.openPage),
+            ...nameStyles,
             setDeclarations: async (
                 level: { theme: true } | { thing: string },
                 state: NameStyleState,

@@ -1,12 +1,13 @@
 import { render } from '@solidjs/web';
-import { flush } from 'solid-js';
+import { createSignal, createStore, flush, reconcile } from 'solid-js';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { createCommands } from '@st/page/commands';
 import { UiProvider } from '@st/page/context';
 import type { Ui } from '@st/page/context';
-import { BrowserRows, BrowserPagination, FolderLocation, createBrowser } from './Browser.tsx';
+import { BrowserPagination, BrowserRows, FolderLocation } from './Browser.tsx';
 import { createCharacterActions } from './Actions.tsx';
-import type { OldPage, Row } from './types.ts';
+import type { ActionView } from './Actions.tsx';
+import type { BrowserView, Row } from './types.ts';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -21,16 +22,30 @@ const row = (id: string, name: string): Row => ({
     thing: '123',
     image: '/avatar.png',
     favorite: false,
+    damaged: false,
     description: 'Notes',
-    version: '',
-    filename: '',
+    auxiliary: '',
+    file: '',
     position: 0,
     count: '',
+    open: false,
+    collage: [],
     tags: [],
 });
 function mount() {
-    const browser = createBrowser();
-    const actions = createCharacterActions();
+    const [state, setState] = createStore<{ view: BrowserView }>({
+        view: { rows: [], page: 1, size: 25, total: 0, approximate: false, folder: null },
+    });
+    const [busy, setBusy] = createSignal(false);
+    const browser = { view: () => state.view, busy };
+    const [selection, setSelection] = createSignal<ActionView>({
+        selecting: false,
+        selected: [],
+        count: 0,
+        approximate: false,
+        all: false,
+    });
+    const actions = createCharacterActions(selection);
     const actionPorts = {
         mode: vi.fn(),
         all: vi.fn(),
@@ -38,17 +53,17 @@ function mount() {
         activate: vi.fn(async () => {}),
         bulk: vi.fn(async () => {}),
     };
-    const old: OldPage = { page: vi.fn(async () => {}), size: vi.fn(async () => {}), leaveFolder: vi.fn() };
+    const pages = { page: vi.fn(), size: vi.fn(), leaveFolder: vi.fn() };
     const host = document.createElement('div');
     document.body.append(host);
     const ui = { t: (text: string) => text, commands: createCommands() } as unknown as Ui;
-    const rowActions = { state: actions, old: actionPorts, menu() {} };
+    const rowActions = { state: actions, ports: actionPorts, menu() {} };
     const dispose = render(
         () => (
             <UiProvider value={ui}>
-                <FolderLocation browser={browser} old={old} actions={rowActions} list={host} />
-                <BrowserPagination browser={browser} old={old} />
-                <BrowserRows browser={browser} actions={rowActions} host={host} />
+                <FolderLocation browser={browser} ports={pages} actions={rowActions} list={() => host} />
+                <BrowserPagination browser={browser} ports={pages} idPrefix="list" />
+                <BrowserRows browser={browser} actions={rowActions} />
             </UiProvider>
         ),
         host,
@@ -57,17 +72,25 @@ function mount() {
         dispose();
         host.remove();
     });
-    const show = (rows: Row[], page = 1, folder?: { name: string; thing: string }) =>
-        browser.show({ rows, page, size: 10, total: 40, approximate: false, ...(folder ? { folder } : {}) });
-    return { browser, old, host, show, actions, actionPorts };
+    const show = (rows: Row[], page = 1, folder: BrowserView['folder'] = null) => {
+        flush(() => {
+            setState(reconcile({ view: { rows, page, size: 10, total: 40, approximate: false, folder } }, 'id'));
+        });
+    };
+    const select = (selected: string[]) => {
+        flush(() => {
+            setSelection({ selecting: true, selected, count: selected.length, approximate: false, all: false });
+        });
+    };
+    return { host, show, select, setBusy, actions, actionPorts, pages };
 }
 
-test('updates rows from a new response without losing bulk selection', async () => {
+test('updates rows from a new response without losing bulk selection', () => {
     const s = mount();
-    await s.show([row('a.png', 'First'), row('b.png', 'Second')]);
+    s.show([row('a.png', 'First'), row('b.png', 'Second')]);
     const first = s.host.querySelector('[data-avatar="a.png"]')!;
-    s.actions.show({ selecting: true, selected: ['a.png'], count: 1, approximate: false, all: false });
-    await s.show([
+    s.select(['a.png']);
+    s.show([
         { ...row('b.png', 'Second'), position: 0 },
         { ...row('a.png', 'Renamed'), favorite: true, position: 1 },
     ]);
@@ -80,7 +103,7 @@ test('updates rows from a new response without losing bulk selection', async () 
 
 test('sends intents for row activation and keyboard selection', async () => {
     const s = mount();
-    await s.show([row('a.png', 'First'), { ...row('folder', 'Folder'), type: 'folder' }]);
+    s.show([row('a.png', 'First'), { ...row('folder', 'Folder'), type: 'folder' }]);
     const first = s.host.querySelector<HTMLElement>('[data-avatar="a.png"]')!;
     first.click();
     await vi.waitFor(() => expect(s.actionPorts.activate).toHaveBeenCalledWith('character', 'a.png', false));
@@ -92,7 +115,7 @@ test('sends intents for row activation and keyboard selection', async () => {
     first.dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true }));
     await vi.waitFor(() => expect(s.actionPorts.activate).toHaveBeenCalledTimes(3));
     expect(s.actionPorts.activate).toHaveBeenLastCalledWith('character', 'a.png', true);
-    s.actions.show({ selecting: true, selected: ['a.png'], count: 1, approximate: false, all: false });
+    s.select(['a.png']);
     s.actionPorts.activate.mockClear();
     s.host.querySelector<HTMLElement>('.bogus_folder_select')!.click();
     expect(s.actionPorts.activate).not.toHaveBeenCalled();
@@ -104,9 +127,9 @@ test('sends intents for row activation and keyboard selection', async () => {
     expect(s.actionPorts.toggle).toHaveBeenLastCalledWith('a.png', 0, false);
 });
 
-test('shows a damaged character in its place, offering nothing', async () => {
+test('shows a damaged character in its place, offering nothing', () => {
     const s = mount();
-    await s.show([
+    s.show([
         row('a.png', 'First'),
         { ...row('b.png', 'Second'), description: '', damaged: true },
         row('c.png', 'Third'),
@@ -123,26 +146,26 @@ test('shows a damaged character in its place, offering nothing', async () => {
     }
     expect(s.actionPorts.activate).not.toHaveBeenCalled();
     expect(s.actionPorts.mode).not.toHaveBeenCalled();
-    s.actions.show({ selecting: true, selected: ['a.png'], count: 1, approximate: false, all: false });
+    s.select(['a.png']);
     expect(rows.map((one) => one.querySelector('input[type=checkbox]') !== null)).toEqual([true, false, true]);
     rows[1]!.click();
     expect(s.actionPorts.toggle).not.toHaveBeenCalled();
 });
 
-test('waits for the repository response before changing the visible page', async () => {
+test('waits for the answer before changing the visible page', () => {
     const s = mount();
-    await s.show([row('a.png', 'First')]);
+    s.show([row('a.png', 'First')]);
     s.host.querySelector<HTMLButtonElement>('[aria-label="Next page"]')!.click();
     flush();
-    expect(s.old.page).toHaveBeenCalledWith(2);
+    expect(s.pages.page).toHaveBeenCalledWith(2);
     expect(s.host.querySelector('.J-paginationjs-nav')?.textContent).toBe('1-10 .. 40');
-    await s.show([row('b.png', 'Second')], 2);
+    s.show([row('b.png', 'Second')], 2);
     expect(s.host.querySelector('.J-paginationjs-nav')?.textContent).toBe('11-20 .. 40');
 });
 
 test('calls the opener on keyboard activation without a synthetic click', async () => {
     const s = mount();
-    await s.show([row('a.png', 'First')]);
+    s.show([row('a.png', 'First')]);
     const character = s.host.querySelector<HTMLElement>('[data-avatar="a.png"]')!;
     const activated = vi.fn();
     s.host.addEventListener('click', activated);
@@ -151,32 +174,22 @@ test('calls the opener on keyboard activation without a synthetic click', async 
     expect(activated).not.toHaveBeenCalled();
 });
 
-test('keeps the last response and reports the error of a failed query', async () => {
-    const s = mount();
-    await s.show([row('a.png', 'First')]);
-    flush(() => {
-        s.browser.loading(false, 'The server is unavailable.');
-    });
-    expect(s.host.querySelector('[role="alert"]')?.textContent).toBe('The server is unavailable.');
-    expect(s.host.querySelector('[data-avatar="a.png"]')).not.toBeNull();
-});
-
 test('keeps the page-size chooser open during a cache refresh', async () => {
     const s = mount();
-    await s.show([row('a.png', 'First')]);
-    const trigger = s.host.querySelector<HTMLButtonElement>('#character-page-size')!;
+    s.show([row('a.png', 'First')]);
+    const trigger = s.host.querySelector<HTMLButtonElement>('#list-character-page-size')!;
     trigger.focus();
     trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
     flush();
     await vi.waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));
     flush(() => {
-        s.browser.loading(true);
+        s.setBusy(true);
     });
     expect(trigger.disabled).toBe(false);
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
 });
 
-test('updates row chips in place and keeps their expansion', async () => {
+test('updates row chips in place and keeps their expansion', () => {
     const s = mount();
     const tags = Array.from({ length: 55 }, (_, index) => ({
         id: `tag-${index}`,
@@ -189,34 +202,34 @@ test('updates row chips in place and keeps their expansion', async () => {
         inactive: false,
         actionable: false,
     }));
-    await s.show([{ ...row('a.png', 'First'), tags }]);
+    s.show([{ ...row('a.png', 'First'), tags }]);
     const chip = s.host.querySelector('#tag-0');
     expect(s.host.querySelectorAll('.tag_name')).toHaveLength(51);
     s.host.querySelector<HTMLButtonElement>('.placeholder-expander')!.click();
     flush();
     expect(s.host.querySelectorAll('.tag_name')).toHaveLength(55);
-    await s.show([{ ...row('a.png', 'First'), tags: tags.map((tag) => ({ ...tag, name: `Updated ${tag.name}` })) }]);
+    s.show([{ ...row('a.png', 'First'), tags: tags.map((tag) => ({ ...tag, name: `Updated ${tag.name}` })) }]);
     expect(s.host.querySelector('#tag-0')).toBe(chip);
     expect(chip?.textContent).toBe('Updated Tag 0');
     expect(s.host.querySelector('.placeholder-expander')).toBeNull();
-    await s.show([]);
-    await s.show([{ ...row('a.png', 'First'), tags }]);
+    s.show([]);
+    s.show([{ ...row('a.png', 'First'), tags }]);
     expect(s.host.querySelector('#tag-0')).not.toBe(chip);
     expect(s.host.querySelector('.placeholder-expander')).not.toBeNull();
 });
 
-test('shows the chosen creator subtitle even when the card has no version', async () => {
+test('shows the creator or version beside the name, if there is one', () => {
     const s = mount();
-    const card = { ...row('a.png', 'A card'), creator: 'A creator', version: '', auxiliary: 'creator' };
-    await s.show([card]);
+    const card = { ...row('a.png', 'A card'), auxiliary: 'A creator' };
+    s.show([card]);
     const subtitle = s.host.querySelector('.character_version')!;
     expect(subtitle.textContent).toBe('A creator');
     expect(subtitle.classList.contains('displayNone')).toBe(false);
-    await s.show([{ ...card, version: 'v2', auxiliary: 'character_version' }]);
-    expect(subtitle.textContent).toBe('v2');
+    s.show([{ ...card, auxiliary: '' }]);
+    expect(subtitle.classList.contains('displayNone')).toBe(true);
 });
 
-test('draws a folder as a collage of its characters, and an empty one as an icon', async () => {
+test('draws a folder as a collage of its characters, and an empty one as an icon', () => {
     const s = mount();
     const folder = (entity: string, images?: string[]): Row => ({
         ...row(entity, entity),
@@ -225,7 +238,7 @@ test('draws a folder as a collage of its characters, and an empty one as an icon
         image: '',
         ...(images ? { collage: images } : {}),
     });
-    await s.show([folder('filled', ['/a.png', '/b.png']), folder('empty')]);
+    s.show([folder('filled', ['/a.png', '/b.png']), folder('empty')]);
     const avatarOf = (selector: string) => s.host.querySelector(selector)!.querySelector('.avatar')!;
     const avatar = avatarOf('[data-folder-case="filled"]');
     expect(avatar.className).toBe('avatar avatar_collage collage_2');
@@ -235,9 +248,9 @@ test('draws a folder as a collage of its characters, and an empty one as an icon
     expect(avatarOf('[data-folder-case="empty"]').querySelector('img')).toBeNull();
 });
 
-test('says which folder the list shows, and goes back by the link, Backspace, or Escape with nothing selected', async () => {
+test('says which folder the list shows, and goes back by the link, Backspace, or Escape with nothing selected', () => {
     const s = mount();
-    await s.show([row('a.png', 'First')]);
+    s.show([row('a.png', 'First')]);
     const bar = s.host.querySelector('nav[aria-label="Breadcrumbs"]')!;
     const atTop = () => {
         expect(bar.textContent).toBe('All characters');
@@ -245,29 +258,29 @@ test('says which folder the list shows, and goes back by the link, Backspace, or
         expect(bar.querySelector('button')).toBeNull();
     };
     atTop();
-    await s.show([row('a.png', 'First')], 1, { name: 'Closed A', thing: '77' });
+    s.show([row('a.png', 'First')], 1, { name: 'Closed A', thing: '77' });
     expect(s.host.querySelector('nav[aria-label="Breadcrumbs"]')).toBe(bar);
     expect(bar.textContent).toBe('All characters›Closed A');
     expect(bar.querySelector('ol > li > button')?.textContent).toBe('All characters');
     expect(bar.querySelector('ol > li[aria-current="location"] [data-thing="77"]')?.textContent).toBe('Closed A');
     expect(s.host.querySelector('[data-folder-case]')).toBeNull();
     bar.querySelector<HTMLButtonElement>('button')!.click();
-    expect(s.old.leaveFolder).toHaveBeenCalledTimes(1);
+    expect(s.pages.leaveFolder).toHaveBeenCalledTimes(1);
 
     const character = s.host.querySelector<HTMLElement>('[data-avatar="a.png"]')!;
     character.focus();
     const press = (key: string) =>
         character.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
     press('Backspace');
-    expect(s.old.leaveFolder).toHaveBeenCalledTimes(2);
+    expect(s.pages.leaveFolder).toHaveBeenCalledTimes(2);
     press('Escape');
-    expect(s.old.leaveFolder).toHaveBeenCalledTimes(3);
-    s.actions.show({ selecting: true, selected: ['a.png'], count: 1, approximate: false, all: false });
+    expect(s.pages.leaveFolder).toHaveBeenCalledTimes(3);
+    s.select(['a.png']);
     press('Escape');
-    expect(s.old.leaveFolder).toHaveBeenCalledTimes(3);
+    expect(s.pages.leaveFolder).toHaveBeenCalledTimes(3);
 
-    await s.show([row('a.png', 'First')]);
+    s.show([row('a.png', 'First')]);
     atTop();
     press('Backspace');
-    expect(s.old.leaveFolder).toHaveBeenCalledTimes(3);
+    expect(s.pages.leaveFolder).toHaveBeenCalledTimes(3);
 });
