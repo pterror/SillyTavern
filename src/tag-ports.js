@@ -104,7 +104,6 @@ function restoreWarnings(report) {
     const list = (/** @type {unknown[]} */ ids) => ids.map(id => JSON.stringify(id)).join(', ');
     return [
         ...report.invalidTags.map((/** @type {string} */ json) => `Not a tag: ${json}.`),
-        ...report.keptTags.map((/** @type {any} */ { name }) => `“${name}” was there already and stayed as it was.`),
         ...report.namesTaken.map((/** @type {any} */ { id, name }) => `The tag ${id} wasn’t renamed to “${name}”, which another tag is called. The rest of it was restored.`),
         ...report.unreadableTags.map((/** @type {any} */ { name }) => `“${name}” wasn’t restored: the stored tag can’t be read.`),
         ...report.invalidKeys.map((/** @type {any} */ { key, value }) => `The tags of ${key} aren’t a list: ${value}.`),
