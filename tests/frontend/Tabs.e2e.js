@@ -175,6 +175,30 @@ test.describe('tabs', () => {
         await expect(seraphinaTab(page)).toHaveCount(0);
     });
 
+    test('a tab dragged past the end of the strip and below it moves to the end, selecting no text and scrolling nothing', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        await newTab(page);
+        await newTab(page);
+        await expect(tabs(page)).toHaveCount(3);
+        const strip = page.locator('#tab_strip .layout-group').getByRole('tablist', { name: 'Tabs', exact: true });
+        const ids = () => strip.locator('[data-part=tab-label]').evaluateAll(labels => labels.map(label => label.getAttribute('data-item')));
+        const [first, second, third] = await ids();
+        const box = async (/** @type {import('@playwright/test').Locator} */ tab) =>
+            /** @type {{ x: number, y: number, width: number, height: number }} */ (await tab.boundingBox());
+        const from = await box(tabs(page).first());
+        const end = await box(tabs(page).last());
+        await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(end.x + end.width + 200, end.y + end.height / 2, { steps: 10 });
+        await page.mouse.move(end.x + end.width + 300, end.y + end.height + 200, { steps: 10 });
+        await expect(tabs(page).first()).toHaveAttribute('data-dragged', '');
+        expect(await page.evaluate(() => String(getSelection()))).toBe('');
+        expect(await strip.evaluate(list => [list.scrollLeft, list.scrollTop])).toEqual([0, 0]);
+        await page.mouse.up();
+        await expect.poll(ids).toEqual([second, third, first]);
+        expect(await page.evaluate(() => String(getSelection()))).toBe('');
+    });
+
     test('a click on a character opens a tentative tab; a double click on the tab keeps it', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openCharactersPage(page);
