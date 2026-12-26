@@ -64,7 +64,9 @@ export function UserText(props: UserTextProps): JSX.Element {
     let drawn: UserTextReader | undefined;
     createEffect(
         () => ({ source: source(), marks: props.marks ?? [], voice: props.voice }),
-        (now) => drawn?.show(now.source, now.marks, now.voice),
+        (now) => {
+            drawn?.show(now.source, now.marks, now.voice);
+        },
     );
     onCleanup(() => drawn?.stop());
     return (
