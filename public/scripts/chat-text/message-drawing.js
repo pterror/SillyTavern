@@ -3,6 +3,7 @@ import { nameMacroOf, nameMacrosIn } from '../name-macros.js';
 import { authorshipLookup } from '../text-authorship.js';
 import { loadChatEditor, loadedChatEditor } from './editors.js';
 import { entryNameRanges } from './entry-names.js';
+import { fadeIn } from './fade-in.js';
 import { macroValuePieces } from './macros.js';
 import { OUTSIDE, chatHtmlPolicy } from './policy.js';
 import { MESSAGE_TEXT, REASONING_TEXT, editPosition, textReader } from './surface.js';
@@ -19,6 +20,7 @@ import { MESSAGE_TEXT, REASONING_TEXT, editPosition, textReader } from './surfac
  * @property {(text: string) => string} substituteNames expands name macros in settings strings
  * @property {(present: readonly string[]) => boolean} mediaAllowed whether external media may load with these avatars present
  * @property {() => boolean} autoplay
+ * @property {() => boolean} streamFadesIn whether what is added to a reply being written fades in
  * @property {(error: unknown) => void} failed called when the editor couldn't be loaded
  * @property {import('/ui/entry.js').NewUi['names']['inline']} inlineName
  * @property {import('../macro-pill.js').Translate} t
@@ -42,7 +44,7 @@ export function messageVoiceOf(voice) {
 }
 
 /** @param {MessageDrawingOptions} options */
-export function messageDrawing({ settings, substituteNames, mediaAllowed, autoplay, failed, inlineName, t }) {
+export function messageDrawing({ settings, substituteNames, mediaAllowed, autoplay, streamFadesIn, failed, inlineName, t }) {
     /** @returns {TextSetup['grammar']} */
     const grammarNow = () => {
         const { markdown_escape_strings: escapes, encode_tags: encodeTags, reasoning } = settings();
@@ -168,7 +170,10 @@ export function messageDrawing({ settings, substituteNames, mediaAllowed, autopl
                 ranges: () => entryNameRanges(source, voice.entries ?? [], inlineName),
                 watch: () => () => {},
             };
-            const drawn = () => textReader(setupOf(voice, () => [entries, marked]), host);
+            const fade = fadeIn();
+            // What is there when the text is first drawn wasn't added to it.
+            let isDrawn = false;
+            const drawn = () => textReader(setupOf(voice, () => [entries, marked, fade]), host);
             let reader = drawn();
             const onAsked = (/** @type {MouseEvent} */ event) => {
                 const button = event.target instanceof Element ? event.target.closest(`button[${OUTSIDE}]`) : null;
@@ -186,6 +191,12 @@ export function messageDrawing({ settings, substituteNames, mediaAllowed, autopl
                 show(text, shown) {
                     const changed = JSON.stringify(shown) !== JSON.stringify(marks);
                     marks = [...shown];
+                    if (isDrawn && voice.streamed && streamFadesIn()) {
+                        let same = 0;
+                        while (same < source.length && source[same] === text[same]) same++;
+                        fade.added(same, text.length);
+                    }
+                    isDrawn = true;
                     source = text;
                     reader.setText(text);
                     if (changed) for (const listener of listeners) listener();

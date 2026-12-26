@@ -1407,6 +1407,7 @@ async function firstLoadInit() {
             substituteNames: text => substituteNames(text),
             mediaAllowed: isExternalMediaAllowedWith,
             autoplay: mediaAutoplay,
+            streamFadesIn,
             failed: error => console.error('The message editor could not be loaded:', error),
             inlineName: (thing, picture) => newUi().names.inline(thing, picture),
             t,
