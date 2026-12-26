@@ -8,7 +8,7 @@ import { sameValue, voice as voiced } from '@st/protocol/voice';
 import type { NameScope, NameValues, TextVoice } from '@st/protocol/voice';
 import { createEffect, createMemo, createRoot, untrack } from 'solid-js';
 import { NAMES_VIEW } from '../protocol.ts';
-import type { NamesView } from '../protocol.ts';
+import type { NamesView, TokenCount } from '../protocol.ts';
 import { shownCount } from './count.ts';
 import { createDrawing, spokenIn } from './drawing.ts';
 import type { Editor, EditorOptions, EditorPlace, Editors } from './editor.ts';
@@ -48,7 +48,7 @@ export type BoxOptions = {
     overlays?: readonly Overlay[];
     /** Whose names its text has; left out: those of where it is. */
     scope?: NameScope;
-    /** Left out: the count that comes with the text. */
+    /** Left out: the count that comes with the text, or for one that isn't stored, the server's. */
     count?: (host: HTMLElement, options?: { draft?: boolean }) => TextCount;
 };
 
@@ -156,6 +156,10 @@ export function createTexts({
             notices.failed(answer.error);
             return null;
         };
+        const askCount = async (text: string): Promise<TokenCount | null> => {
+            const answer = await client.send('texts.count', { text });
+            return answer.ok ? (answer.outcome as TokenCount | null) : null;
+        };
         const place: EditorPlace = {
             texts,
             client,
@@ -208,7 +212,7 @@ export function createTexts({
                 tab = false,
                 overlays = [],
                 scope,
-                count = (host) => shownCount(host, t),
+                count = (host, how) => shownCount(host, t, how?.draft === true ? askCount : null),
             }: BoxOptions): TextBoxPorts {
                 const spoken: TextVoice = { reads, scope };
                 const drawnReaders = new Map<HTMLElement, ReturnType<typeof texts.reader>>();
@@ -284,8 +288,6 @@ export function createTexts({
         atRoot: (where: Where) => createRoot(() => at(where)),
         /** For old code. */
         pill: (macro: Macro): HTMLElement => pills.pill(macro),
-        /** Shows an image over the whole page. */
-        enlarge: (address: string, title: string) => showEnlarged(address, title, t),
         /** The names a text can have. */
         macros: ['user', 'char', 'group'] satisfies NameMacro[],
     };

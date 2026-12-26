@@ -1,7 +1,7 @@
 import { characterBasename } from './scripts/character-filename.js';
 import { registerPageCommands } from './scripts/page-commands.js';
 import { isMobile, initRossMods } from './scripts/RossAscends-mods.js';
-import { characters, charactersStore, cacheCharacter, retainCachedCharacters } from './scripts/character-store.js';
+import { charactersStore, cacheCharacter, retainCachedCharacters } from './scripts/character-store.js';
 import {
     getOneCharacter, getCharacterSource, startLibraryChangesAt, getCharacters, showCharacterSyncFailedToast,
     characterSaved,
@@ -39,8 +39,6 @@ import {
     switchMaxContextSize,
     registerDebugFunction,
     resetMovableStyles,
-    markdownHotkeys,
-    editorToolbar,
     invalidateCharactersFuseIndex,
     contextFromServer,
 } from './scripts/power-user.js';
@@ -70,7 +68,6 @@ import {
 import {
     debounce,
     delay,
-    getBase64Async,
     isValidUrl,
     ensureImageFormatSupported,
     copyText,
@@ -115,15 +112,9 @@ import {
 import { SERVER_OWNED, attachActions, onceStarted } from './scripts/new-ui-page.js';
 import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
-import { warnExternalMediaBlocked, initChatUtilities, addDOMPurifyHooks } from './scripts/chats.js';
-import { messageDrawing } from './scripts/chat-text/message-drawing.js';
-import { initChatEditors } from './scripts/chat-text/editors.js';
-import { initTextBoxes, promptTextPorts } from './scripts/text-box-editor.js';
-import { textSettingsChanged } from './scripts/chat-text/surface.js';
+import { initChatUtilities, addDOMPurifyHooks } from './scripts/chats.js';
+import { initTextBoxes } from './scripts/text-box-editor.js';
 import { initPresetManager } from './scripts/preset-manager.js';
-import { initMacroTooltips } from './scripts/macro-tooltip.js';
-import { setCharacterAvatarUrl } from './scripts/macro-pill.js';
-import { substituteNames as substituteNameMacros } from './scripts/name-macros.js';
 import { currentUser, setUserControls } from './scripts/user.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup, adjustCrop, callGenericPopup, fixToastrForDialogs, followNotices, raiseToasts } from './scripts/popup.js';
 import { initMacroColorsEditor } from './scripts/macro-colors-editor.js';
@@ -153,11 +144,9 @@ import { amount_gen, max_context, main_api, setAmountGen, setMaxContext, setMain
 export { getRequestHeaders, name1 };
 import { initAccessibility } from './scripts/a11y.js';
 import { initDomHandlers } from './scripts/dom-handlers.js';
-import { initMessageText, displayedMessageMacros } from './scripts/message-text.js';
-import { onMacroValuesChanged, replaceMacroValues, setSettingsCarrier } from './scripts/macro-values.js';
+import { setSettingsCarrier } from './scripts/settings-carrier.js';
 import { takeTextCounts } from './scripts/text-counts.js';
 import { compressRequest, setRequestCompressionConfig } from './scripts/request-compression.js';
-import { initEntryLinks } from './scripts/activations.js';
 import { initItemizedPrompts } from './scripts/itemized-prompts.js';
 
 export { nai_settings };
@@ -360,8 +349,6 @@ export function saveCharacterField(id, formId, value, baseline) {
         if (mapping.v1) setAtPath(mergeData, mapping.v1, converted.value);
         setAtPath(mergeData, mapping.v2, converted.value);
         mergeData._loadedFieldHashes = { [mapping.v2]: chain.hash };
-        const displayedMacros = displayedMessageMacros();
-        if (displayedMacros) mergeData.displayed_macros = displayedMacros;
 
         try {
             const fetchResult = await fetch('/api/characters/merge-attributes', {
@@ -412,7 +399,6 @@ export function saveCharacterField(id, formId, value, baseline) {
                 try {
                     const payload = await fetchResult.json();
                     savedHash = payload?.hashes?.[mapping.v2];
-                    if (displayedMacros) replaceMacroValues(payload?.macro_values);
                 } catch { /* non-JSON body: chain.hash falls back to hashCharacterFieldValue */ }
             }
 
@@ -709,15 +695,6 @@ async function firstLoadInit() {
     initStandaloneMode();
     addDOMPurifyHooks();
     setMacroContextHeader(() => ({ persona: user_avatar }));
-    onMacroValuesChanged(textSettingsChanged);
-    initMessageText({
-        settings: () => power_user,
-        macroPerson,
-        substituteNames: text => substituteNames(text),
-        showing: () => newUi().settings.texts,
-        mediaBlocked: warnExternalMediaBlocked,
-        t,
-    });
     applyBrowserFixes();
 
     setStage('Loading client info');
@@ -733,15 +710,7 @@ async function firstLoadInit() {
         conflicted: settingsChangesConflicted,
         returned: returnPendingSettingsChanges,
     });
-    initChatEditors({
-        hotkeys: markdownHotkeys,
-        toolbarChoice: editorToolbar,
-        uploadImage: uploadEditorImage,
-        person: (macroName, speaker) => macroPerson(macroName, { name: speaker }),
-        t,
-    });
     initTextBoxes({
-        macroPerson: macroName => macroPerson(macroName, {}),
         t,
         countTokens: countDraft,
     });
@@ -764,18 +733,8 @@ async function firstLoadInit() {
 
     setStage('Loading user data');
     startNewUi({
-        messages: messageDrawing({
-            settings: () => power_user,
-            substituteNames: text => substituteNames(text),
-            failed: error => console.error('The message editor could not be loaded:', error),
-            inlineName: (thing, picture) => newUi().names.inline(thing, picture),
-            t,
-        }),
         tagManager: tagManagerUi(),
         settingsStored,
-        worldbuilding: {
-            text: (overlays, label) => promptTextPorts({ overlays, label, editorClass: '' }),
-        },
     });
     followConnectionStatus();
     newUi().settings.followHeld(held => {
@@ -828,7 +787,6 @@ async function firstLoadInit() {
     setStage('Starting up');
     initDevices();
     initAccessibility();
-    initEntryLinks();
     initItemizedPrompts();
     addDebugFunctions();
 
@@ -937,16 +895,6 @@ function modelIconSvg(apiName) {
 async function countDraft(text) {
     const { counts: [count], tokenizer, key } = await countWithConnection([text]);
     return { count, tokenizer, key };
-}
-
-/**
- * Substitutes `{{user}}`, `{{char}}` and `{{group}}`.
- * @param {string} content
- * @returns {string}
- */
-function substituteNames(content) {
-    if (!content) return '';
-    return substituteNameMacros(String(content), { user: name1 ?? '', char: '', group: '' });
 }
 
 /**
@@ -1248,23 +1196,6 @@ export function characterThumbnail(character) {
     return displayedThumbnail(thumbnail, thumbnail_still) ?? default_avatar;
 }
 
-/**
- * @param {string} macroName
- * @param {{ avatar?: string, name?: string }} character
- * @returns {import('./scripts/macro-pill.js').MacroPerson | null}
- */
-function macroPerson(macroName, { avatar, name } = {}) {
-    const which = macroName.toLowerCase();
-    if (which === 'user') {
-        return { name: name1, avatarUrl: personaThumbnail(user_avatar), about: '' };
-    }
-    if (which !== 'char') return null;
-    const found = (avatar ? charactersStore.get(avatar) : undefined)
-        ?? (name ? characters.find(c => c?.name === name) : undefined);
-    if (!found) return null;
-    return { name: name || found.name, avatarUrl: characterThumbnail(found), about: '' };
-}
-
 export function buildAvatarList(block, entities, { templateId = 'inline_avatar_template', empty = true, interactable = false, highlightFavs = true } = {}) {
     if (empty) {
         block.empty();
@@ -1541,9 +1472,6 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
 
         takeCharLore(settings.world_info_settings ?? settings);
 
-        initMacroTooltips();
-        setCharacterAvatarUrl(avatar => characterThumbnail(avatar));
-
         Object.assign(extension_settings, settings.extension_settings ?? {});
 
         firstRun = !!settings.firstRun;
@@ -1802,8 +1730,7 @@ function partialChangesOf(payload, dirtyKeys) {
 /**
  * Removes unsent settings changes from the pending save so a request can carry them; the server applies them before
  * handling the request.
- * @returns {{ keys: Record<string, any>, expectedHashes: Record<string, number>, displayedMacros?: ReturnType<typeof displayedMessageMacros> }|undefined}
- *   `displayedMacros` asks the response to include those macros' new values
+ * @returns {{ keys: Record<string, any>, expectedHashes: Record<string, number> }|undefined}
  */
 function takePendingSettingsChanges() {
     if (!settingsReady) return undefined;
@@ -1813,7 +1740,7 @@ function takePendingSettingsChanges() {
     const dirtyKeys = full ? Object.keys(payload) : [...pendingSettingsKeys];
     pendingSettingsKeys.clear();
     const changes = partialChangesOf(payload, dirtyKeys);
-    return changes ? { ...changes, displayedMacros: displayedMessageMacros() } : undefined;
+    return changes ?? undefined;
 }
 
 /**
@@ -1826,12 +1753,11 @@ function returnPendingSettingsChanges(changes) {
 
 /**
  * Handles the receipt for applied settings changes, from a save or a request that carried them.
- * @param {{ keyHashes?: Record<string, number>, settingsHash?: number, text_counts?: any, card_token_counts?: any, macro_values?: any }} saveReceipt
+ * @param {{ keyHashes?: Record<string, number>, settingsHash?: number, text_counts?: any, card_token_counts?: any }} saveReceipt
  * @param {Record<string, any>} sent by key, as sent
  */
 async function noteSettingsChangesSaved(saveReceipt, sent) {
     holdSavedValues(sent);
-    if ('macro_values' in saveReceipt) replaceMacroValues(saveReceipt.macro_values);
     if (!takeServerKeyHashes(saveReceipt.keyHashes, Object.keys(sent).map(key => key.split('.')[0]))) {
         for (const [key, value] of Object.entries(sent)) {
             seedSettingsHashes(value, key);
@@ -1879,7 +1805,7 @@ async function performSave({ full }) {
             const result = await fetch('/api/settings/save-partial', {
                 method: 'POST',
                 headers: getRequestHeaders(),
-                body: JSON.stringify({ keys: partialPayload, expectedHashes, displayed_macros: displayedMessageMacros() }),
+                body: JSON.stringify({ keys: partialPayload, expectedHashes }),
                 cache: 'no-cache',
             });
 
@@ -1952,21 +1878,6 @@ function bindSharedSettings(settings) {
     settings.mirror('amount_gen', value => setAmountGen(Number(value)));
     settings.mirror('max_context', value => setMaxContext(Number(value)));
     settings.watch(['power_user.max_context_unlocked'], () => switchMaxContextSize());
-}
-
-/**
- * @param {File} file
- * @returns {Promise<string>}
- */
-async function uploadEditorImage(file) {
-    const extension = /\.[a-z0-9]+$/i.exec(file.name)?.[0] ?? '';
-    const response = await fetch('/api/files/upload', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ name: `${Date.now()}_${getStringHash(file.name)}${extension}`, data: (await getBase64Async(file)).split(',')[1] }),
-    });
-    if (!response.ok) throw new Error(await response.text());
-    return (await response.json()).path;
 }
 
 function onDrawersChanged() {

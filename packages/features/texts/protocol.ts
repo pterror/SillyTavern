@@ -15,6 +15,9 @@ export type Preset = { id: string; name: string; find: string; flags: string; re
 export type PresetList = { id: string; name: string; presetIds: string[] };
 export type PresetsView = { presets: Preset[]; lists: PresetList[] };
 
+/** `estimate`: why it is only one, for the user; null where it isn't. */
+export type TokenCount = { count: number; estimate: string | null };
+
 const name = v.pipe(v.string(), v.trim(), v.nonEmpty());
 const nullable = v.nullable(v.string());
 
@@ -28,6 +31,8 @@ export const actions = {
         persona: nullable,
         user: nullable,
     }),
+    /** Outcome: the `TokenCount` of a text that isn't stored; null without a connection to count for. */
+    'texts.count': v.object({ text: v.string() }),
     /** Stores the image file that comes with it. Outcome: its address. */
     'texts.image': v.object({}),
     'texts.savePreset': v.object({

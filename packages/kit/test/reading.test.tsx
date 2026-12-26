@@ -138,39 +138,29 @@ test('useTextMatch finds a query in texts as the locale words them; Shortcut dra
     ]);
 });
 
-test('UserText reads in its voice with its marks: new marks reuse the reader, a new voice makes another', () => {
-    const made: { voice: Voice | undefined; shown: [string, readonly TextMark[]][]; stopped: boolean }[] = [];
-    const [said, setSaid] = createSignal<Voice>(voice({ name: 'Ivy' }));
+test('UserText reads in its voice with its marks: new marks and a new voice reuse the reader', () => {
+    const shown: [string, readonly TextMark[], Voice | undefined][] = [];
+    let made = 0;
+    const [said, setSaid] = createSignal<Voice>(voice({ reads: 'notes' }));
     const [marks, setMarks] = createSignal<readonly TextMark[]>([{ from: 0, to: 2 }]);
     mounted(
         () => <UserText source={'hello' as Data} voice={said()} marks={marks()} />,
         {},
         {
-            userText: (_host, given) => {
-                const reader = { voice: given, shown: [] as [string, readonly TextMark[]][], stopped: false };
-                made.push(reader);
-                return {
-                    show: (source, at) => reader.shown.push([source, at]),
-                    pressed: () => null,
-                    stop: () => (reader.stopped = true),
-                };
+            userText: () => {
+                made++;
+                return { show: (...given) => shown.push(given), pressed: () => null, stop: () => undefined };
             },
         },
     );
-    expect(made.map((each) => [each.voice, each.shown])).toEqual([
-        [{ name: 'Ivy' }, [['hello', [{ from: 0, to: 2 }]]]],
-    ]);
+    expect(shown).toEqual([['hello', [{ from: 0, to: 2 }], { reads: 'notes' }]]);
     setMarks([]);
     flush();
-    expect(made).toHaveLength(1);
-    expect(made[0]!.shown.at(-1)).toEqual(['hello', []]);
-    setSaid(voice({ name: 'Sera' }));
+    expect(shown.at(-1)).toEqual(['hello', [], { reads: 'notes' }]);
+    setSaid(voice({ reads: 'literal' }));
     flush();
-    expect(made.map((each) => [each.voice, each.stopped])).toEqual([
-        [{ name: 'Ivy' }, true],
-        [{ name: 'Sera' }, false],
-    ]);
-    expect(made[1]!.shown).toEqual([['hello', []]]);
+    expect(shown.at(-1)).toEqual(['hello', [], { reads: 'literal' }]);
+    expect([made, shown.length]).toEqual([1, 3]);
 });
 
 test('UserText tells a press on its text with the offset the root’s reader finds, and none where the reader takes the click', () => {

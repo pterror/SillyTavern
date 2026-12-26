@@ -65,7 +65,7 @@ declare const VOICE: unique symbol;
 /** A `TextVoice`, which only the composition root's reader and editor read; the kit and app code pass it on. */
 export type Voice = { readonly [VOICE]: true };
 
-/** Marks `value` as a voice: done where a feature's protocol defines its voices. `value` must not change afterwards. */
+/** Marks `value` as a voice. `value` must not change afterwards. */
 export const voice = (value: TextVoice): Voice => value as unknown as Voice;
 
 export const voiceOf = (given: Voice): TextVoice => given as unknown as TextVoice;

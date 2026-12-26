@@ -91,9 +91,12 @@ export type Card = {
 // How a card's text reads: `greeting` as a message, `notes` with HTML (creator's notes, description), `literal` with
 // HTML tags escaped (markdown links and images still render).
 export type CardTextKind = 'notes' | 'literal' | 'greeting';
-// The voice of `card`'s text of `kind`: macros substituted for the character. The root's editor reads this shape.
-export type CardVoice = { card: string; kind: CardTextKind };
-export const cardVoice = (card: string, kind: CardTextKind): Voice => voice({ card, kind } satisfies CardVoice);
+// The voice of `card`'s text of `kind`, whose names are that character's.
+export const cardVoice = (card: string, kind: CardTextKind): Voice =>
+    voice({
+        reads: kind === 'greeting' ? 'message' : kind,
+        scope: { character: card, speaker: null, persona: null, user: null },
+    });
 
 // `card`: null if the tab edits nothing.
 export type CardView = { card: Card | null };

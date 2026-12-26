@@ -121,8 +121,9 @@ export function createEditors({
             },
         });
 
-        const named = (name: NameMacro) =>
-            told?.[name] ?? namesOf(voice.names)[name] ?? (voice.scope === undefined ? names()[name] : undefined);
+        const said = (): Names => namesOf(voice.names);
+        const isHere = voice.scope === undefined && (voice.names ?? null) === null;
+        const named = (name: NameMacro) => (isHere ? names() : (told ?? said()))[name];
         const isLiteral = (from: number, to: number) => isGenerated(voice, from, to);
         const drawnBy = () => {
             const { grammar, rules, textClass } = texts.editing(voice, ownScope, () => ({
@@ -158,7 +159,9 @@ export function createEditors({
             context: () => ({ characterName: named('char')?.value ?? undefined }),
             findKeys: () => commands.displayedKeys('editor.find'),
         });
-        const redraw = () => view.dispatch({ effects: rulesChanged.of(undefined) });
+        const redraw = () => {
+            view.dispatch({ effects: rulesChanged.of(undefined) });
+        };
         const tools = editorTools({
             t,
             paste,
@@ -215,7 +218,9 @@ export function createEditors({
             extensions: [extensions, look.of([])],
         });
         const { view } = made;
-        const redrawAll = () => view.dispatch({ effects: look.reconfigure(drawnBy()) });
+        const redrawAll = () => {
+            view.dispatch({ effects: look.reconfigure(drawnBy()) });
+        };
         redrawAll();
         toolsOf.set(view, tools);
 

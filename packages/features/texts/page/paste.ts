@@ -132,7 +132,9 @@ export function pastes(options: {
         const dom = document.createElement('div');
         dom.className = 'paste-picker';
         // Keeps the focus in the editor.
-        dom.addEventListener('mousedown', (event) => event.preventDefault());
+        dom.addEventListener('mousedown', (event) => {
+            event.preventDefault();
+        });
         const toggle = document.createElement('button');
         toggle.type = 'button';
         toggle.className = 'paste-picker-toggle';

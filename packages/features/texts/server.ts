@@ -3,7 +3,7 @@ import { defineFeature } from '@st/server-ui';
 import type { ViewContext } from '@st/server-ui';
 import type { NameScope, NameValues } from '@st/protocol/voice';
 import { NAMES_VIEW, PRESETS_VIEW, actions } from './protocol.ts';
-import type { PresetsView } from './protocol.ts';
+import type { PresetsView, TokenCount } from './protocol.ts';
 
 /** The scope of the tab itself. */
 const HERE: NameScope = { speaker: null, persona: null, user: null };
@@ -14,6 +14,8 @@ const extensionOf = (name: string): string => /\.[a-z0-9]+$/i.exec(name)?.[0] ??
 export type TextsPorts = {
     /** What the names stand for in `scope`, null: as `HERE`. */
     names: (context: ViewContext, scope: NameScope) => Promise<NameValues>;
+    /** Null without a connection to count for. */
+    count: (context: ViewContext, text: string) => Promise<TokenCount | null>;
     /** Moves an uploaded file to the user's files, as `name`. Resolves to its address. */
     keepImage: (context: ViewContext, path: string, name: string) => Promise<string>;
     /** Throws where what is stored can't be read. */
@@ -56,6 +58,7 @@ export function textsFeature(ports: TextsPorts) {
                 changed: [],
                 outcome: await ports.names(context, scope as NameScope),
             }),
+            'texts.count': async (context, { text }) => ({ changed: [], outcome: await ports.count(context, text) }),
             'texts.image': async (context) => {
                 const { upload } = context;
                 if (upload === null) return { rejected: 'No image came with this.' };

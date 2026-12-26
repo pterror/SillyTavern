@@ -121,9 +121,7 @@ function matchHtmlBlock(src: string): HtmlBlock | null {
             const indent = lineRest.length - lineRest.trimStart().length;
             const next = lineRest.trim() === '' ? null : matchHtmlBlock(src.slice(end + indent));
             const length =
-                next === null
-                    ? end + lineRest.length
-                    : end + indent + Math.max(next.length, lineRest.length - indent);
+                next === null ? end + lineRest.length : end + indent + Math.max(next.length, lineRest.length - indent);
             return { length, openLength: open[0].length, closeFrom: tag.index };
         }
     }
@@ -207,10 +205,7 @@ const HtmlBlocks: MarkdownConfig = {
 
 // A unit another one starts with comes after it.
 const IMAGE_SIZE_UNITS = ['rem', 'px', '%', 'em', 'vw', 'vh', 'ch', 'ex', 'pt', 'pc', 'cm', 'mm', 'in'];
-const imageSizeSideRegex = new RegExp(
-    `^(?:\\*|(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:${IMAGE_SIZE_UNITS.join('|')})?)`,
-    'i',
-);
+const imageSizeSideRegex = new RegExp(`^(?:\\*|(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:${IMAGE_SIZE_UNITS.join('|')})?)`, 'i');
 
 export type ImageSize = { width?: string; height?: string };
 

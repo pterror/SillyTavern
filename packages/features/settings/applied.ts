@@ -21,6 +21,12 @@ export type AppliedSettings = {
     media_autoplay: boolean;
     media_volume: number;
     stream_fade_in: boolean;
+    encode_tags: boolean;
+    markdown_escape_strings: string;
+    'reasoning/prefix': string;
+    'reasoning/suffix': string;
+    editor_toolbar: readonly string[];
+    enable_md_hotkeys: boolean;
 };
 
 export type AppliedName = keyof AppliedSettings;
@@ -43,6 +49,12 @@ const NAMES: Readonly<Record<AppliedName, true>> = {
     media_autoplay: true,
     media_volume: true,
     stream_fade_in: true,
+    encode_tags: true,
+    markdown_escape_strings: true,
+    'reasoning/prefix': true,
+    'reasoning/suffix': true,
+    editor_toolbar: true,
+    enable_md_hotkeys: true,
 };
 
 /** Whether the page puts setting `name` into effect, so APPLIED_VIEW holds it. */

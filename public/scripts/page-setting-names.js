@@ -21,9 +21,7 @@ const CARD_STYLES = Object.freeze(['always_allow_custom_css']);
 
 const KEYS = Object.freeze(['enable_md_hotkeys']);
 
-const EDITOR_TOOLBAR = Object.freeze(['editor_toolbar']);
-
-export const PAGE_SETTINGS = Object.freeze(['aux_field', ...EDITOR_TOOLBAR, ...KEYS, ...CARD_STYLES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...STREAMING, ...SENDING]);
+export const PAGE_SETTINGS = Object.freeze(['aux_field', ...KEYS, ...CARD_STYLES, ...CONFIRM_DELETE, ...AUTO_SAVE_EDITS, ...MESSAGE_SOUND, ...AUTO_SWIPE, ...AUTO_CONTINUE, ...STREAMING, ...SENDING]);
 
 /** Keys of `power_user` that the page neither holds nor saves: the new page applies and stores these settings by name. */
 export const APPLIED_KEYS = Object.freeze([

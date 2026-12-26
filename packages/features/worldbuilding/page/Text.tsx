@@ -18,7 +18,7 @@ export type TextRange = { from: number; to: number; class: string; attributes?: 
 // Decorations over a text, drawn by the app's reader/editor. `ranges` returns those within `from`..`to`; `watch` is
 // notified when they change.
 export type TextOverlay = {
-    ranges(from: number, to: number, text: { read(from: number, to: number): string }): readonly TextRange[];
+    ranges(from: number, to: number): readonly TextRange[];
     watch(listener: () => void): () => void;
 };
 

@@ -72,6 +72,7 @@
         "@st/swipes": "workspace:*",
         "@st/tabs": "workspace:*",
         "@st/tags": "workspace:*",
+        "@st/texts": "workspace:*",
         "@st/usage-stats": "workspace:*",
         "@st/worldbuilding": "workspace:*",
         "archiver": "^7.0.1",

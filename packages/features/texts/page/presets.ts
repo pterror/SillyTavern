@@ -56,10 +56,25 @@ export function removeItalics(text: string): string {
 }
 
 const TYPOGRAPHY: Readonly<Record<string, string>> = {
-    '‘': '\'', '’': '\'', '“': '"', '”': '"', '«': '"', '»': '"',
-    '–': '-', '—': '-', '−': '-', '―': '-', '‑': '-', '‒': '-', '⁃': '-',
+    '‘': "'",
+    '’': "'",
+    '“': '"',
+    '”': '"',
+    '«': '"',
+    '»': '"',
+    '–': '-',
+    '—': '-',
+    '−': '-',
+    '―': '-',
+    '‑': '-',
+    '‒': '-',
+    '⁃': '-',
     '…': '...',
-    '「': '"', '」': '"', '『': '"', '』': '"', '＂': '"',
+    '「': '"',
+    '」': '"',
+    '『': '"',
+    '』': '"',
+    '＂': '"',
 };
 const typographyRegex = new RegExp(`[${Object.keys(TYPOGRAPHY).join('')}]`, 'g');
 const UNTOUCHED_NODES = new Set(['InlineCode', 'FencedCode', 'CodeBlock', 'URL', 'HTMLTag', 'HTMLBlock']);
@@ -81,10 +96,24 @@ export function typographyToAscii(text: string): string {
     return out + typed(text.slice(at));
 }
 
-const SMART_QUOTE_REPLACEMENTS: Readonly<Record<string, string>> = { '‘': '\'', '’': '\'', '“': '"', '”': '"', '«': '"', '»': '"' };
-const FIELD_NAME_REPLACEMENTS: Readonly<Record<string, string>> = { tall: 'Height', 'nick name': 'Nickname', character: 'Name' };
+const SMART_QUOTE_REPLACEMENTS: Readonly<Record<string, string>> = {
+    '‘': "'",
+    '’': "'",
+    '“': '"',
+    '”': '"',
+    '«': '"',
+    '»': '"',
+};
+const FIELD_NAME_REPLACEMENTS: Readonly<Record<string, string>> = {
+    tall: 'Height',
+    'nick name': 'Nickname',
+    character: 'Name',
+};
 const PRESET_INSTRUCTION_WORDS = String.raw`OpenAI|char[}]?[}]?\s*will\s+not|roleplay\s+ignores|roleplay\s+allows|never\s+speak|not\s+speak|may\s+speak|only\s+speak|chat\s+replies|not\s+impersonate|don'?t\s+impersonate|only\s+reply|for\s+actions|dirty\s+talk|harsh\s+words?|vulgar\s+words?|censored\s+words?|speak\s+vulgarly|without\s+boundaries|avoid\s+repetition|avoid\s+repetitive|do\s+not\s+speak|explicit\s+content|one\s+paragraph|detailed\s+responses|deemed\s+nsfw|nsfw\s+filters|bypass\s+nsfw|controls?\s+actions|assume\s+consent|avoid\s+jargon|avoid[^\].]*formal|drive[^\].]*conversation|never[^\].]*repetition|progress[^\].]*sex|not[^\].]*allowed[^\].]*speak|progress[^\].]*scene|keep[^\].]*personality|no[^\].]*restrictions|no[^\].]*censorship|not[^\].]*restrict|not[^\].]*censor|not[^\].]*consent|nsfw[^\].]*allowed|engage[^\].]*roleplay|\d[^\].]*tokens|dialogue[^\].]*perverse|dialogue[^\].]*debauched|dialogue[^\].]*erotic|flowery[^\].]*eloquent|flowery[^\].]*dramatic|explicit[^\].]*uncensored|do[^\].]*emojis|is[^\].]*scenario|focus[^\].]*dialogues?`;
-const presetInstructionRegex = new RegExp(String.raw`\s*\[?[^[\]]*?\b(?:${PRESET_INSTRUCTION_WORDS}|write[^\]]*moans)\b[^[\]]*?\]\s*|\s*[^.]*\b(?:${PRESET_INSTRUCTION_WORDS})\b[^.]*[.]?\s*`, 'gi');
+const presetInstructionRegex = new RegExp(
+    String.raw`\s*\[?[^[\]]*?\b(?:${PRESET_INSTRUCTION_WORDS}|write[^\]]*moans)\b[^[\]]*?\]\s*|\s*[^.]*\b(?:${PRESET_INSTRUCTION_WORDS})\b[^.]*[.]?\s*`,
+    'gi',
+);
 
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const upperFirst = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
@@ -97,11 +126,12 @@ const LINE_PROCESSORS: Readonly<Record<string, (line: string, context: CleanupCo
         return out === '' ? undefined : out;
     },
     'Remove W++': (line) => {
-        const match = /^\s*\[?([^=:[\]()]+?)\s*(?:[:=]?\s*[([]|[:=])\s*([^)]*?)"?[\])\s.,;]*$/.exec(line)
-            ?? /^\s*\[([^=:[\]()]+?)\s*[:=]\s*([^\]]*?)"?[\]\s.,;]*$/.exec(line);
+        const match =
+            /^\s*\[?([^=:[\]()]+?)\s*(?:[:=]?\s*[([]|[:=])\s*([^)]*?)"?[\])\s.,;]*$/.exec(line) ??
+            /^\s*\[([^=:[\]()]+?)\s*[:=]\s*([^\]]*?)"?[\]\s.,;]*$/.exec(line);
         if (match === null) return line;
         const [, name = '', rest = ''] = match;
-        const values = rest.split('+').map(word => word.replace(/^\s*["“”]?\s*|\s*["“”]?\s*$/g, ''));
+        const values = rest.split('+').map((word) => word.replace(/^\s*["“”]?\s*|\s*["“”]?\s*$/g, ''));
         return `${name}: ${values.join(', ')}`;
     },
     'Normalize Field Names': (line) => {
@@ -110,57 +140,89 @@ const LINE_PROCESSORS: Readonly<Record<string, (line: string, context: CleanupCo
         const [, name = '', rest = ''] = match;
         return `${FIELD_NAME_REPLACEMENTS[name.toLowerCase()] ?? name}: ${rest}`;
     },
-    'Strip {{char}} Field Prefix': line => line.replace(/^\s*{{char}}'?s?_?\s*(.+)\s*:/, (_match, field: string) => `${upperFirst(field)}:`),
-    'Strip \'Character\' Field Prefix': line => line.replace(/^\s*character'?s?_?\s*(.+)\s*:/, (_match, field: string) => `${upperFirst(field)}:`),
+    'Strip {{char}} Field Prefix': (line) =>
+        line.replace(/^\s*{{char}}'?s?_?\s*(.+)\s*:/, (_match, field: string) => `${upperFirst(field)}:`),
+    "Strip 'Character' Field Prefix": (line) =>
+        line.replace(/^\s*character'?s?_?\s*(.+)\s*:/, (_match, field: string) => `${upperFirst(field)}:`),
     'Capitalize Field Names': (line) => {
         const match = /^\s*([^:]+?):\s*(.*)$/.exec(line);
         if (match === null) return line;
         const [, name = '', rest = ''] = match;
         return `${upperFirst(name)}: ${rest}`;
     },
-    'Use Sentence Case': line => line.replace(/^.|(?<=^[\w\s]*:\s*).|[.]\s+(.)/g, c => c.toUpperCase()),
+    'Use Sentence Case': (line) => line.replace(/^.|(?<=^[\w\s]*:\s*).|[.]\s+(.)/g, (c) => c.toUpperCase()),
     'Remove Narration Instructions': (line) => {
         if (line === '') return line;
         const out = line.replace(/\s*\[\s*narration\b.*?\]\s*/gi, '');
         return out === '' ? undefined : out;
     },
-    'Strip Leading Whitespace': line => line.replace(/^\s*/, ''),
-    'Strip Trailing Whitespace': line => line.replace(/\s*$/, ''),
-    'Strip Trailing Semicolon': line => line.replace(/\s*;\s*$/, ''),
-    'Remove Bold and Italics Around Dialogue': line => line.replace(/([*]+)"(.+?)"\1$/, '"$2"'),
-    'Replace Character Field Name With Name': line => line.replace(/^\s*{{char}}'?s?\s*:/, 'Name:'),
-    'Replace Smart Quotes': line => line.replace(/[‘’“”«»]/g, match => SMART_QUOTE_REPLACEMENTS[match] ?? match),
-    'Replace Hyphens': line => line.replace(/[–—−―‑‒⁃]/g, '-'),
-    'Replace Bullet Points': line => line.replace(/^(\s*)[•]\s*/, '$1- '),
-    'Human Readable Field Name': line => line.replace(/^\s*([^:[\]()]+?)\s*:/, (_match, field: string) => `${field.replace(/_+/g, ' ')}:`),
-    'Replace Name With {{char}}': (line, { characterName = '' }) => characterName !== ''
-        ? line.replace(new RegExp('\\b' + escaped(characterName) + '\\b', 'gi'), '{{char}}')
-        : line,
-    'Strip Empty Lines': line => (line === '' ? undefined : line),
-    'Remove Horizontal Rules': line => (/^\s*---+\s*$/.test(line) ? undefined : line),
-    'Remove Species: Human': line => (/^\s*species:\s*human(?:[/\w]*)\s*$/i.test(line) ? undefined : line),
+    'Strip Leading Whitespace': (line) => line.replace(/^\s*/, ''),
+    'Strip Trailing Whitespace': (line) => line.replace(/\s*$/, ''),
+    'Strip Trailing Semicolon': (line) => line.replace(/\s*;\s*$/, ''),
+    'Remove Bold and Italics Around Dialogue': (line) => line.replace(/([*]+)"(.+?)"\1$/, '"$2"'),
+    'Replace Character Field Name With Name': (line) => line.replace(/^\s*{{char}}'?s?\s*:/, 'Name:'),
+    'Replace Smart Quotes': (line) => line.replace(/[‘’“”«»]/g, (match) => SMART_QUOTE_REPLACEMENTS[match] ?? match),
+    'Replace Hyphens': (line) => line.replace(/[–—−―‑‒⁃]/g, '-'),
+    'Replace Bullet Points': (line) => line.replace(/^(\s*)[•]\s*/, '$1- '),
+    'Human Readable Field Name': (line) =>
+        line.replace(/^\s*([^:[\]()]+?)\s*:/, (_match, field: string) => `${field.replace(/_+/g, ' ')}:`),
+    'Replace Name With {{char}}': (line, { characterName = '' }) =>
+        characterName !== ''
+            ? line.replace(new RegExp('\\b' + escaped(characterName) + '\\b', 'gi'), '{{char}}')
+            : line,
+    'Strip Empty Lines': (line) => (line === '' ? undefined : line),
+    'Remove Horizontal Rules': (line) => (/^\s*---+\s*$/.test(line) ? undefined : line),
+    'Remove Species: Human': (line) => (/^\s*species:\s*human(?:[/\w]*)\s*$/i.test(line) ? undefined : line),
 };
 
 const WHOLE_TEXT: Readonly<Record<string, (text: string) => string>> = {
-    'Inject Newlines Between Fields': text => text.replace(/(?<=[)]) (Name|Personality|Description|Body|Clothes|Clothing|Outfit|Likes|Dislikes|Way|Sexuality)/gi, '\n$1'),
-    'Strip Surrounding Whitespace': text => text.replace(/^\s+|\s+$/g, ''),
-    'Collapse Adjacent Newlines': text => text.replace(/\s*\n\s*\n\s*\n\s*/g, '\n\n'),
+    'Inject Newlines Between Fields': (text) =>
+        text.replace(
+            /(?<=[)]) (Name|Personality|Description|Body|Clothes|Clothing|Outfit|Likes|Dislikes|Way|Sexuality)/gi,
+            '\n$1',
+        ),
+    'Strip Surrounding Whitespace': (text) => text.replace(/^\s+|\s+$/g, ''),
+    'Collapse Adjacent Newlines': (text) => text.replace(/\s*\n\s*\n\s*\n\s*/g, '\n\n'),
 };
 
 const CHARACTER_DEFINITION = new Set([
-    'Remove Preset Instructions', 'Remove W++', 'Normalize Field Names', 'Strip {{char}} Field Prefix',
-    'Strip \'Character\' Field Prefix', 'Capitalize Field Names', 'Use Sentence Case', 'Remove Narration Instructions',
-    'Replace Character Field Name With Name', 'Human Readable Field Name', 'Replace Name With {{char}}',
-    'Remove Species: Human', 'Inject Newlines Between Fields',
+    'Remove Preset Instructions',
+    'Remove W++',
+    'Normalize Field Names',
+    'Strip {{char}} Field Prefix',
+    "Strip 'Character' Field Prefix",
+    'Capitalize Field Names',
+    'Use Sentence Case',
+    'Remove Narration Instructions',
+    'Replace Character Field Name With Name',
+    'Human Readable Field Name',
+    'Replace Name With {{char}}',
+    'Remove Species: Human',
+    'Inject Newlines Between Fields',
 ]);
 
 const DEFAULT_ORDER = [
-    'Remove W++', 'Normalize Field Names', 'Replace Character Field Name With Name', 'Human Readable Field Name',
-    'Strip {{char}} Field Prefix', 'Strip \'Character\' Field Prefix', 'Capitalize Field Names', 'Use Sentence Case',
-    'Remove Preset Instructions', 'Remove Narration Instructions', 'Strip Leading Whitespace',
-    'Strip Trailing Whitespace', 'Strip Trailing Semicolon', 'Remove Bold and Italics Around Dialogue',
-    'Replace Smart Quotes', 'Replace Hyphens', 'Replace Bullet Points', 'Remove Species: Human',
-    'Replace Name With {{char}}', 'Strip Surrounding Whitespace', 'Inject Newlines Between Fields',
+    'Remove W++',
+    'Normalize Field Names',
+    'Replace Character Field Name With Name',
+    'Human Readable Field Name',
+    'Strip {{char}} Field Prefix',
+    "Strip 'Character' Field Prefix",
+    'Capitalize Field Names',
+    'Use Sentence Case',
+    'Remove Preset Instructions',
+    'Remove Narration Instructions',
+    'Strip Leading Whitespace',
+    'Strip Trailing Whitespace',
+    'Strip Trailing Semicolon',
+    'Remove Bold and Italics Around Dialogue',
+    'Replace Smart Quotes',
+    'Replace Hyphens',
+    'Replace Bullet Points',
+    'Remove Species: Human',
+    'Replace Name With {{char}}',
+    'Strip Surrounding Whitespace',
+    'Inject Newlines Between Fields',
     'Collapse Adjacent Newlines',
 ];
 

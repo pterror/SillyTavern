@@ -11,7 +11,7 @@ import type {
     TagSuggestion,
 } from '@st/tags/page';
 import { PAGE as TAGS_PAGE } from '@st/tags/protocol';
-import { createEffect, createMemo, createRoot, createSignal, onCleanup, untrack } from 'solid-js';
+import { createEffect, createRoot, createSignal, onCleanup, untrack } from 'solid-js';
 import type { Connected } from './connect.tsx';
 import { TextBox, createTextBox } from '@st/page/text-box';
 import type { TextBoxPorts } from '@st/page/text-box';
@@ -48,8 +48,7 @@ import type {
 import { localStorageOrNull, presetsCompat, recentStore } from '@st/presets/drawer';
 import { PagePresets, PresetList } from '@st/presets/page';
 import { KitProvider, iconClass, toElement, viewOf } from '@st/kit/host';
-import type { View, Where } from '@st/kit';
-import type { Kit, UserTextEditorDrawn, UserTextReader } from '@st/kit/host';
+import type { View } from '@st/kit';
 import { KitRoot, editorOf, kitOf } from './kit-root.tsx';
 import { settingFinder } from './setting-finder.ts';
 import { PAGE as PRESETS_PAGE } from '@st/presets/protocol';
@@ -63,6 +62,7 @@ export { SERVER_OWNED } from '@st/settings/drawer';
 export { DEFAULT_MACRO_COLORS, MACRO_COLOR_SCHEMES, macroColorsOf, macroHues } from '@st/settings/macro-colors';
 export { TRIGGER_MARK_CLASS, TRIGGER_MARK_EARLIER_CLASS } from '@st/protocol/name-styles';
 import { createWindow } from '@st/page/client';
+import type { Client } from '@st/page/client';
 import { Bin } from '@st/bin/page';
 import { ERASED_VIEW, PAGE as BIN_PAGE } from '@st/bin/protocol';
 import type { ErasedView, Item as BinItem } from '@st/bin/protocol';
@@ -101,8 +101,10 @@ import {
 import type { Support } from '@st/settings/drawer';
 import { LevelSettings, NamedSetting, PageLevels, SettingsPage } from '@st/settings/page';
 import type { Sought } from '@st/settings/page';
-import { PAGE_TAGS, TAGS, pageIdOf, placeOfPage } from '@st/settings/protocol';
+import { PAGE_TAGS, TAGS, VIEW as SETTINGS_VIEW, pageIdOf, placeOfPage } from '@st/settings/protocol';
+import type { SettingsView } from '@st/settings/protocol';
 import { appliedSettings } from '@st/settings/applied';
+import type { Applied } from '@st/settings/applied';
 import type { AppliedName, AppliedSettings } from '@st/settings/applied';
 import { applyTokens } from '@st/settings/tokens';
 import { Swipes, swipesCompat } from '@st/swipes/page';
@@ -120,6 +122,8 @@ import { copyText } from './copy.ts';
 import { createAppearance, drawingKey } from './appearance.ts';
 import type { TextShowing } from './appearance.ts';
 import { createSeen } from './swipes-seen.ts';
+import { createTexts } from '@st/texts/page';
+import type { TextsIn } from '@st/texts/page';
 import { UsageStats } from '@st/usage-stats/page';
 import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
 import { Characters } from '@st/characters/page';
@@ -144,7 +148,7 @@ import { Personas, personasCompat } from '@st/personas/page';
 import type { OldPage as PersonasOldPage } from '@st/personas/page';
 import { PAGE as PERSONAS_PAGE } from '@st/personas/protocol';
 import { Worldbuilding, worldbuildingCompat } from '@st/worldbuilding/page';
-import type { OldPage as WorldbuildingOldPage } from '@st/worldbuilding/page';
+import type { TextPorts } from '@st/worldbuilding/page';
 import { PAGE as WORLDBUILDING_PAGE } from '@st/worldbuilding/protocol';
 import { render } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
@@ -168,10 +172,6 @@ export type CharacterListHosts = {
 };
 
 export type StartOptions = {
-    /** Draws user text into `host` as chat draws a message, for the kit's `UserText`. */
-    userText: (...drawn: [...Parameters<NonNullable<Kit['userText']>>, TextShowing]) => UserTextReader;
-    /** Draws an editor of a shared document as chat edits a message, for the kit's `UserTextEditor`. */
-    userTextEditor: (...drawn: [...Parameters<NonNullable<Kit['userTextEditor']>>, TextShowing]) => UserTextEditorDrawn;
     tagManager: {
         // Fills the tag manager page while it is drawn: `show` now and after each change, until `stop`.
         attach(show: (view: ManagerView) => void): { ports: ManagerPorts; stop(): void };
@@ -201,7 +201,6 @@ export type StartOptions = {
             writeUses: (uses: Record<string, boolean>) => void,
         ): { input: InputPorts; tags: AssignedPorts; refresh(): void; stop(): void };
     };
-    worldbuilding: Pick<WorldbuildingOldPage, 'text'>;
     personas: Omit<PersonasOldPage, 'post'>;
     containers: {
         backgroundLayer: HTMLElement;
@@ -307,6 +306,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
     // Like the character list, images follow the animated-thumbnails setting as resolved for old code's tab.
     const backgrounds = backgroundsCompat(client);
     const commands = createCommands();
+    const settings = client.view<SettingsView>(SETTINGS_VIEW);
     const sendsOnEnter = () => {
         const choice = untrack(settings)?.values['send_on_enter'];
         if (choice === 'enabled' || choice === 'disabled') return choice === 'enabled';
@@ -331,16 +331,31 @@ export function start({ session, notices, translation, placeNotices }: Connected
         }),
     });
     const ui: Ui = { client, commands, focusActions, notices, t };
-    const textsBy = (
-        showing: TextShowing,
-        by: () => string,
-    ): Pick<Kit, 'userText' | 'userTextBy' | 'userTextEditor'> => ({
-        userText: (host, voice) => options.userText(host, voice, showing),
-        userTextBy: by,
-        userTextEditor: (host, editing) => options.userTextEditor(host, editing, showing),
+    const texts = createTexts({
+        ui,
+        animated: backgrounds.animatedThumbnails,
+        entries: {
+            open: (book, entry) => void worldbuilding.openEntryAt(book, entry),
+            peek: (name, shown) => worldbuilding.peek(name, shown),
+            tap: (name, shown) => worldbuilding.tap(name, shown),
+            unpeek: (to) => worldbuilding.unpeek(to),
+        },
+        formatKeys: () => appearance.inWindow('enable_md_hotkeys'),
     });
+    const textsOf = (client: Client, applied: Applied, showing: TextShowing) => ({
+        client,
+        settingOf: applied,
+        showing,
+        shownBy: () => drawingKey(applied),
+    });
+    const textsInWindow = texts.atRoot(textsOf(client, appearance.inWindow, appearance.textsInWindow));
+    /** The text ports of worldbuilding, for texts drawn where `here` is. */
+    const entryTexts =
+        (here: TextsIn): TextPorts =>
+        (overlays, label) =>
+            here.box({ reads: 'literal', overlays, label });
     const kit = kitOf(commands, translation, {
-        ...textsBy(appearance.textsInWindow, () => drawingKey(appearance.inWindow)),
+        ...textsInWindow.kit,
         editKeys: focusActions.attach,
         iconsOnly: () => tokens.value('--st-icons-only') === '1',
     });
@@ -361,10 +376,10 @@ export function start({ session, notices, translation, placeNotices }: Connected
         openPage: tabs.openPage,
     };
     /** A page tab's page, with texts shown as its own settings say. */
-    const InTab = (props: { page: () => JSX.Element }) => {
+    const InTab = (props: { page: (texts: TextsIn) => JSX.Element }) => {
         const { client } = useTab();
-        const by = createMemo(() => drawingKey(appliedSettings(client)));
-        return <KitProvider value={{ ...kit, ...textsBy(appearance.textsIn(client), by) }}>{props.page()}</KitProvider>;
+        const here = texts.at(textsOf(client, appliedSettings(client), appearance.textsIn(client)));
+        return <KitProvider value={{ ...kit, ...here.kit }}>{props.page(here)}</KitProvider>;
     };
     const mountIn = (container: HTMLElement, surface: () => JSX.Element, tab: Tab) =>
         render(
@@ -379,7 +394,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
         );
     const mount = (container: HTMLElement, surface: () => JSX.Element) => mountIn(container, surface, oldTab);
     // Page id -> page. Must be complete before the tabs are drawn (at the end of `start`).
-    const pages: Record<string, PageLabel & { body: () => JSX.Element }> = {};
+    const pages: Record<string, PageLabel & { body: (texts: TextsIn) => JSX.Element }> = {};
     // Opens `page` from the old page's tab and sends it `type`/`payload`. Resolves to an error message, or null.
     const showInPage = async (page: string, type: string, payload: unknown): Promise<string | null> => {
         const opened = await tabs.openPage(page);
@@ -776,18 +791,18 @@ export function start({ session, notices, translation, placeNotices }: Connected
     };
 
     const worldbuilding = worldbuildingCompat(client, tabs.openPage, {
-        text: options.worldbuilding.text,
+        text: entryTexts(textsInWindow),
         failed: notices.failed,
     });
     pages[WORLDBUILDING_PAGE.id] = {
         label: t('Worlds'),
         icon: 'worlds',
-        body: () => (
+        body: (here) => (
             <Worldbuilding
                 asked={worldbuilding.asked}
                 took={worldbuilding.took}
                 activationSettings={() => <WorldInfoSettings />}
-                text={options.worldbuilding.text}
+                text={entryTexts(here)}
             />
         ),
     };
@@ -1211,6 +1226,13 @@ export function start({ session, notices, translation, placeNotices }: Connected
         },
         swipes: swipesCompat(setOpenedList),
         worldbuilding,
+        /** For old code's texts, which no page tab draws. */
+        texts: {
+            box: textsInWindow.box,
+            filled: textsInWindow.filled,
+            pill: texts.pill,
+            macros: texts.macros,
+        },
         help: {
             // Shows help topic `name` in the help tab. Resolves to an error message, or null.
             open: (name: string) => showInPage(HELP_PAGE.id, 'help.open', { name }),
@@ -1249,8 +1271,6 @@ export function start({ session, notices, translation, placeNotices }: Connected
         settings: {
             ...settingsCompat(client),
             setSupport,
-            /** How texts are shown that no page tab draws. */
-            texts: appearance.textsInWindow,
             // What the window's settings come to over all levels, for old code that puts them into effect itself.
             applied: <Name extends AppliedName>(name: Name): AppliedSettings[Name] =>
                 untrack(() => appearance.inWindow(name)),

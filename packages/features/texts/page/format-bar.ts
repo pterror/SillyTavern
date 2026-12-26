@@ -221,7 +221,9 @@ export function createFormatBar(): (options: FormatBarOptions) => Extension {
 
     return (options) => [
         ViewPlugin.define((view) => {
-            const onFocusIn = () => attach(view, options);
+            const onFocusIn = () => {
+                attach(view, options);
+            };
             const onFocusOut = (event: FocusEvent) => {
                 if (!isWithin(event.relatedTarget, view)) detach(view);
             };

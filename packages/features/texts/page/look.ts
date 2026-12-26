@@ -24,10 +24,10 @@ const REFERENCE = /&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);/gi;
 
 /** `text` with its HTML character references resolved. */
 const decoded = (text: string): string =>
-    text.replace(
-        REFERENCE,
-        (reference) => new DOMParser().parseFromString(reference, 'text/html').body.textContent || reference,
-    );
+    text.replace(REFERENCE, (reference) => {
+        const said = new DOMParser().parseFromString(reference, 'text/html').body.textContent;
+        return said === '' ? reference : said;
+    });
 
 const elementWidget = ({ name, attributes }: HtmlElement): Widget => ({
     toDOM() {

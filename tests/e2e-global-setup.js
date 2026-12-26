@@ -34,15 +34,9 @@ export default async function globalSetup() {
             const page = await browser.newPage({ baseURL: server.baseURL, storageState });
             await page.goto('/');
             await page.locator('dialog[open] .onboarding').waitFor({ state: 'visible' });
-            // A /api/macros/values request can carry the pending onboarding settings before the save-partial
-            // debounce fires, so either response may be the one that saves `firstRun: false`.
             const saved = page.waitForResponse(response => {
-                if (!response.ok()) return false;
-                const pathname = new URL(response.url()).pathname;
-                if (pathname !== '/api/settings/save-partial' && pathname !== '/api/macros/values') return false;
-                const body = JSON.parse(response.request().postData() ?? '{}');
-                if (pathname === '/api/settings/save-partial') return body.keys?.firstRun === false;
-                return body.settings_changes?.keys?.firstRun === false && Boolean(response.headers()['x-st-settings-saved']);
+                if (!response.ok() || new URL(response.url()).pathname !== '/api/settings/save-partial') return false;
+                return JSON.parse(response.request().postData() ?? '{}').keys?.firstRun === false;
             });
             await page.locator('dialog[open] .popup-button-ok').click();
             await saved;

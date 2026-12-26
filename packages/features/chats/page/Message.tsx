@@ -22,6 +22,7 @@ import type { TextEdit, View } from '@st/kit';
 import type { Thumbnail } from '@st/protocol';
 import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
+import { sameValue } from '@st/protocol/voice';
 import type { Message } from '../protocol.ts';
 import { Attachments } from './Attachments.tsx';
 import { Changes } from './Changes.tsx';
@@ -32,7 +33,6 @@ import type { Attached } from './attachments.ts';
 import type { ChatPage } from './model.ts';
 import { isTextShown } from './rows.ts';
 import type { Row } from './rows.ts';
-import { sameVoice } from './voices.ts';
 
 /** The actions `ids` that apply to `row`, as buttons. */
 export function ActionButtons(props: {
@@ -172,17 +172,17 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
         const stored = message()?.extra['reasoning'];
         return (reply === null ? (typeof stored === 'string' ? stored : '') : reply.reasoning) as Data;
     };
-    const voiceOf = (part: 'text' | 'reasoning') =>
+    const voiceOf = (reads: 'message' | 'reasoning') =>
         createMemo(
             () => {
                 const reply = running();
-                if (reply !== null) return page.voices.reply(reply, continued(), part);
+                if (reply !== null) return page.voices.reply(reply, continued(), reads);
                 const stored = message();
-                return stored === null ? page.voices.unsent() : page.voices.message(stored, part);
+                return stored === null ? page.voices.unsent() : page.voices.message(stored, reads);
             },
-            { equals: sameVoice },
+            { equals: sameValue },
         );
-    const voice = voiceOf('text');
+    const voice = voiceOf('message');
     const reasoningVoice = voiceOf('reasoning');
 
     const attached = createMemo(() => attachedTo(message()?.extra ?? {}), {

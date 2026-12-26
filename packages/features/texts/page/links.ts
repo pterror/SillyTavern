@@ -1,7 +1,8 @@
 import type { FocusActions } from '@st/page/focus-actions';
 import { ENTRY_NAME } from './entry-names.ts';
 
-type Shown = { entries: string[]; reply: null; latest: false };
+/** What a card shows. */
+export type Shown = { entries: { book: string; entry: string }[]; reply: null; latest: false };
 
 /** What the names of entries in texts open. */
 export type EntryPorts = {
@@ -34,7 +35,7 @@ export function entryLinks(ports: EntryPorts, focusActions: FocusActions): void 
     };
     const peek = (name: HTMLElement, how: 'peek' | 'tap') => {
         const found = entryOf(name);
-        if (found !== null) ports[how](name, { entries: [found.entry], reply: null, latest: false });
+        if (found !== null) ports[how](name, { entries: [found], reply: null, latest: false });
     };
     document.addEventListener('click', (event) => {
         const name = nameAt(event.target);

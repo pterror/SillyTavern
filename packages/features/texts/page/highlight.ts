@@ -34,7 +34,7 @@ function spansOf(code: string, language: string): Span[] {
         if (token.scope !== undefined && at > from) spans.push({ from, to: at, class: classesOf(token.scope) });
     };
     visit((result as unknown as { _emitter: { rootNode: Token } })._emitter.rootNode);
-    return spans.sort((one, other) => one.from - other.from || other.to - one.to);
+    return spans.sort((one, other) => (one.from === other.from ? other.to - one.to : one.from - other.from));
 }
 
 /** Colors code blocks by the language they name, else by the one detected. */

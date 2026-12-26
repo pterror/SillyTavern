@@ -97,7 +97,9 @@ function presetsPanel(view: EditorView, close: () => void, options: SearchOption
         made.type = 'button';
         made.className = `menu_button live-presets-button ${className}`;
         made.textContent = t(label);
-        made.addEventListener('mousedown', (event) => event.preventDefault());
+        made.addEventListener('mousedown', (event) => {
+            event.preventDefault();
+        });
         made.addEventListener('click', act);
         return made;
     };
@@ -198,7 +200,13 @@ function presetsPanel(view: EditorView, close: () => void, options: SearchOption
                 heading(group),
                 ...own
                     .filter((each) => each.group === group)
-                    .map(({ id, name }) => row(name, tick(id), button(text`Run`, () => run(name, [id])))),
+                    .map(({ id, name }) =>
+                        row(
+                            name,
+                            tick(id),
+                            button(text`Run`, () => run(name, [id])),
+                        ),
+                    ),
             ]),
             heading(t(text`Your presets`)),
             ...(presets.length === 0
@@ -251,7 +259,9 @@ export type Search = { readonly extension: Extension; readonly togglePresets: (v
 /** Find and replace, and a panel of searches and cleanups to run again. */
 export function searching(options: SearchOptions): Search {
     const setOpen = StateEffect.define<boolean>();
-    const show = (view: EditorView, isOpen: boolean) => view.dispatch({ effects: setOpen.of(isOpen) });
+    const show = (view: EditorView, isOpen: boolean): void => {
+        view.dispatch({ effects: setOpen.of(isOpen) });
+    };
     const isOpen = StateField.define({
         create: () => false,
         update: (open, tr) => tr.effects.reduce((now, effect) => (effect.is(setOpen) ? effect.value : now), open),

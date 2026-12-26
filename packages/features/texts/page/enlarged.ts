@@ -39,7 +39,9 @@ export function showEnlarged(address: string, title: string, t: (text: Text) => 
         button('fa-magnifying-glass-plus', text`Zoom in`, () => scaleTo(scale + STEP)),
         button('fa-magnifying-glass-minus', text`Zoom out`, () => scaleTo(scale - STEP)),
         button('fa-magnifying-glass', text`Reset zoom`, () => scaleTo(1)),
-        button('fa-xmark', text`Close`, () => dialog.close()),
+        button('fa-xmark', text`Close`, () => {
+            dialog.close();
+        }),
     );
     dialog.append(frame, controls);
     if (title.trim() !== '') {
@@ -48,7 +50,7 @@ export function showEnlarged(address: string, title: string, t: (text: Text) => 
         dialog.append(said);
     }
 
-    image.addEventListener('click', () => dialog.classList.toggle('enlarged-whole'));
+    image.addEventListener('click', () => void dialog.classList.toggle('enlarged-whole'));
     frame.addEventListener(
         'wheel',
         (event) => {
@@ -60,7 +62,9 @@ export function showEnlarged(address: string, title: string, t: (text: Text) => 
     dialog.addEventListener('click', ({ target }) => {
         if (target === dialog || target === frame) dialog.close();
     });
-    dialog.addEventListener('close', () => dialog.remove());
+    dialog.addEventListener('close', () => {
+        dialog.remove();
+    });
     document.body.append(dialog);
     dialog.showModal();
 }

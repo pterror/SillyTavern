@@ -1,4 +1,3 @@
-import { textSettingsChanged } from './chat-text/surface.js';
 import { saveSettingsDebounced } from '../script.js';
 import { power_user } from './power-user.js';
 
@@ -29,7 +28,6 @@ export function initReasoning() {
         const value = String($(this).val());
         if (power_user.reasoning.prefix === value) return;
         power_user.reasoning.prefix = value;
-        textSettingsChanged();
         saveSettingsDebounced('power_user.reasoning.prefix');
     });
 
@@ -38,7 +36,6 @@ export function initReasoning() {
         const value = String($(this).val());
         if (power_user.reasoning.suffix === value) return;
         power_user.reasoning.suffix = value;
-        textSettingsChanged();
         saveSettingsDebounced('power_user.reasoning.suffix');
     });
 
@@ -84,5 +81,4 @@ export function reasoningFromServer(template) {
         power_user.reasoning[key] = template[key] ?? '';
         UI[`$${key}`].val(power_user.reasoning[key]);
     }
-    textSettingsChanged();
 }

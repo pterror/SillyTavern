@@ -1,10 +1,6 @@
 import { recheckConnection } from '../script.js';
-import { loadedChatEditor } from './chat-text/editors.js';
-import { EDITOR_KEYS, FORMAT_KEYS, formatCommandId } from './chat-text/format-keys.js';
-import { formatTextarea } from './input-md-formatting.js';
 import { t } from './i18n.js';
 import { newUi } from './new-ui-page.js';
-import { markdownHotkeys } from './power-user.js';
 import { download } from './utils.js';
 
 /** @typedef {import('/ui/entry.js').Command} Command */
@@ -107,60 +103,6 @@ async function exportChatCompletionPreset() {
     if (warnings.length) toastr.warning(warnings.join('\n'), t`Not in the file`, { timeOut: 0, extendedTimeOut: 0, closeButton: true });
 }
 
-/** @returns {HTMLTextAreaElement | null} focused textarea with the `mdHotkeys` class */
-function focusedTextarea() {
-    const at = document.activeElement;
-    return at instanceof HTMLTextAreaElement && at.classList.contains('mdHotkeys') ? at : null;
-}
-
-/**
- * Formatting commands for the focused chat editor or `mdHotkeys` textarea.
- * @returns {Command[]}
- */
-function formatCommands() {
-    const category = t`Formatting`;
-    return FORMAT_KEYS.map(key => {
-        const allowed = () => !key.hotkeys || markdownHotkeys();
-        return {
-            id: formatCommandId(key.id),
-            label: key.label(t),
-            category,
-            keys: [key.keys],
-            typing: true,
-            when: () => allowed() && ((loadedChatEditor()?.focusedTool(key.id) ?? null) !== null || (key.hotkeys && focusedTextarea() !== null)),
-            run: () => {
-                const focused = loadedChatEditor()?.focusedTool(key.id);
-                if (focused) return focused.tool.run(focused.view);
-                const textarea = focusedTextarea();
-                return textarea ? formatTextarea(textarea, /** @type {Parameters<typeof formatTextarea>[1]} */ (key.id)) : false;
-            },
-        };
-    });
-}
-
-/**
- * Non-formatting editor commands (find, select, paste mode) for the focused chat editor.
- * @returns {Command[]}
- */
-function editorCommands() {
-    const category = t`Formatting`;
-    return EDITOR_KEYS.map(key => ({
-        id: key.command,
-        label: key.label(t),
-        category,
-        keys: key.keys,
-        typing: true,
-        when: () => {
-            const focused = loadedChatEditor()?.focusedTool(key.id) ?? null;
-            return focused !== null && focused.tool.applies?.(focused.view.state) !== false;
-        },
-        run: () => {
-            const focused = loadedChatEditor()?.focusedTool(key.id);
-            return focused ? focused.tool.run(focused.view) : false;
-        },
-    }));
-}
-
 /**
  * The window's commands that old code runs; the chat's are the chat page's (`packages/ui/src/chats.ts`).
  * @param {ConnectionActions} actions
@@ -176,7 +118,6 @@ export function registerPageCommands(actions) {
         page: { tag: 'prompts' },
         run: () => void exportChatCompletionPreset(),
     }]);
-    commands.register([...formatCommands(), ...editorCommands()], { capture: true });
     commands.register([
         {
             id: 'panel.close',

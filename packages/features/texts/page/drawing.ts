@@ -269,7 +269,9 @@ export function createDrawing({ pills, t }: { pills: () => Pills; t: (text: Text
                     const { viewer: shown } = made;
                     drawing(answers, () => shown.setText(whole));
                 };
-                const redraw = () => draw();
+                const redraw = () => {
+                    draw();
+                };
                 redraws.add(redraw);
 
                 const onClick = (event: MouseEvent) => {

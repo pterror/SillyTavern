@@ -72,7 +72,12 @@ export function cursorTooltip(pills: Pills, { named, isLiteral }: NamesInText): 
             pills.describe(dom, { name, ...now });
         };
         draw(view.state);
-        return { dom, update: (update: { state: EditorState }) => draw(update.state) };
+        return {
+            dom,
+            update(update: { state: EditorState }) {
+                draw(update.state);
+            },
+        };
     };
     return [
         hasFocus,
