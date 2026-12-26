@@ -1,9 +1,9 @@
 import type { ChosenFile, View } from '@st/kit';
 import type { DraftChange } from '@st/protocol/documents';
 import type { Data, Text } from '@st/protocol/text';
+import type { Upload } from '@st/protocol/upload';
 import type { ActionResult, AppClient, Unconfirmed } from '@st/page/app';
 import type { Draft, Greeting, Reached } from '../protocol.ts';
-import type { Attached } from './attachments.ts';
 
 /** A reply being written in the tab's line, or one that ended without a reply (`error`), as @st/replies tells of it. */
 export type RunningReply = {
@@ -28,7 +28,8 @@ export type RunningReply = {
 
 export type ReplyAsked = {
     history: string;
-    type: 'normal' | 'regenerate' | 'swipe' | 'continue';
+    /** `impersonate`: the user's next message, which goes with what they typed. */
+    type: 'normal' | 'regenerate' | 'swipe' | 'continue' | 'impersonate';
     at: string | null;
     greeting?: Greeting;
     /** Who replies; left out, whoever the settings choose. */
@@ -101,10 +102,8 @@ export type ChatPorts = {
     readonly brought: (client: AppClient, of: () => { messages: string[]; replies: string[] }) => View;
     /** Draws the list of a message's versions. */
     readonly versions: (client: AppClient, of: VersionsOf) => View;
-    /** Stores a file to be attached. Rejects with a Text if it can't be. */
-    readonly attach: (file: ChosenFile) => Promise<Attached>;
-    /** Has the model write the user's next message; resolves to its text. Rejects with a Text. */
-    readonly writeForUser: (where: Where) => Promise<string>;
+    /** What to store of a file to be attached. Rejects with a Text if it can't be. */
+    readonly attachable: (file: ChosenFile) => Promise<Upload>;
     readonly prompt: {
         /** The one a reply would get now, `text` being said first. Rejects with a Text. */
         readonly next: (where: Where, text: string) => Promise<PromptShown>;

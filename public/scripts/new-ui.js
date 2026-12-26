@@ -9,7 +9,6 @@ import { forgetViewSession } from './view-state.js';
 import { charactersPage } from './characters-page.js';
 import { characterDeletionOldPage } from './character-deletion.js';
 import { characterEditorPage } from './character-editor-page.js';
-import { attachmentRefusal, storeAttachment } from './chats.js';
 import { sendGeneration, wholeReplyOf } from './generation-request.js';
 
 /** @type {import('/ui/entry.js').StartOptions['tabs']} */
@@ -42,13 +41,6 @@ async function post(path, body) {
     }
 }
 
-/** @type {import('/ui/entry.js').StartOptions['chats']['attach']} */
-async function attach(file) {
-    const refusal = await attachmentRefusal(file);
-    if (refusal !== null) throw new Error(refusal);
-    return storeAttachment(file);
-}
-
 /** @type {import('/ui/entry.js').StartOptions['chats']['generated']} */
 async function generated(body) {
     try {
@@ -77,7 +69,7 @@ export function startNewUi({ settingsStored, presets, tagManager }) {
         characters: charactersPage,
         characterEditor: characterEditorPage,
         chats: {
-            query, post, attach, settingsStored,
+            query, post, settingsStored,
             async generated(body) {
                 await settingsStored();
                 return generated(body);

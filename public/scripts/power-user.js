@@ -134,18 +134,6 @@ import { TOKENIZER_CHOICES } from './tokenizer-choices.js';
 
 const debug_functions = [];
 
-
-/**
- * Replaces consecutive newlines with a single newline.
- * @param {string} x String to be processed.
- * @returns {string} Processed string.
- * @example
- * collapseNewlines("\n\n\n"); // "\n"
- */
-export function collapseNewlines(x) {
-    return x.replaceAll(/\n+/g, '\n');
-}
-
 /**
  * What old code still puts into effect itself, as the settings come to over all levels.
  * @param {import('/ui/entry.js').NewUi['settings']} settings

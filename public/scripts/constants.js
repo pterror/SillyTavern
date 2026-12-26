@@ -58,37 +58,5 @@ export const inject_ids = {
     CUSTOM_WI_OUTLET: (key) => `customWIOutlet_${key}`,
 };
 
-/**
- * @readonly
- * @enum {string}
- */
-export const MEDIA_SOURCE = {
-    API: 'api',
-    UPLOAD: 'upload',
-    GENERATED: 'generated',
-    CAPTIONED: 'captioned',
-};
-
-/**
- * @readonly
- */
-export const MEDIA_TYPE = {
-    getFromMime: (/** @type {string} */ mimeType) => {
-        if (mimeType.startsWith('image/')) {
-            return MEDIA_TYPE.IMAGE;
-        }
-        if (mimeType.startsWith('video/')) {
-            return MEDIA_TYPE.VIDEO;
-        }
-        if (mimeType.startsWith('audio/')) {
-            return MEDIA_TYPE.AUDIO;
-        }
-        return null;
-    },
-    IMAGE: 'image',
-    VIDEO: 'video',
-    AUDIO: 'audio',
-};
-
 /** Sent as a card field's value to /api/characters/merge-attributes to delete the field. */
 export const UNSET_VALUE = '__@@UNSET@@__';

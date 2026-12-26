@@ -1,15 +1,9 @@
 import { randomUuid } from './random-uuid.js';
-import {
-    moment,
-    DOMPurify,
-    Readability,
-    isProbablyReaderable,
-} from '../lib.js';
+import { moment } from '../lib.js';
 
 import { processDroppedFiles } from '../script.js';
 import { getRequestHeaders } from './request-headers.js';
 import { isMobile } from './RossAscends-mods.js';
-import { collapseNewlines } from './power-user.js';
 import { debounce_timeout } from './constants.js';
 import { getCurrentLocale } from './i18n.js';
 import { importWorld } from './world-links.js';
@@ -107,23 +101,6 @@ export function getFileText(file) {
         reader.readAsText(file);
         reader.onload = function () {
             resolve(String(reader.result));
-        };
-        reader.onerror = function (error) {
-            reject(error);
-        };
-    });
-}
-
-/**
- * Returns a promise that resolves to the file's array buffer.
- * @param {Blob} file The file to read.
- */
-function getFileBuffer(file) {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.readAsArrayBuffer(file);
-        reader.onload = function () {
-            resolve(reader.result);
         };
         reader.onerror = function (error) {
             reject(error);
@@ -449,86 +426,6 @@ export async function getSanitizedFilename(fileName) {
 }
 
 /**
- * Sends a base64 encoded image to the backend to be saved as a file.
- *
- * @param {string} base64Data - The base64 encoded image data.
- * @param {string} subFolder - The character name to determine the sub-directory for saving.
- * @param {string} [fileName] - The name of the file to save the image as (without extension). Omit to let the server mint one.
- * @param {string} extension - The file extension for the image (e.g., 'jpg', 'png', 'webp').
- *
- * @returns {Promise<string>} - Resolves to the saved image's path on the server.
- *                              Rejects with an error if the upload fails.
- */
-export async function saveBase64AsFile(base64Data, subFolder, fileName, extension) {
-    return (await saveUserImage(base64Data, subFolder, fileName, extension)).path;
-}
-
-/**
- * @param {string} base64Data
- * @param {string} subFolder
- * @param {string} [fileName]
- * @param {string} [extension]
- * @returns {Promise<{ path: string, thumbnail?: string | null, thumbnail_still?: string | null }>}
- */
-async function saveUserImage(base64Data, subFolder, fileName, extension) {
-    const requestBody = {
-        image: base64Data,
-        format: extension,
-        ch_name: subFolder,
-        filename: fileName ? String(fileName).replace(/\./g, '_') : undefined,
-    };
-
-    // Send the data URL to your backend using fetch
-    const response = await fetch('/api/images/upload', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify(requestBody),
-    });
-
-    // If the response is successful, get the saved image path from the server's response
-    if (response.ok) {
-        return await response.json();
-    } else {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to upload the image to the server');
-    }
-}
-
-/**
- * Gets the file extension from a File object.
- * @param {File} file The file to get the extension from
- * @returns {string} The file extension of the given file
- */
-export function getFileExtension(file) {
-    return file.name.substring((file.name.lastIndexOf('.') + file.name.length) % file.name.length + 1).toLowerCase().trim();
-}
-
-/**
- * Converts UTF-8 string into Base64-encoded string.
- *
- * @param {string} text The UTF-8 string
- * @returns {string} The Base64-encoded string
- */
-export function convertTextToBase64(text) {
-    const encoder = new TextEncoder();
-    const utf8Bytes = encoder.encode(text);
-    /**
-     * return `true` if `Uint8Array.prototype.toBase64` function is supported.
-     * @see {@link https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Uint8Array/toBase64|MDN Reference}
-     */
-    if ('toBase64' in Uint8Array.prototype) {
-        return utf8Bytes.toBase64();
-    }
-    // Creates binary string, where each character's code point directly matches the byte value (0-255).
-    let binaryString = '';
-    const chunkSize = 8192;
-    for (let i = 0; i < utf8Bytes.length; i += chunkSize) {
-        binaryString += String.fromCharCode(...utf8Bytes.subarray(i, i + chunkSize));
-    }
-    return window.btoa(binaryString);
-}
-
-/**
  *  An array of all supported image MIME types.
  */
 const supportedImageMimeTypes = Object.freeze([
@@ -619,123 +516,6 @@ function createThumbnail(dataUrl, maxWidth = null, maxHeight = null, type = 'ima
  */
 export function uuidv4() {
     return randomUuid();
-}
-
-function postProcessText(text, collapse = true) {
-    // Remove carriage returns
-    text = text.replace(/\r/g, '');
-    // Replace tabs with spaces
-    text = text.replace(/\t/g, ' ');
-    // Normalize unicode spaces
-    text = text.replace(/\u00A0/g, ' ');
-    // Collapse multiple newlines into one
-    if (collapse) {
-        text = collapseNewlines(text);
-        // Trim leading and trailing whitespace, and remove empty lines
-        text = text.split('\n').map(l => l.trim()).filter(Boolean).join('\n');
-    } else {
-        // Replace more than 4 newlines with 4 newlines
-        text = text.replace(/\n{4,}/g, '\n\n\n\n');
-        // Trim lines that contain nothing but whitespace
-        text = text.split('\n').map(l => /^\s+$/.test(l) ? '' : l).join('\n');
-    }
-    // Collapse multiple spaces into one (except for newlines)
-    text = text.replace(/ {2,}/g, ' ');
-    // Remove leading and trailing spaces
-    text = text.trim();
-    return text;
-}
-
-/**
- * Uses Readability.js to parse the text from a web page.
- * @param {Document} document HTML document
- * @param {string} [textSelector='body'] The fallback selector for the text to parse.
- * @returns {Promise<string>} A promise that resolves to the parsed text.
- */
-async function getReadableText(document, textSelector = 'body') {
-    if (isProbablyReaderable(document)) {
-        const parser = new Readability(document);
-        const article = parser.parse();
-        return postProcessText(article.textContent, false);
-    }
-
-    const elements = document.querySelectorAll(textSelector);
-    const rawText = Array.from(elements).map(e => e.textContent).join('\n');
-    const text = postProcessText(rawText);
-    return text;
-}
-
-/**
- * Use pdf.js to load and parse text from PDF pages
- * @param {Blob} blob PDF file blob
- * @returns {Promise<string>} A promise that resolves to the parsed text.
- */
-export async function extractTextFromPDF(blob) {
-    if (!('pdfjsLib' in window)) {
-        await import('../lib/pdf.min.mjs');
-        await import('../lib/pdf.worker.min.mjs');
-    }
-
-    const buffer = await getFileBuffer(blob);
-    const pdf = await pdfjsLib.getDocument(buffer).promise;
-    const pages = [];
-    for (let i = 1; i <= pdf.numPages; i++) {
-        const page = await pdf.getPage(i);
-        const textContent = await page.getTextContent();
-        const text = textContent.items.map(item => item.str).join(' ');
-        pages.push(text);
-    }
-    return postProcessText(pages.join('\n'));
-}
-
-/**
- * Use DOMParser to load and parse text from HTML
- * @param {Blob} blob HTML content blob
- * @returns {Promise<string>} A promise that resolves to the parsed text.
- */
-export async function extractTextFromHTML(blob, textSelector = 'body') {
-    const html = await blob.text();
-    const domParser = new DOMParser();
-    const document = domParser.parseFromString(DOMPurify.sanitize(html), 'text/html');
-    return await getReadableText(document, textSelector);
-}
-
-/**
- * Loads the text of a Markdown file
- * @param {Blob} blob Markdown content blob
- * @returns {Promise<string>} A promise that resolves to the parsed text.
- */
-export async function extractTextFromMarkdown(blob) {
-    const markdown = await blob.text();
-    const text = postProcessText(markdown, false);
-    return text;
-}
-
-export async function extractTextFromEpub(blob) {
-    if (!('ePub' in window)) {
-        await import('../lib/jszip.min.js');
-        await import('../lib/epub.min.js');
-    }
-
-    const book = ePub(blob);
-    await book.ready;
-    const sectionPromises = [];
-
-    book.spine.each((section) => {
-        const sectionPromise = (async () => {
-            const chapter = await book.load(section.href);
-            if (!(chapter instanceof Document) || !chapter.body?.textContent) {
-                return '';
-            }
-            return chapter.body.textContent.trim();
-        })();
-
-        sectionPromises.push(sectionPromise);
-    });
-
-    const content = await Promise.all(sectionPromises);
-    const text = content.filter(text => text);
-    return postProcessText(text.join('\n'), false);
 }
 
 /**

@@ -4,108 +4,10 @@ import { initImageLightbox, onLightboxImageClick } from './image-lightbox.js';
 import { getRequestHeaders } from './request-headers.js';
 import { charactersStore } from './character-store.js';
 import { alwaysAllowsCardStyles } from './power-user.js';
-import {
-    copyText,
-    extractTextFromHTML,
-    extractTextFromMarkdown,
-    extractTextFromPDF,
-    extractTextFromEpub,
-    getBase64Async,
-    getStringHash,
-    humanFileSize,
-    saveBase64AsFile,
-    getFileExtension,
-    convertTextToBase64,
-} from './utils.js';
+import { copyText } from './utils.js';
 import { POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
 import { renderTemplateAsync } from './templates.js';
 import { t } from './i18n.js';
-import { MEDIA_SOURCE, MEDIA_TYPE } from './constants.js';
-
-/**
- * @typedef {Object} FileAttachment
- * @property {string} url File URL
- * @property {number} size File size
- * @property {string} name File name
- * @property {number} created Timestamp
- * @property {string} [text] File text
- */
-
-/**
- * @typedef {function} ConverterFunction
- * @param {File} file File object
- * @returns {Promise<string>} Converted file text
- */
-
-const fileSizeLimit = 1024 * 1024 * 350; // 350 MB
-
-/** @type {Record<string, ConverterFunction>} */
-const converters = {
-    'application/pdf': extractTextFromPDF,
-    'text/html': extractTextFromHTML,
-    'text/markdown': extractTextFromMarkdown,
-    'application/epub+zip': extractTextFromEpub,
-};
-
-function findConverterKey(type) {
-    return Object.keys(converters).find((key) => {
-        if (type === key) {
-            return true;
-        }
-
-        if (key.endsWith('*')) {
-            return type.startsWith(key.substring(0, key.length - 1));
-        }
-
-        return false;
-    });
-}
-
-function isConvertible(type) {
-    return Boolean(findConverterKey(type));
-}
-
-function getConverter(type) {
-    const key = findConverterKey(type);
-    return key && converters[key];
-}
-
-/**
- * Stores a file to be attached to a message: a picture, video or sound as it is, anything else as its text.
- * @param {File} file
- * @param {string} [folder] of the user's images, for media
- * @returns {Promise<{ list: 'media', entry: MediaAttachment } | { list: 'files', entry: FileAttachment }>} what
- *   `extra[list]` gets; rejects with an Error for the user
- */
-export async function storeAttachment(file, folder) {
-    const name = `${Date.now()}_${getStringHash(file.name)}`;
-    const base64 = async () => (await getBase64Async(file)).split(',')[1];
-    const type = MEDIA_TYPE.getFromMime(file.type);
-    if (type) {
-        const url = await saveBase64AsFile(await base64(), folder, name, getFileExtension(file));
-        return { list: 'media', entry: { url, type, title: file.name, source: MEDIA_SOURCE.UPLOAD } };
-    }
-    const convert = getConverter(file.type);
-    const response = await fetch('/api/files/upload', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ name: `${name}.txt`, data: convert ? convertTextToBase64(await convert(file)) : await base64() }),
-    });
-    if (!response.ok) throw new Error(await response.text());
-    const { path: url } = await response.json();
-    return { list: 'files', entry: { url, size: file.size, name: file.name, created: Date.now() } };
-}
-
-/**
- * @param {File} file
- * @returns {Promise<string | null>} why it can't be attached
- */
-export async function attachmentRefusal(file) {
-    if (/^(image|video|audio)\//.test(file.type)) return null;
-    if (file.size > fileSizeLimit) return t`File is too big. Maximum size is ${humanFileSize(fileSizeLimit)}.`;
-    const isBinary = /^[\x00-\x08\x0E-\x1F\x7F-\xFF]*$/.test(await file.text());
-    return isBinary && !isConvertible(file.type) ? t`Binary files are not supported. Select a text file or image.` : null;
-}
 
 class StylesPreference {
     /**

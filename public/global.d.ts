@@ -1,7 +1,6 @@
 import { power_user } from './scripts/power-user';
 import { oai_settings } from './scripts/chat-completion-settings';
 import { textgenerationwebui_settings } from './scripts/textgen-settings';
-import { FileAttachment } from './scripts/chats';
 import { IGNORE_SYMBOL } from './scripts/constants';
 
 declare global {
@@ -136,6 +135,15 @@ declare global {
         [IGNORE_SYMBOL]?: boolean;
     }
 
+    type FileAttachment = {
+        url: string;
+        size: number;
+        name: string;
+        /** Milliseconds since the epoch. */
+        created: number;
+        text?: string;
+    };
+
     type MediaAttachment = MediaAttachmentProps & ImageGenerationAttachmentProps & ImageCaptionAttachmentProps;
 
     interface MediaAttachmentProps {
@@ -169,9 +177,6 @@ declare global {
     interface Window {
         ai: any;
     }
-
-    var pdfjsLib;
-    var ePub;
 
     // Jquery plugins
     interface JQuery {

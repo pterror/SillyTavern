@@ -934,7 +934,14 @@ export function start({ session, notices, translation, placeNotices }: Connected
         body: () => toElement(viewOf(Help, {})),
     };
 
-    const opening = chatOpening({ home: pageWindow.home, client, old: options.chats, open: tabs.open, shown });
+    const opening = chatOpening({
+        home: pageWindow.home,
+        client,
+        old: options.chats,
+        open: tabs.open,
+        shown,
+        failed: notices.failed,
+    });
     const deleteCharacters = characterDeletion({
         client,
         old: options.characterDeletion,

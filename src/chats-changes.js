@@ -1,6 +1,7 @@
 /**
  * What pages do to histories (`packages/features/chats`).
  */
+import { attachFile } from './attached-files.js';
 import { MODE } from './chat-engine.js';
 import { draftOwnerOf } from './chat-drafts.js';
 import { NO_CHARACTER, NO_HISTORY, NO_MESSAGE, refusedFor, said } from './chat-refusals.js';
@@ -18,20 +19,20 @@ import { userStore } from './user-stores.js';
 import { changeWaitingFiles } from './waiting-files.js';
 
 /**
- * @typedef {import('@st/server-ui').ViewContext} ViewContext
+ * @typedef {import('@st/server-ui').ActionContext} ActionContext
  * @typedef {import('./chat-request.js').ChatContext} ChatContext
  * @typedef {import('@st/chats/server').Written} Written
  * @typedef {import('./point-changes.js').Person} Person
  */
 
-/** @param {ViewContext} context */
+/** @param {ActionContext} context */
 const storeOf = ({ user }) => userStore(/** @type {any} */ (user.directories), user.handle);
 
 const modeOf = (/** @type {boolean} */ follow) => (follow ? MODE.following : MODE.pinned);
 
 /**
  * @param {{
- *   shows: (context: ViewContext, history: string) => void,
+ *   shows: (context: ActionContext, history: string) => void,
  *   historyDeleted: (user: import('@st/server-ui').User, history: string) => Promise<void>,
  * }} o `shows`: told which history the tab is in after it may have gone to another
  * @returns {import('@st/chats/server').Changes}
@@ -39,8 +40,8 @@ const modeOf = (/** @type {boolean} */ follow) => (follow ? MODE.following : MOD
 export function chatChanges({ shows, historyDeleted }) {
     /**
      * @template {{ history: string }} P
-     * @param {(chat: ChatContext, payload: P, context: ViewContext) => Promise<Written>} change
-     * @returns {(context: ViewContext, payload: P) => Promise<Written>}
+     * @param {(chat: ChatContext, payload: P, context: ActionContext) => Promise<Written>} change
+     * @returns {(context: ActionContext, payload: P) => Promise<Written>}
      */
     const inChat = change => async (context, payload) => {
         const chat = await tabChat(context, payload.history);
@@ -55,8 +56,8 @@ export function chatChanges({ shows, historyDeleted }) {
     /**
      * For changes that may leave the tab in another history.
      * @template P
-     * @param {(context: ViewContext, payload: P) => Promise<Written>} change
-     * @returns {(context: ViewContext, payload: P) => Promise<Written>}
+     * @param {(context: ActionContext, payload: P) => Promise<Written>} change
+     * @returns {(context: ActionContext, payload: P) => Promise<Written>}
      */
     const moving = change => async (context, payload) => {
         const written = await change(context, payload);
@@ -193,6 +194,8 @@ export function chatChanges({ shows, historyDeleted }) {
             await changeWaitingFiles(chat.store.lib, chat.tree, owner, { add, remove });
             return {};
         }),
+
+        chatAttach: inChat(attachFile),
 
         chatImport: importMessages,
 

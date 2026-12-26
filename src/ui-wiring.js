@@ -546,9 +546,10 @@ const repliesPorts = {
     },
 };
 
-roundEvents.on('changed', (/** @type {import('./rounds.js').Round} */ round) => {
-    ui.changed({ handle: round.handle, directories: round.asked.user.directories }, [RUNNING_VIEW]);
-});
+for (const [event, view] of [['changed', RUNNING_VIEW], ['typed', BOX_VIEW]])
+    roundEvents.on(event, (/** @type {import('./rounds.js').Round} */ round) => {
+        ui.changed({ handle: round.handle, directories: round.asked.user.directories }, [view]);
+    });
 
 /** @type {import('@st/activations/server').Ports} */
 const activationsPorts = {
