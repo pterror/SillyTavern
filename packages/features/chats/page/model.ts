@@ -374,6 +374,7 @@ export function chatPage(options: {
         /** Whether a reply can be asked for in place of the last one. */
         canAskAgain: () => line.isCurrent() && !isWriting(),
         ask,
+        prompt: ports.prompt(client),
         where,
         opened,
         open(dialog: Opened) {

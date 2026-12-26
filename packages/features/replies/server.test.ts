@@ -42,6 +42,9 @@ function feature() {
             stopped.push(id);
             return id === 'r1';
         },
+        prompt: () => Promise.reject(new Error('not asked')),
+        promptOf: () => Promise.reject(new Error('not asked')),
+        quiet: () => Promise.reject(new Error('not asked')),
         automatic: {
             in: async ({ actsFor, chat }) => chat !== null && automatic.get(actsFor) === chat.tree,
             start: async ({ actsFor, chat }) => {

@@ -9,24 +9,12 @@ import { forgetViewSession } from './view-state.js';
 import { charactersPage } from './characters-page.js';
 import { characterDeletionOldPage } from './character-deletion.js';
 import { characterEditorPage } from './character-editor-page.js';
-import { sendGeneration, wholeReplyOf } from './generation-request.js';
 
 /** @type {import('/ui/entry.js').StartOptions['tabs']} */
 const tabsOldPage = {
     shown: uncoverSheld,
     released: session => forgetViewSession(session),
 };
-
-/** @type {import('/ui/entry.js').StartOptions['chats']['query']} */
-async function query(type, payload) {
-    try {
-        const response = await fetch(`/api/ui/${type}`, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(payload) });
-        return await response.json();
-    } catch (error) {
-        console.error(`query ${type} failed:`, error);
-        return { ok: false, error: t`The server couldn't be reached.` };
-    }
-}
 
 /** @type {import('/ui/entry.js').StartOptions['chats']['post']} */
 async function post(path, body) {
@@ -38,17 +26,6 @@ async function post(path, body) {
     } catch (error) {
         console.error(`${path} failed:`, error);
         return { ok: false, error: t`The server couldn't be reached.` };
-    }
-}
-
-/** @type {import('/ui/entry.js').StartOptions['chats']['generated']} */
-async function generated(body) {
-    try {
-        const { stream, data } = await sendGeneration(body);
-        const whole = stream ? await wholeReplyOf(stream) : data;
-        return whole?.reply?.mes ?? whole?.generated?.text ?? '';
-    } catch (error) {
-        throw new Error(/** @type {any} */ (error)?.error?.message ?? String(error));
     }
 }
 
@@ -68,13 +45,7 @@ export function startNewUi({ settingsStored, presets, tagManager }) {
         tabs: tabsOldPage,
         characters: charactersPage,
         characterEditor: characterEditorPage,
-        chats: {
-            query, post, settingsStored,
-            async generated(body) {
-                await settingsStored();
-                return generated(body);
-            },
-        },
+        chats: { post, settingsStored },
         characterDeletion: characterDeletionOldPage,
         personas: {
             async create(name, image) {

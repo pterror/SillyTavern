@@ -88,6 +88,7 @@ function longLine() {
     } as unknown as AppClient;
     const ports = {
         replies: () => ({ running: () => views.replies, automatic: () => false }),
+        prompt: () => ({}),
         unconfirmed: { take: () => [], place: () => ({ keep: () => {}, clear: () => {}, leave: () => {} }) },
         isTabOpen: () => false,
         newId: () => 'new',

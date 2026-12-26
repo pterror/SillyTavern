@@ -12,7 +12,8 @@ import '../fetch-patch.js';
 
 const { router: chatsRouter } = await import('./chats.js');
 const { router: charactersRouter } = await import('./characters.js');
-const { router: generationRouter } = await import('./generation.js');
+const { promptNow } = await import('./generation.js');
+const { promptRequest } = await import('../reply-start.js');
 const { writeAllSettings } = await import('../settings-store.js');
 const { newSessionKey } = await import('../chat-engine.js');
 const { chatChanges } = await import('../chats-changes.js');
@@ -53,7 +54,6 @@ app.use((req, _res, next) => {
 });
 app.use('/api/chats', chatsRouter);
 app.use('/api/characters', charactersRouter);
-app.use('/api/generation', generationRouter);
 const server = app.listen(0, '127.0.0.1');
 await new Promise(resolve => server.once('listening', resolve));
 
@@ -90,6 +90,11 @@ async function asked(people, of = {}) {
 }
 
 const historyOf = async (/** @type {People} */ people) => String(await treeOf(store, people));
+const promptAt = (/** @type {string} */ history, /** @type {string | null} */ at, session = newSessionKey()) => {
+    const by = { handle: 'u', directories: /** @type {any} */ (directories) };
+    const tab = { user: by, session, actsFor: session, device: null, chat: null };
+    return promptNow(/** @type {any} */ (promptRequest({ user: by, tab, signal: new AbortController().signal }, { history, at })));
+};
 
 /**
  * @param {{ status: number, body: any }} answer
@@ -226,9 +231,7 @@ test('a prompt that needs a damaged card is refused and names it', async () => {
         await assert.rejects(resolve(await asked({ avatars: ['Ada.png', 'Bo.png'], tree: String(tree) })), { id: BigInt(bo) }, `${api}, with everyone's definitions`);
         assert.equal((await resolve(await asked({ avatars: ['Ada.png', 'Bo.png', 'Cy.png'] }))).name2, 'Ada', `${api}, with only the speaker's`);
     }
-    const answer = await post('generation/prompt', { history: await historyOf({ avatar: 'Bo.png' }), speaker: bo, node_id: null, type: 'normal' });
-    assert.equal(answer.status, 400);
-    assert.equal(answer.body.error.message, `${BO} The prompt wasn't sent.`);
+    await assert.rejects(promptAt(await historyOf({ avatar: 'Bo.png' }), null), { message: `${BO} The prompt wasn't sent.` });
 });
 
 const said = (/** @type {string} */ mes, is_user = false) => ({ name: is_user ? 'Tester' : 'Ada', is_user, mes, send_date: 1, extra: {} });
@@ -257,9 +260,7 @@ test('a chat gives a damaged message in its place; changes and prompts that need
         await assert.rejects(resolve(await asked(people, { session, nodeId: ids[3] })), /Message #1 in this chat is damaged/u, api);
         await resolve(await asked(people, { session, nodeId: ids[0] }));
     }
-    const prompt = await post('generation/prompt', { history, node_id: ids[3], type: 'normal' }, session);
-    assert.equal(prompt.status, 400);
-    assert.equal(prompt.body.error.message, 'Message #1 in this chat is damaged and can\'t be read. The prompt wasn\'t sent.');
+    await assert.rejects(promptAt(history, ids[3], session), { message: 'Message #1 in this chat is damaged and can\'t be read. The prompt wasn\'t sent.' });
 });
 
 test('a damaged last reply doesn\'t stop its own regeneration, which leaves it out', async () => {
@@ -279,9 +280,7 @@ test('a prompt that sends a damaged lorebook entry is refused and names it', asy
         0: { uid: 0, key: ['pier'], comment: 'Pier', content: 'Old.' },
         1: { uid: 1, key: ['quay'], constant: true, comment: 'Quay', content: damageable('quay') },
     } }));
-    const dee = await writeCharacter('Dee.png', 'Dee', { world: 'Coast' });
+    await writeCharacter('Dee.png', 'Dee', { world: 'Coast' });
     assert.ok(damageText(user, 'quay') > 0);
-    const answer = await post('generation/prompt', { history: await historyOf({ avatar: 'Dee.png' }), speaker: dee, node_id: null, type: 'normal' });
-    assert.equal(answer.status, 400);
-    assert.equal(answer.body.error.message, 'The lorebook entry "Quay" in "Coast" is damaged and can\'t be read. The prompt wasn\'t sent.');
+    await assert.rejects(promptAt(await historyOf({ avatar: 'Dee.png' }), null), { message: 'The lorebook entry "Quay" in "Coast" is damaged and can\'t be read. The prompt wasn\'t sent.' });
 });

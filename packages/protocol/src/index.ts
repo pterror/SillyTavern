@@ -67,7 +67,8 @@ export const SESSION_HEADER = 'X-ST-Session';
 // answer.
 export const ACTION_ID_HEADER = 'X-ST-Action-Id';
 
-// Query result for a caller that isn't a tab (a script), computed from the user's data alone.
+// The answer of a query's own HTTP endpoint, for a caller that isn't a tab (a script). A tab asks as it acts, and gets the
+// value as the outcome.
 export type QueryValueOrError = { ok: true; value: unknown } | { ok: false; error: string };
 
 export type ActionSchemas = Record<string, v.GenericSchema>;

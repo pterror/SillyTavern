@@ -1,7 +1,7 @@
-import { actions, RUNNING_VIEW } from './protocol.ts';
-import type { RunningRound, RunningView, Start } from './protocol.ts';
+import { actions, queries, RUNNING_VIEW } from './protocol.ts';
+import type { Itemization, Queries, RunningRound, RunningView, Start } from './protocol.ts';
 import { defineFeature, entity } from '@st/server-ui';
-import type { ActionContext, User, ViewContext } from '@st/server-ui';
+import type { ActionContext, QueryContext, User, ViewContext } from '@st/server-ui';
 
 export type Ports = {
     // Those for the line the tab is on, in the order they started, with those that failed.
@@ -18,6 +18,10 @@ export type Ports = {
     save(user: User, round: string): Promise<{ error: string | null } | null>;
     // Keeps what was generated; false when no such round runs.
     stop(user: User, round: string): Promise<boolean>;
+    // These throw `Refused`.
+    prompt(context: QueryContext, asked: Queries['replies.prompt']): Promise<Itemization>;
+    promptOf(context: QueryContext, asked: Queries['replies.promptOf']): Promise<Itemization>;
+    quiet(context: QueryContext, asked: Queries['replies.quiet']): Promise<string>;
     automatic: {
         // For the line the tab is on.
         in(context: ViewContext): Promise<boolean>;
@@ -48,6 +52,12 @@ export function repliesFeature(ports: Ports, ownViews: string[] = []) {
         views: { [RUNNING_VIEW]: running },
         followChat: [RUNNING_VIEW],
         sessionClosed: (session) => ports.automatic.stop(session),
+        querySchemas: queries,
+        queries: {
+            'replies.prompt': ports.prompt,
+            'replies.promptOf': ports.promptOf,
+            'replies.quiet': ports.quiet,
+        },
         saves: { 'replies.start': 'steps', 'replies.save': 'steps' },
         actions: {
             'replies.start': async (context, payload) => {
