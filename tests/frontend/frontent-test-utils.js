@@ -104,7 +104,7 @@ export function characterRows(page) {
 }
 
 /**
- * Opens the Characters page from the rail unless it is visible, then awaits `showCharactersPage()`.
+ * Opens the Characters page from the rail unless it is visible, and waits until it shows its rows.
  * @param {import('@playwright/test').Page} page
  */
 export async function openCharactersPage(page) {
@@ -112,10 +112,79 @@ export async function openCharactersPage(page) {
         await page.locator('#rail [data-command="page.open.characters"]').click();
     }
     await expect(charactersButton(page, 'create')).toBeVisible({ timeout: 10000 });
-    await page.evaluate(async () => {
-        const { showCharactersPage } = await import('/scripts/characters-page.js');
-        await showCharactersPage();
-    });
+    await expect(charactersPage(page).locator('.J-paginationjs-nav')).toContainText('..');
+}
+
+/**
+ * Does something in a tab as its page does, without the page's own code knowing. Fails if the server refuses it.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} type
+ * @param {object} payload
+ * @param {string} [session] the window's if left out
+ * @returns {Promise<any>} the outcome
+ */
+export async function act(page, type, payload, session) {
+    const answer = await page.evaluate(async ({ type, payload, session }) => {
+        const { connected } = await import('/scripts/request-headers.js');
+        return connected.session.act(session ?? connected.session.home(), type, payload);
+    }, { type, payload, session });
+    expect(answer).toMatchObject({ ok: true });
+    return answer.outcome;
+}
+
+/**
+ * Opens the Characters page if it isn't.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<string>} its tab's session
+ */
+export async function listSession(page) {
+    await openCharactersPage(page);
+    return page.evaluate(async () => (await (await import('/scripts/new-ui-page.js')).newUi().tabs.openPage('characters')).session);
+}
+
+/**
+ * Sets what the Characters page lists.
+ * @param {import('@playwright/test').Page} page
+ * @param {{ search?: string, fav?: boolean | null, tags?: { include?: string[], exclude?: string[], mode?: 'and' | 'or' }, sort?: string, size?: number, page?: number, grid?: boolean }} to
+ *   `sort`: one of `SORTS` of @st/character-browser
+ */
+export async function setList(page, { search, fav, tags, sort, size, page: turnTo, grid }) {
+    const session = await listSession(page);
+    const change = (/** @type {object} */ what) => act(page, 'characterList.change', what, session);
+    if (search !== undefined) await change({ what: 'filter', text: search });
+    if (fav !== undefined) await change({ what: 'filter', fav });
+    if (tags) await change({ what: 'filter', tags: { include: [], exclude: [], ...tags } });
+    if (sort) await change({ what: 'sort', sort, seed: 1 });
+    if (size) await change({ what: 'size', size });
+    if (grid !== undefined) await change({ what: 'show', part: 'grid', shown: grid });
+    if (turnTo) await change({ what: 'page', page: turnTo });
+}
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} key
+ * @returns {Promise<any>} the setting `character_list/${key}` in the tab of the Characters page
+ */
+export async function storedListSetting(page, key) {
+    const session = await listSession(page);
+    return page.evaluate(async ({ name, session }) => {
+        const { resolveSettings } = await import('/scripts/settings-state.js');
+        return (await resolveSettings({ names: [name], session }))[name]?.value ?? null;
+    }, { name: `character_list/${key}`, session });
+}
+
+/**
+ * Creates a tag, without the page's own code knowing.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ * @param {{ folder?: 'OPEN' | 'CLOSED', hidden?: boolean, personal?: boolean, on?: string[] }} [is] `on`: ids of characters
+ * @returns {Promise<string>} its id
+ */
+export async function createTag(page, name, { on = [], ...is } = {}) {
+    const { id } = await act(page, 'tags.named', { name });
+    if (Object.keys(is).length > 0) await act(page, 'tags.edit', { id, ...is });
+    for (const character of on) await act(page, 'tags.assign', { character, name });
+    return id;
 }
 
 /**
@@ -194,34 +263,6 @@ export async function editCharacter(page, character) {
 }
 
 /**
- * Stores view settings with `stateSetting`; the page reads them only on its next load.
- * @param {import('@playwright/test').Page} page
- * @param {Record<string, unknown>} entries values by setting name
- */
-export async function stateViewSettings(page, entries) {
-    await page.evaluate(async (entries) => {
-        const { stateSetting } = await import('/scripts/settings-state.js');
-        for (const [name, value] of Object.entries(entries)) await stateSetting(name, value);
-    }, entries);
-}
-
-/**
- * Stores `character_list/${key}` settings in the session of the visible Characters page's list; the page reads them on
- * reload.
- * @param {import('@playwright/test').Page} page
- * @param {Record<string, unknown>} entries values by key
- */
-export async function stateCharacterListSettings(page, entries) {
-    await openCharactersPage(page);
-    await page.evaluate(async (entries) => {
-        const { charactersPageList } = await import('/scripts/characters-page.js');
-        const { stateSetting } = await import('/scripts/settings-state.js');
-        const { session } = charactersPageList().view;
-        for (const [key, value] of Object.entries(entries)) await stateSetting(`character_list/${key}`, value, { session });
-    }, entries);
-}
-
-/**
  * @param {import('@playwright/test').Page} page
  * @param {string} key
  */
@@ -254,31 +295,6 @@ export async function setClipBehindOverlays(page, on) {
     if (await checkbox.isChecked() === on) return;
     await checkbox.evaluate(el => el.click());
     await expect.poll(() => appliedSetting(page, 'theme/clip_behind_overlays')).toBe(on);
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string[]} avatars
- */
-export async function cacheCharacters(page, avatars) {
-    const missing = await page.evaluate(async (avatars) => {
-        const { characterRepository } = await import('/scripts/character-repository.js');
-        const { cacheCharacter, retainCachedCharacters } = await import('/scripts/character-store.js');
-        if (!window['__testCachedAvatars']) {
-            const kept = new Set();
-            window['__testCachedAvatars'] = kept;
-            retainCachedCharacters(() => kept);
-        }
-        for (const avatar of avatars) window['__testCachedAvatars'].add(avatar);
-        const missing = [];
-        for (const avatar of avatars) {
-            const character = await characterRepository.full(avatar);
-            if (character) cacheCharacter(character);
-            else missing.push(avatar);
-        }
-        return missing;
-    }, avatars);
-    if (missing.length > 0) throw new Error(`cacheCharacters: no such characters: ${missing.join(', ')}`);
 }
 
 /** The page with the messages, if its tab is in use. @param {import('@playwright/test').Page} page */
@@ -390,8 +406,11 @@ export function storedLine(page, character) {
 export function characterNamed(page, name) {
     return page.evaluate(async (name) => {
         const headers = window['stTest'].context().getRequestHeaders();
-        const response = await fetch('/api/characters/find', { method: 'POST', headers, body: JSON.stringify({ name }) });
-        return (await response.json()).ids[0];
+        const post = async (/** @type {string} */ route, /** @type {object} */ body) => (await fetch(`/api/characters/${route}`, { method: 'POST', headers, body: JSON.stringify(body) })).json();
+        const { changes } = await post('changes', { sinceSeq: 0 });
+        for (const { id, op, type } of changes) {
+            if (op === 'upsert' && type === 'character' && (await post('get', { character: id })).name === name) return id;
+        }
     }, name);
 }
 

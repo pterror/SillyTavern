@@ -11,7 +11,6 @@ export function installTestContext() {
     const load = async () => {
         const script = await import('/script.js');
         const characterStore = await import('/scripts/character-store.js');
-        const characterList = await import('/scripts/character-list.js');
         const generationParams = await import('/scripts/generation-params.js');
         const requestHeaders = await import('/scripts/request-headers.js');
         const events = await import('/scripts/events.js');
@@ -28,7 +27,6 @@ export function installTestContext() {
             get mainApi() { return generationParams.main_api; },
             viewStore: viewState.viewStore,
             getRequestHeaders: requestHeaders.getRequestHeaders,
-            getCharacters: characterList.getCharacters,
             eventSource: events.eventSource,
             eventTypes: events.event_types,
             chatCompletionSettings: chatCompletion.oai_settings,

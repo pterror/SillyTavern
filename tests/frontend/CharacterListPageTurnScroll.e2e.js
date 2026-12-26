@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { createCharacters, openCharactersPage, testSetup } from './frontent-test-utils.js';
+import { createCharacters, setList, storedListSetting, testSetup } from './frontent-test-utils.js';
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -8,12 +8,7 @@ import { createCharacters, openCharactersPage, testSetup } from './frontent-test
  */
 async function showOwnCharacters(page, n, perPage) {
     await createCharacters(page, Array.from({ length: n }, (_, i) => `PageTurn-${String(i).padStart(2, '0')}`));
-    await openCharactersPage(page);
-    await page.evaluate(async (perPage) => {
-        const list = (await import('/scripts/characters-page.js')).charactersPageList();
-        list.view.set('page_size', perPage);
-        list.setView({ text: 'PageTurn', sort: { field: 'name', order: 'asc' } });
-    }, perPage);
+    await setList(page, { search: 'PageTurn', sort: 'name:asc', size: perPage });
     await expect(page.locator('.characters-page-rows .character_select')).toHaveCount(perPage, { timeout: 30000 });
 }
 
@@ -29,10 +24,7 @@ test('characters page: page size picker loads 25 rows and saves view page_size',
     await page.getByRole('option', { name: '25', exact: true }).click();
     await expect(page.locator('.characters-page-rows .character_select')).toHaveCount(12);
     await expect(page.locator('.characters-page [id$=-character-page-size]')).toContainText('25');
-    expect(await page.evaluate(async () => {
-        const list = (await import('/scripts/characters-page.js')).charactersPageList();
-        return list.view.get('page_size', null);
-    })).toBe(25);
+    await expect.poll(() => storedListSetting(page, 'page_size')).toBe(25);
 });
 
 test('characters page: a page turn from one end of .characters-page-rows scrolls to the other end, from mid-list keeps scrollTop', async ({ page }) => {

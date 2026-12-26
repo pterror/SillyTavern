@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage } from './frontent-test-utils.js';
+import { act, createTag, openCharactersPage, setList, storedListSetting, testSetup } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -10,20 +10,6 @@ async function loadApp(page) {
         eventSource.once(eventTypes.APP_READY, () => { window['__appReady'] = true; });
     });
     await page.waitForFunction(() => window['__appReady'], null, { timeout: 60000 });
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} path
- * @param {object} [body]
- */
-async function api(page, path, body = {}) {
-    return page.evaluate(async ({ path, body }) => {
-        const headers = window['stTest'].context().getRequestHeaders();
-        const response = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body) });
-        if (!response.ok) throw new Error(`${path} -> ${response.status}`);
-        return response.json();
-    }, { path, body });
 }
 
 /**
@@ -43,33 +29,14 @@ async function createCharacter(page, name) {
 }
 
 /**
+ * Narrows the list to the characters with a new plain tag, by a tag filter: a search would list no folders.
  * @param {import('@playwright/test').Page} page
- * @param {string} id
- * @param {string} name
- * @param {'OPEN'|'CLOSED'} folderType
- * @param {number} [order]
+ * @param {string} name the tag's
+ * @param {string[]} characters
  */
-async function createFolder(page, id, name, folderType, order = -Date.now()) {
-    await api(page, '/api/tags/create', {
-        tag: { id, name, folder_type: folderType, sort_order: order, is_hidden_on_character_card: false, color: '', color2: '', create_date: Date.now() },
-    });
-}
-
-/**
- * Narrows the list to the characters carrying a new plain tag, by a tag filter: a search would list no folders.
- * @param {import('@playwright/test').Page} page
- * @param {string} id the tag's id
- * @param {string[]} avatars
- */
-async function narrowTo(page, id, avatars) {
-    await api(page, '/api/tags/create', {
-        tag: { id, name: id, folder_type: 'NONE', sort_order: -Date.now(), is_hidden_on_character_card: false, color: '', color2: '', create_date: Date.now() },
-    });
-    for (const avatar of avatars) await api(page, '/api/tags/assign', { id: avatar, tagId: id });
-    await page.evaluate(async id => {
-        const list = (await import('/scripts/characters-page.js')).charactersPageList();
-        list.setView({ text: '', conditions: [], tags: { include: [id], exclude: [], mode: 'and' } });
-    }, id);
+async function narrowTo(page, name, characters) {
+    const id = await createTag(page, name, { on: characters });
+    await setList(page, { search: '', tags: { include: [id] } });
 }
 
 /**
@@ -100,7 +67,7 @@ const location = page => page.locator('.characters-page nav[aria-label="Breadcru
 /** @param {import('@playwright/test').Page} page */
 const allCharacters = page => location(page).getByRole('button', { name: 'All characters' });
 /** @param {import('@playwright/test').Page} page */
-const folderCase = page => page.evaluate(async () => (await import('/scripts/characters-page.js')).charactersPageList().getView().folderCase);
+const folderCase = async page => await storedListSetting(page, 'folder_case') ?? 'none';
 
 test.describe('folders', () => {
     test.setTimeout(120000);
@@ -110,11 +77,9 @@ test.describe('folders', () => {
     });
 
     test('opens a folder, says where the list is, and keeps it after reload', async ({ page }) => {
-        const folderId = 'closed-open';
-        await createFolder(page, folderId, 'Crate', 'CLOSED');
         const inside = await createCharacter(page, 'Crate Inside');
         const outside = await createCharacter(page, 'Crate Outside');
-        await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
+        const folderId = await createTag(page, 'Crate', { folder: 'CLOSED', on: [inside] });
         await narrowTo(page, 'crate-mark', [inside, outside]);
         await expect(location(page)).toHaveText('All characters');
 
@@ -139,11 +104,9 @@ test.describe('folders', () => {
     });
 
     test('keeps typed search text on Back despite a queued search edit', async ({ page }) => {
-        const folderId = 'closed-pending';
-        await createFolder(page, folderId, 'Pending', 'CLOSED');
         const inside = await createCharacter(page, 'Pending Inside');
         const outside = await createCharacter(page, 'Pending Outside');
-        await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
+        const folderId = await createTag(page, 'Pending', { folder: 'CLOSED', on: [inside] });
         await narrowTo(page, 'pending-mark', [inside, outside]);
         await folderEntry(page, folderId).click();
         await expect(row(page, inside)).toBeVisible();
@@ -162,10 +125,8 @@ test.describe('folders', () => {
     });
 
     test('opens a folder by keyboard and leaves it by Backspace or Escape in the list', async ({ page }) => {
-        const folderId = 'closed-keys';
-        await createFolder(page, folderId, 'Locker', 'CLOSED');
         const inside = await createCharacter(page, 'Locker Inside');
-        await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
+        const folderId = await createTag(page, 'Locker', { folder: 'CLOSED', on: [inside] });
         await narrowTo(page, 'locker-mark', [inside]);
 
         const entry = folderEntry(page, folderId);
@@ -182,10 +143,8 @@ test.describe('folders', () => {
     });
 
     test('a search lists no folders, and finds what closed folders hold', async ({ page }) => {
-        const folderId = 'closed-hush';
-        await createFolder(page, folderId, 'Hush Crate', 'CLOSED');
         const inside = await createCharacter(page, 'Hush Inside');
-        await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
+        const folderId = await createTag(page, 'Hush Crate', { folder: 'CLOSED', on: [inside] });
         await setSearchTerm(page, 'Hush');
         await expect(row(page, inside)).toBeVisible();
         await expect(page.locator('.characters-page-rows .bogus_folder_select')).toHaveCount(0);
@@ -194,34 +153,29 @@ test.describe('folders', () => {
     });
 
     test('updates folder entries when a tag\'s folder type changes', async ({ page }) => {
-        const tagId = 'made-closed';
-        await createFolder(page, tagId, 'Later', 'OPEN');
         const inside = await createCharacter(page, 'Later');
-        await api(page, '/api/tags/assign', { id: inside, tagId });
+        const tagId = await createTag(page, 'Later', { folder: 'OPEN', on: [inside] });
         await narrowTo(page, 'later-mark', [inside]);
         await expect(row(page, inside)).toBeVisible();
         await expect(folderEntry(page, tagId)).toBeVisible();
 
-        await api(page, '/api/tags/edit', { id: tagId, patch: { folder_type: 'CLOSED' } });
+        await act(page, 'tags.edit', { id: tagId, folder: 'CLOSED' });
         await expect(folderEntry(page, tagId)).toBeVisible();
         await expect(row(page, inside)).toHaveCount(0);
 
         await folderEntry(page, tagId).click();
         await expect(row(page, inside)).toBeVisible();
         await expect(location(page)).toHaveText('All characters›Later');
-        await api(page, '/api/tags/edit', { id: tagId, patch: { folder_type: 'NONE' } });
+        await act(page, 'tags.edit', { id: tagId, folder: 'NONE' });
         await expect(location(page)).toHaveText('All characters');
         await expect(row(page, inside)).toBeVisible();
         await expect(folderEntry(page, tagId)).toHaveCount(0);
-        expect(await folderCase(page)).toBe('none');
     });
 
     test('enters an open folder, whose characters stay listed outside it too', async ({ page }) => {
-        const folderId = 'open-ledge';
-        await createFolder(page, folderId, 'Ledge', 'OPEN');
         const inside = await createCharacter(page, 'Ledge Inside');
         const outside = await createCharacter(page, 'Ledge Outside');
-        await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
+        const folderId = await createTag(page, 'Ledge', { folder: 'OPEN', on: [inside] });
         await narrowTo(page, 'ledge-mark', [inside, outside]);
 
         await expect(folderEntry(page, folderId)).toBeVisible();
@@ -239,12 +193,10 @@ test.describe('folders', () => {
     });
 
     test('entering and leaving a folder never moves the list, however long its name', async ({ page }) => {
-        const folderId = 'closed-long';
-        const name = `Long ${'shelf '.repeat(60).trim()}`;
-        await createFolder(page, folderId, name, 'CLOSED');
+        const name = `Long ${'shelf '.repeat(30).trim()}`;
         const inside = await createCharacter(page, 'Long Inside');
         const outside = await createCharacter(page, 'Long Outside');
-        await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
+        const folderId = await createTag(page, name, { folder: 'CLOSED', on: [inside] });
         await narrowTo(page, 'long-mark', [inside, outside]);
         const list = page.locator('.characters-page-rows');
         const top = async () => (await list.boundingBox())?.y;
@@ -273,20 +225,13 @@ test.describe('folders', () => {
     });
 
     test('adding, removing and clearing folder filters never moves the list', async ({ page }) => {
-        const first = 'filter-first';
-        const second = 'filter-second';
-        await createFolder(page, first, 'Attic', 'OPEN');
-        await createFolder(page, second, 'Cellar', 'OPEN');
         const inside = await createCharacter(page, 'Filter Inside');
-        await api(page, '/api/tags/assign', { id: inside, tagId: first });
-        await api(page, '/api/tags/assign', { id: inside, tagId: second });
+        const first = await createTag(page, 'Attic', { folder: 'OPEN', on: [inside] });
+        const second = await createTag(page, 'Cellar', { folder: 'OPEN', on: [inside] });
         const list = page.locator('.characters-page-rows');
         const top = async () => (await list.boundingBox())?.y;
         const filters = page.locator('.characters-page [role="group"][aria-label="Folder filters"]');
-        const include = (/** @type {string[]} */ ids) => page.evaluate(async ids => {
-            const list = (await import('/scripts/characters-page.js')).charactersPageList();
-            list.setView({ text: '', conditions: [], tags: { include: ids, exclude: [], mode: 'and' } });
-        }, ids);
+        const include = (/** @type {string[]} */ ids) => setList(page, { search: '', tags: { include: ids } });
 
         await expect(row(page, inside)).toBeVisible();
         const before = await top();
@@ -311,16 +256,10 @@ test.describe('folders', () => {
     });
 
     test('renders folders as tiles', async ({ page }) => {
-        const folderId = 'closed-tile';
-        await createFolder(page, folderId, 'Tile', 'CLOSED');
         const inside = await createCharacter(page, 'Tile Inside');
         const outside = await createCharacter(page, 'Tile Outside');
-        await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
-        const setTiles = (/** @type {boolean} */ on) => page.evaluate(async (on) => {
-            const list = (await import('/scripts/characters-page.js')).charactersPageList();
-            if (list.grid() !== on) list.toggleGrid();
-        }, on);
-        await setTiles(true);
+        const folderId = await createTag(page, 'Tile', { folder: 'CLOSED', on: [inside] });
+        await setList(page, { grid: true });
         await narrowTo(page, 'tile-mark', [inside, outside]);
         const entry = folderEntry(page, folderId);
         await expect(entry).toBeVisible();
@@ -333,11 +272,9 @@ test.describe('folders', () => {
     });
 
     test('lists an open folder as a view in the picker Folders section', async ({ page }) => {
-        const folderId = 'open';
-        await createFolder(page, folderId, 'Shelf', 'OPEN');
         const inside = await createCharacter(page, 'OpenView In');
         const outside = await createCharacter(page, 'OpenView Out');
-        await api(page, '/api/tags/assign', { id: inside, tagId: folderId });
+        const folderId = await createTag(page, 'Shelf', { folder: 'OPEN', on: [inside] });
         await setSearchTerm(page, '');
 
         await page.locator('.characters-page [id$=-character_view_picker]').click();

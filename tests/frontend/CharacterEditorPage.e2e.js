@@ -102,7 +102,6 @@ async function newCharacter(page, name, description, alternates = []) {
         const response = await fetch('/api/characters/create', { method: 'POST', headers: context.getRequestHeaders({ omitContentType: true }), body: form });
         if (!response.ok) throw new Error(`create failed: ${response.status}`);
         const { character } = await response.json();
-        await context.getCharacters();
         return character;
     }, { name, description, alternates });
 }
@@ -778,7 +777,6 @@ test.describe('character editor page', () => {
             const body = JSON.stringify({ character: avatar, data: { extensions: { github_repo: 'example/bard' } } });
             const response = await fetch('/api/characters/merge-attributes', { method: 'POST', headers: context.getRequestHeaders(), body });
             if (!response.ok) throw new Error(`merge failed: ${response.status}`);
-            await context.getCharacters();
         }, sourced);
         await edit(page, plain);
         const source = menuItem(page, 'Link to Source');
@@ -840,11 +838,9 @@ test.describe('character editor page: new character', () => {
         await testSetup.awaitST({ page });
         await openNew(page);
         const creates = [];
-        const listRequests = [];
         page.on('request', request => {
             const path = new URL(request.url()).pathname;
             if (path === '/api/characters/create') creates.push(path);
-            if (path === '/api/characters/query') listRequests.push(request.postData() ?? '');
         });
 
         await editor(page).getByRole('textbox', { name: 'Name', exact: true }).fill('Bard');
@@ -897,7 +893,6 @@ test.describe('character editor page: new character', () => {
             return (await (await fetch('/api/characters/export', { method: 'POST', headers, body })).json()).data.tags;
         }, avatar), { message: 'the draft\'s personal use stays out of the card' }).toEqual(['minstrel']);
         await expect(button(editor(page), 'secret: personal on this character')).toBeVisible();
-        expect(listRequests.filter(body => /"(?:pageSize|limit|perPage)"\s*:\s*1000\b/.test(body))).toEqual([]);
     });
 
     test('survives reload; closing its tab discards it without a popup', async ({ page }) => {

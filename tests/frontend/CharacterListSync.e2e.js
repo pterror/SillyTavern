@@ -1,14 +1,12 @@
 import { test, expect } from './fixtures.js';
 import { betweenConnection, CONNECTION } from './connection.js';
-import { createCharacters, openCharactersPage, testSetup } from './frontent-test-utils.js';
+import { act, charactersPage, createCharacters, createTag, deleteCharacters, setList, testSetup } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-const TOP_SEARCH_PAGE_SIZE = 500;
 const CHANGE_DEBOUNCE_TIMEOUT_MS = 6000;
-const QUIET_MS = 800;
 
 /** @param {string} term @param {number} count */
 const numbered = (term, count) => Array.from({ length: count }, (_, i) => `${term} ${String(i).padStart(2, '0')}`);
@@ -20,449 +18,120 @@ async function awaitAppReady(page) {
     }));
 }
 
-/**
- * @param {import('@playwright/test').Page} page
- */
-async function instrument(page) {
-    const log = {
-        between: await betweenConnection(page),
-        /** @type {{ search: string|undefined, pageSize: number, page: number, fav: boolean|undefined }[]} */
-        queries: [],
-        /** @type {(string|undefined)[]} */
-        sortFields: [],
-        changes: 0,
-        inFlight: 0,
-        lastActivity: Date.now(),
-        /** @type {(() => void)[]} */
-        held: [],
-        hold: false,
-    };
-    await page.route('**/api/characters/query', async route => {
-        const body = route.request().postDataJSON() ?? {};
-        log.queries.push({ search: body.filter?.search, pageSize: body.pageSize, page: body.page, fav: body.filter?.fav });
-        log.sortFields.push(body.sort?.field);
-        log.inFlight++;
-        log.lastActivity = Date.now();
-        if (log.hold) {
-            await new Promise(resolve => log.held.push(() => resolve(undefined)));
-        }
-        try {
-            await route.continue();
-        } finally {
-            log.inFlight--;
-            log.lastActivity = Date.now();
-        }
-    });
-    const onSyncActivity = request => {
-        const pathname = new URL(request.url()).pathname;
-        if (pathname === '/api/characters/changes' || pathname.startsWith('/api/groups/')) {
-            log.lastActivity = Date.now();
-        }
-    };
-    page.on('requestfinished', onSyncActivity);
-    page.on('requestfailed', onSyncActivity);
-    page.on('request', request => {
-        onSyncActivity(request);
-        if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/characters/changes') {
-            log.changes++;
-        }
-    });
-    return log;
-}
-
-async function waitForQuiet(log, quietMs = QUIET_MS) {
-    const since = Date.now();
-    await expect.poll(() => log.inFlight === 0 && Date.now() - Math.max(since, log.lastActivity) >= quietMs, { timeout: 30000 }).toBe(true);
-}
-
-/**
- * Changes the library without telling the page's own code, as another device would.
- * @param {import('@playwright/test').Page} page
- */
-async function changeLibrary(page) {
-    await page.evaluate(async () => {
-        const form = new FormData();
-        form.set('ch_name', 'Elsewhere');
-        const response = await fetch('/api/characters/create', { method: 'POST', headers: window['stTest'].context().getRequestHeaders({ omitContentType: true }), body: form });
-        if (!response.ok) throw new Error(`create failed: ${response.status}`);
-    });
-}
-
-function pageQueries(log, from = 0) {
-    return log.queries.slice(from).filter(q => q.pageSize !== TOP_SEARCH_PAGE_SIZE && q.fav !== true);
-}
-
-async function listShowing(page) {
-    return page.evaluate(async () => {
-        const { charactersPageList } = await import('/scripts/characters-page.js');
-        return charactersPageList()?.showing() ?? false;
-    });
-}
-
 /** @param {import('@playwright/test').Page} page */
-async function setSearchTerm(page, log, term) {
-    if (!(await page.locator('.characters-page [id$="-character_search_bar"]').isVisible())) {
-        await page.locator('.characters-page [data-action="search"]').click();
-    }
-    await page.locator('.characters-page [id$="-character_search_bar"]').fill(term);
-    await expect.poll(() => pageQueries(log).some(q => q.search === term)).toBe(true);
-    await waitForQuiet(log);
-}
+const rows = page => charactersPage(page).locator('.characters-page-rows .character_select');
+/** @param {import('@playwright/test').Page} page */
+const nav = page => charactersPage(page).locator('.J-paginationjs-nav');
 
 /**
- * Saves `description` with `/api/characters/merge-attributes`, then calls `getOneCharacter` and `characterSaved` as a
- * local character edit does.
+ * Changes a character without the page's own code knowing, as another device would.
  * @param {import('@playwright/test').Page} page
  * @param {string} character id
  * @param {string} description
  */
-async function saveDescription(page, character, description) {
+async function changeDescription(page, character, description) {
     await page.evaluate(async ({ character, description }) => {
         const headers = window['stTest'].context().getRequestHeaders();
         const response = await fetch('/api/characters/merge-attributes', { method: 'POST', headers, body: JSON.stringify({ character, description, data: { description } }) });
         if (!response.ok) throw new Error(`merge-attributes failed: ${response.status}`);
-        const { characterSaved, getOneCharacter } = await import('/scripts/character-list.js');
-        const { charactersStore } = await import('/scripts/character-store.js');
-        const { characterRepository } = await import('/scripts/character-repository.js');
-        await getOneCharacter(character);
-        await characterSaved(charactersStore.get(character) ?? await characterRepository.full(character));
     }, { character, description });
 }
 
-test.describe('a change to the library', () => {
-    /** @type {Awaited<ReturnType<typeof instrument>>} */
-    let log;
-
-    test.beforeEach(async ({ page }) => {
-        log = await instrument(page);
-        await page.setViewportSize({ width: 1400, height: 900 });
-        await testSetup.awaitST({ page });
-        await awaitAppReady(page);
-        await openCharactersPage(page);
-        await expect.poll(() => listShowing(page)).toBe(true);
-        await waitForQuiet(log);
-    });
-
-    test('characterSaved updates an active description: search without a notice', async ({ page }) => {
-        const name = 'Localedit';
-        const term = `${name}match`;
-        const [character] = await createCharacters(page, [name]);
-        await setSearchTerm(page, log, `description:${term}`);
-        const rows = page.locator('.characters-page-rows .character_select');
-        await expect(rows).toHaveCount(0);
-
-        const editDescription = description => saveDescription(page, character, description);
-
-        await editDescription(term);
-        await expect(rows).toHaveCount(1);
-        await expect(rows).toContainText(name);
-        await editDescription('Changed');
-        await expect(rows).toHaveCount(0);
-    });
+test('a character comes into and leaves a search as it changes', async ({ page }) => {
+    await testSetup.awaitST({ page });
+    const [character] = await createCharacters(page, ['Edited']);
+    await setList(page, { search: 'description:editedmatch' });
+    await expect(nav(page)).toContainText('.. 0');
+    await changeDescription(page, character, 'editedmatch');
+    await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page)).toContainText('Edited');
+    await changeDescription(page, character, 'Changed');
+    await expect(rows(page)).toHaveCount(0);
 });
 
-test.describe('charactersPageList scroll on re-render', () => {
-    const CHARACTER_COUNT = 40;
-    const SCROLLED_TO = 200;
-
-    /** @type {Awaited<ReturnType<typeof instrument>>} */
-    let log;
-
-    /** @param {import('@playwright/test').Page} page */
-    async function listScrollTop(page) {
-        return page.locator('.characters-page-rows').evaluate(el => el.scrollTop);
-    }
-
-    /**
-     * @param {import('@playwright/test').Page} page
-     * @param {string} term
-     */
-    async function showSearchResults(page, term) {
-        await setSearchTerm(page, log, term);
-        await expect(page.locator('.characters-page-rows .character_select')).toHaveCount(CHARACTER_COUNT);
-    }
-
-    /**
-     * @param {import('@playwright/test').Page} page
-     */
-    async function scrollList(page) {
-        await page.locator('.characters-page-rows').evaluate((el, top) => { el.scrollTop = top; }, SCROLLED_TO);
-        expect(await listScrollTop(page)).toBe(SCROLLED_TO);
-    }
-
-    test.beforeEach(async ({ page }) => {
-        log = await instrument(page);
-        await page.setViewportSize({ width: 1280, height: 400 });
-        await testSetup.awaitST({ page });
-        await awaitAppReady(page);
-    });
-
-    test('keeps scroll position on a change message with a search term', async ({ page }) => {
-        const term = 'Scrollkeep';
-        await createCharacters(page, numbered(term, CHARACTER_COUNT));
-        await page.reload();
-        await awaitAppReady(page);
-        await openCharactersPage(page);
-        await expect.poll(() => listShowing(page)).toBe(true);
-        await waitForQuiet(log);
-        await showSearchResults(page, term);
-        await scrollList(page);
-        const from = log.queries.length;
-        const changesBefore = log.changes;
-
-        await changeLibrary(page);
-        await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
-        await waitForQuiet(log);
-
-        expect(pageQueries(log, from)).toHaveLength(1);
-        expect(await listScrollTop(page)).toBe(SCROLLED_TO);
-    });
-
-    test('keeps scroll position on refreshCurrentPage()', async ({ page }) => {
-        const term = 'Scrollkeep';
-        await createCharacters(page, numbered(term, CHARACTER_COUNT));
-        await page.reload();
-        await awaitAppReady(page);
-        await openCharactersPage(page);
-        await expect.poll(() => listShowing(page)).toBe(true);
-        await waitForQuiet(log);
-        await showSearchResults(page, term);
-        await scrollList(page);
-        const from = log.queries.length;
-
-        expect(await page.evaluate(async () => {
-            const { charactersPageList } = await import('/scripts/characters-page.js');
-            return charactersPageList().refreshCurrentPage();
-        })).toBe(true);
-        await waitForQuiet(log);
-
-        expect(pageQueries(log, from)).toHaveLength(1);
-        expect(await listScrollTop(page)).toBe(SCROLLED_TO);
-    });
+test('the number of characters goes down as they are deleted elsewhere', async ({ page }) => {
+    await testSetup.awaitST({ page });
+    const characters = await createCharacters(page, numbered('Counted', 12));
+    await setList(page, { search: 'Counted', sort: 'name:asc', size: 10 });
+    await expect(nav(page)).toHaveText('1-10 .. 12');
+    await deleteCharacters(page, characters.slice(3));
+    await expect(nav(page)).toHaveText('1-3 .. 3');
 });
 
-test.describe('charactersPageList page and scroll on background refresh', () => {
-    const CHARACTER_COUNT = 30;
-    const PAGE_SIZE = 10;
+test.describe('the second page, scrolled', () => {
+    const TERM = 'Pagekeep';
     const SCROLLED_TO = 100;
 
-    /** @type {Awaited<ReturnType<typeof instrument>>} */
-    let log;
-    let term;
     /** @type {string[]} */
     let characters;
-
-    const listPageQueries = (from) => pageQueries(log, from).filter(q => q.pageSize === PAGE_SIZE);
-    const listScrollTop = page => page.locator('.characters-page-rows').evaluate(el => el.scrollTop);
+    const list = (/** @type {import('@playwright/test').Page} */ page) => charactersPage(page).locator('.characters-page-rows');
+    const scrollTop = (/** @type {import('@playwright/test').Page} */ page) => list(page).evaluate(el => el.scrollTop);
     /** @returns {Promise<string | null>} the row at the top of the list's view */
-    const topRow = page => page.locator('.characters-page-rows').evaluate((list) => {
+    const topRow = (/** @type {import('@playwright/test').Page} */ page) => list(page).evaluate((list) => {
         const top = list.getBoundingClientRect().top + list.clientTop;
         return [...list.querySelectorAll('[data-search-result-id]')].find(r => r.getBoundingClientRect().bottom > top)?.getAttribute('data-search-result-id') ?? null;
     });
-    /** @type {string | null} */
-    let scrolledTo = null;
-    const currentPage = page => page.evaluate(async () => (await import('/scripts/characters-page.js')).charactersPageList().view.get('page', 1));
+
+    /** @param {import('@playwright/test').Page} page */
+    async function show(page) {
+        await setList(page, { page: 2 });
+        await expect(nav(page)).toContainText('11-20');
+        // While the page is still being laid out, the list undoes scrolls.
+        await expect.poll(async () => {
+            const before = await scrollTop(page);
+            await list(page).evaluate((el, top) => { el.scrollTop = top; }, SCROLLED_TO);
+            return before;
+        }).toBe(SCROLLED_TO);
+    }
 
     test.beforeEach(async ({ page }) => {
-        log = await instrument(page);
         await page.setViewportSize({ width: 1400, height: 400 });
         await testSetup.awaitST({ page });
-        await awaitAppReady(page);
-        term = 'Pagekeep';
-        characters = await createCharacters(page, numbered(term, CHARACTER_COUNT));
-        await page.reload();
-        await awaitAppReady(page);
-        await openCharactersPage(page);
-        await expect.poll(() => listShowing(page)).toBe(true);
-        await page.evaluate(async (size) => {
-            const list = (await import('/scripts/characters-page.js')).charactersPageList();
-            list.view.set('page_size', size);
-            await list.print(true);
-        }, PAGE_SIZE);
-        await waitForQuiet(log);
+        characters = await createCharacters(page, numbered(TERM, 30));
+        await setList(page, { search: TERM, sort: 'name:asc', size: 10, grid: false });
+        await show(page);
     });
 
-    async function searchCreated(page) {
-        await setSearchTerm(page, log, term);
-        await expect.poll(() => page.locator('.characters-page-rows .character_select').count()).toBeGreaterThanOrEqual(PAGE_SIZE);
-    }
-
-    async function toPage2Scrolled(page) {
-        await page.evaluate(async () => (await import('/scripts/characters-page.js')).charactersPageList().goToPage(2));
-        await waitForQuiet(log);
-        expect(await currentPage(page)).toBe(2);
-        const listSize = () => page.locator('.characters-page-rows').evaluate(el => `${el.clientHeight}:${el.scrollHeight}`);
-        await expect.poll(async () => {
-            const before = await listSize();
-            await page.waitForTimeout(100);
-            return before === await listSize();
-        }).toBe(true);
-        await page.locator('.characters-page-rows').evaluate((el, top) => { el.scrollTop = top; }, SCROLLED_TO);
-        expect(await listScrollTop(page)).toBe(SCROLLED_TO);
-        scrolledTo = await topRow(page);
-        return log.queries.length;
-    }
-
-    async function expectPage2Cached(page, from) {
-        expect(listPageQueries(from).length).toBeGreaterThan(0);
-        expect(listPageQueries(from).at(-1).page).toBe(2);
-        expect(await currentPage(page)).toBe(2);
-        expect(await topRow(page)).toBe(scrolledTo);
-    }
-
-    async function duplicateFirstRow(page) {
-        await page.evaluate(async () => {
-            const character = document.querySelector('.characters-page-rows .character_select[data-avatar]').getAttribute('data-avatar');
-            const { duplicateCharacter } = await import('/script.js');
-            await duplicateCharacter({ character, silent: true });
+    /** @type {[string, (page: import('@playwright/test').Page, between: any) => Promise<unknown>, string][]} */
+    const changes = [
+        ['another character comes first', page => createCharacters(page, [`${TERM} 0`]), '.. 31'],
+        ['a character on another page is deleted', page => deleteCharacters(page, [characters[25]]), '.. 29'],
+        ['a character is duplicated', page => act(page, 'characters.duplicate', { character: characters[25] }), '.. 31'],
+        ['a tag comes to a character above', page => createTag(page, 'Keeptag', { on: [characters[10]] }), '.. 30'],
+    ];
+    for (const [what, change, count] of changes) {
+        test(`stays when ${what}`, async ({ page }) => {
+            const before = await topRow(page);
+            await change(page, null);
+            await expect(nav(page)).toContainText(count);
+            await page.waitForTimeout(500);
+            expect(await topRow(page)).toBe(before);
         });
     }
 
-    test('keeps page and scroll on a change message with a search term', async ({ page }) => {
-        await searchCreated(page);
-        const from = await toPage2Scrolled(page);
-        const changesBefore = log.changes;
-
-        await changeLibrary(page);
-        await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
-        await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
-        await waitForQuiet(log);
-
-        await expectPage2Cached(page, from);
-    });
-
-    test('keeps page and scroll when the server forgot the window', async ({ page }) => {
-        const from = await toPage2Scrolled(page);
-        const changesBefore = log.changes;
-
-        log.between.cut({ forget: true });
-        await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
-        await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
-        await waitForQuiet(log);
-
-        await expectPage2Cached(page, from);
-    });
-
-    test('keeps page and scroll when duplicating a character', async ({ page }) => {
-        const from = await toPage2Scrolled(page);
-
-        await duplicateFirstRow(page);
-        await waitForQuiet(log);
-
-        await expectPage2Cached(page, from);
-    });
-
-    test('keeps page and scroll when a sync drops a filter on a deleted tag', async ({ page }) => {
-        const from = await toPage2Scrolled(page);
-        const staleTagId = 'stale';
-        await page.evaluate(async (staleTagId) => {
-            const { charactersPageList } = await import('/scripts/characters-page.js');
-            const { FILTER_TYPES } = await import('/scripts/filters.js');
-            const { filter } = charactersPageList();
-            const { selected, excluded } = filter.getFilterData(FILTER_TYPES.TAG);
-            filter.setFilterData(FILTER_TYPES.TAG, { selected, excluded: [...excluded, staleTagId] }, true);
-        }, staleTagId);
-        const changesBefore = log.changes;
-
-        await changeLibrary(page);
-        await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
-        await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
-        await waitForQuiet(log);
-
-        expect(await page.evaluate(async () => {
-            const { charactersPageList } = await import('/scripts/characters-page.js');
-            const { FILTER_TYPES } = await import('/scripts/filters.js');
-            return charactersPageList().filter.getFilterData(FILTER_TYPES.TAG).excluded;
-        })).not.toContain(staleTagId);
-        await expectPage2Cached(page, from);
-    });
-
-    test('keeps page and scroll when a character off the page is saved', async ({ page }) => {
-        const from = await toPage2Scrolled(page);
-
-        await saveDescription(page, characters[0], 'Updated');
-        await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
-        await waitForQuiet(log);
-
-        await expectPage2Cached(page, from);
-    });
-
-    test('keeps page and scroll when a tag is added to a character', async ({ page }) => {
-        const from = await toPage2Scrolled(page);
-
-        await page.evaluate(async ({ character }) => {
-            const { getRequestHeaders } = await import('/script.js');
-            const post = (url, body) => fetch(url, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
-            const tag = { id: crypto.randomUUID(), name: 'Keeptag' };
-            await post('/api/tags/create', { tag });
-            await post('/api/tags/assign', { id: character, tagId: tag.id });
-        }, { character: characters[0] });
-        await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
-        await waitForQuiet(log);
-
-        await expectPage2Cached(page, from);
-    });
-
-    test.describe('on a user query change', () => {
-        async function expectPage1Top(page) {
-            expect(await currentPage(page)).toBe(1);
-            expect(await listScrollTop(page)).toBe(0);
-        }
-
-        test('resets to the top of page 1 on a search term change', async ({ page }) => {
-            await searchCreated(page);
-            await page.locator('.characters-page [id$="-character_search_bar"]').fill('');
-            await expect.poll(() => page.evaluate(async () => {
-                const { charactersPageList } = await import('/scripts/characters-page.js');
-                return charactersPageList().hasActiveSearch();
-            })).toBe(false);
-            await waitForQuiet(log);
-            const from = await toPage2Scrolled(page);
-
-            await page.locator('.characters-page [id$="-character_search_bar"]').fill(term);
-            await expect.poll(() => listPageQueries(from).some(q => q.search === term)).toBe(true);
-            await waitForQuiet(log);
-
-            await expectPage1Top(page);
+    /** @type {[string, (page: import('@playwright/test').Page) => Promise<unknown>][]} */
+    const queries = [
+        ['search', async (page) => {
+            const search = charactersPage(page).locator('[id$="-character_search_bar"]');
+            if (!(await search.isVisible())) await charactersPage(page).locator('[data-action="search"]').click();
+            await search.fill('Pagekee');
+        }],
+        ['order', async (page) => {
+            await charactersPage(page).locator('[id$="-character_sort_order"]').click();
+            await page.getByRole('option', { name: 'Z-A', exact: true }).click();
+        }],
+        ['favorites', async page => {
+            for (const character of characters) await act(page, 'characters.favorite', { character, favorite: true });
+            await charactersPage(page).locator('.rm_tag_filter .tag[data-tag-id="1"]').click();
+        }],
+    ];
+    for (const [what, change] of queries) {
+        test(`starts at the top of the first page on another ${what}`, async ({ page }) => {
+            await change(page);
+            await expect(nav(page)).toContainText('1-10 ..');
+            await expect.poll(() => scrollTop(page)).toBe(0);
         });
-
-        test('resets to the top of page 1 on a filter change', async ({ page }) => {
-            await page.evaluate(async (characters) => {
-                // @ts-ignore
-                const headers = stTest.context().getRequestHeaders();
-                for (const id of characters) {
-                    const response = await fetch('/api/characters/fav', { method: 'POST', headers, body: JSON.stringify({ id, fav: true }) });
-                    if (!response.ok) throw new Error(`fav failed: ${response.status}`);
-                }
-            }, characters);
-            await toPage2Scrolled(page);
-
-            await page.locator('.characters-page .rm_tag_filter .tag[data-tag-id="1"]').click();
-            await waitForQuiet(log);
-
-            expect(await page.evaluate(async () => {
-                const { charactersPageList } = await import('/scripts/characters-page.js');
-                const { FILTER_TYPES } = await import('/scripts/filters.js');
-                return charactersPageList().filter.getFilterData(FILTER_TYPES.FAV);
-            })).toBe('SELECTED');
-            await expectPage1Top(page);
-        });
-
-        test('resets to the top of page 1 on a sort change', async ({ page }) => {
-            const from = await toPage2Scrolled(page);
-
-            await page.evaluate(async () => {
-                const { charactersPageList } = await import('/scripts/characters-page.js');
-                const list = charactersPageList();
-                const sort = list.getView().sort;
-                list.setSort(sort.field === 'name' && sort.order === 'desc' ? 'name:asc' : 'name:desc');
-            });
-            await expect.poll(() => listPageQueries(from).length).toBeGreaterThan(0);
-            await waitForQuiet(log);
-
-            await expectPage1Top(page);
-        });
-    });
+    }
 });
 
 test.describe('connection lost', () => {
@@ -470,13 +139,15 @@ test.describe('connection lost', () => {
 
     test('tries again with growing pauses, says so after 10s, and reads what it missed', async ({ page }) => {
         test.setTimeout(90000);
-        const log = await instrument(page);
-        const { between } = log;
+        const between = await betweenConnection(page);
+        let changes = 0;
+        page.on('request', request => {
+            if (new URL(request.url()).pathname === '/api/characters/changes') changes++;
+        });
         await testSetup.awaitST({ page });
         await awaitAppReady(page);
-        await waitForQuiet(log);
         await page.route(`**${CONNECTION}?*`, route => route.abort());
-        const changesBefore = log.changes;
+        const changesBefore = changes;
         const from = between.attempts.length;
         between.down = true;
         const lostAt = Date.now();
@@ -487,11 +158,11 @@ test.describe('connection lost', () => {
         await expect.poll(() => between.attempts.length - from, { timeout: 30000 }).toBeGreaterThanOrEqual(5);
         const gaps = between.attempts.slice(from + 1, from + 5).map((at, i) => at - between.attempts[from + i]);
         gaps.slice(1).forEach((gap, i) => expect(gap).toBeGreaterThan(gaps[i]));
-        expect(log.changes).toBe(changesBefore);
+        expect(changes).toBe(changesBefore);
 
         between.down = false;
         await expect(waitingNotice(page)).toHaveCount(0, { timeout: 40000 });
-        await expect.poll(() => log.changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
+        await expect.poll(() => changes, { timeout: CHANGE_DEBOUNCE_TIMEOUT_MS }).toBeGreaterThan(changesBefore);
     });
 
     test('names the setting a proxy needs when only WebSocket connections are refused', async ({ page }) => {

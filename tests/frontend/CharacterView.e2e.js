@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, openCharactersPage } from './frontent-test-utils.js';
+import { createTag, openCharactersPage, setList, storedListSetting, testSetup } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -13,24 +13,24 @@ async function awaitAppReady(page) {
 }
 
 /**
+ * What the server lists for the Characters page.
  * @param {import('@playwright/test').Page} page
  */
-async function recordQueries(page) {
-    await page.evaluate(async () => {
-        const { characterRepository } = await import('/scripts/character-repository.js');
-        window['__queries'] = [];
-        characterRepository.query = async (filter = {}, sort) => {
-            if (!String(new Error().stack).includes('RossAscends-mods')) {
-                window['__queries'].push({ filter: structuredClone(filter), sort: structuredClone(sort) });
-            }
-            return { seq: 0, token: null, rows: [], total: 0 };
-        };
-    });
-}
-
-/** @param {import('@playwright/test').Page} page */
-function lastQuery(page) {
-    return page.evaluate(() => window['__queries'].at(-1));
+async function lastQuery(page) {
+    const stored = async (/** @type {string} */ key) => await storedListSetting(page, key) ?? undefined;
+    const tags = await stored('tag_filters');
+    const favorites = { SELECTED: true, EXCLUDED: false }[tags?.favorites];
+    const ranges = await stored('ranges');
+    const order = await stored('sort_order');
+    return {
+        filter: {
+            search: await stored('search'),
+            tags: { include: tags?.selected ?? [], exclude: tags?.excluded ?? [], mode: await stored('tag_mode') ?? 'and' },
+            ...(favorites === undefined ? {} : { fav: favorites }),
+            ...(ranges === undefined ? {} : { ranges }),
+        },
+        sort: { field: order === 'random' ? 'random' : await stored('sort_field'), order, seed: await stored('random_seed') },
+    };
 }
 
 test.describe('character view', () => {
@@ -38,7 +38,6 @@ test.describe('character view', () => {
         await testSetup.awaitST({ page });
         await awaitAppReady(page);
         await openCharactersPage(page);
-        await recordQueries(page);
     });
 
     test.describe('pills', () => {
@@ -97,36 +96,26 @@ test.describe('character view', () => {
          * @param {string[]} names
          */
         async function makeTags(page, names) {
-            const ids = names.map(name => `viewpill-${name}`);
-            await page.evaluate(async (ids) => {
-                const headers = window['stTest'].context().getRequestHeaders();
-                for (const id of ids) {
-                    const tag = { id, name: id, folder_type: 'NONE', is_hidden_on_character_card: false, color: '', color2: '', create_date: Date.now() };
-                    const response = await fetch('/api/tags/create', { method: 'POST', headers, body: JSON.stringify({ tag }) });
-                    if (!response.ok) throw new Error(`create ${id} -> ${response.status}`);
-                }
-            }, ids);
+            const ids = [];
+            for (const name of names) ids.push(await createTag(page, `viewpill-${name}`));
             return ids;
         }
 
-        test('adds a @tag pill for a tag from /api/tags/create', async ({ page }) => {
+        test('adds a @tag pill for a tag', async ({ page }) => {
             const [moon] = await makeTags(page, ['moon']);
             await openSearch(page);
             await page.locator('.view_pill_add').click();
             await page.locator('.view_pill_field_option[data-field="@tag"]').click();
-            await page.locator('.view_pill_popover input').fill(moon);
+            await page.locator('.view_pill_popover input').fill('viewpill-moon');
             await page.locator(`.view_pill_field_option[data-tag-id="${moon}"]`).click();
 
             await expect.poll(async () => (await lastQuery(page))?.filter?.tags).toMatchObject({ include: [moon], exclude: [], mode: 'and' });
-            await expect(page.locator(`.characters-page [id$=-character_search_pills] .view_tag_pill[data-tag-id="${moon}"] .search_pill_value`)).toHaveText(moon);
+            await expect(page.locator(`.characters-page [id$=-character_search_pills] .view_tag_pill[data-tag-id="${moon}"] .search_pill_value`)).toHaveText('viewpill-moon');
         });
 
         test('.view_pill_joiner switches tag pills from and to or', async ({ page }) => {
             const [sun, sea] = await makeTags(page, ['sun', 'sea']);
-            await page.evaluate(async (include) => {
-                const list = (await import('/scripts/characters-page.js')).charactersPageList();
-                list.setView({ tags: { include, exclude: [], mode: 'and' } });
-            }, [sun, sea]);
+            await setList(page, { tags: { include: [sun, sea] } });
             await expect.poll(async () => (await lastQuery(page))?.filter?.tags).toMatchObject({ include: [sun, sea], mode: 'and' });
 
             await openSearch(page);
@@ -139,16 +128,12 @@ test.describe('character view', () => {
             await expect(page.locator(`.characters-page [id$=-character_search_pills] .view_tag_pill[data-tag-id="${sea}"]`)).toHaveAttribute('data-op', 'not_has');
         });
 
-        test('shows a FILTER_TYPES.TAG selection as a .view_tag_pill', async ({ page }) => {
+        test('shows a chosen tag as a .view_tag_pill', async ({ page }) => {
             const [star] = await makeTags(page, ['star']);
             await openSearch(page);
-            await page.evaluate(async (id) => {
-                const listFilter = (await import('/scripts/characters-page.js')).charactersPageList().filter;
-                const { FILTER_TYPES } = await import('/scripts/filters.js');
-                listFilter.setFilterData(FILTER_TYPES.TAG, { selected: [id], excluded: [] });
-            }, star);
+            await setList(page, { tags: { include: [star] } });
 
-            await expect(page.locator(`.characters-page [id$=-character_search_pills] .view_tag_pill[data-tag-id="${star}"] .search_pill_value`)).toHaveText(star);
+            await expect(page.locator(`.characters-page [id$=-character_search_pills] .view_tag_pill[data-tag-id="${star}"] .search_pill_value`)).toHaveText('viewpill-star');
         });
 
         test('adds a @fav pill that toggles to EXCLUDED', async ({ page }) => {
@@ -159,12 +144,6 @@ test.describe('character view', () => {
 
             await page.locator('.characters-page [id$=-character_search_pills] .view_fav_pill .search_pill_value').click();
             await expect.poll(async () => (await lastQuery(page))?.filter?.fav).toBe(false);
-            const fav = await page.evaluate(async () => {
-                const listFilter = (await import('/scripts/characters-page.js')).charactersPageList().filter;
-                const { FILTER_TYPES } = await import('/scripts/filters.js');
-                return listFilter.getFilterData(FILTER_TYPES.FAV);
-            });
-            expect(fav).toBe('EXCLUDED');
 
             await page.locator('.characters-page [id$=-character_search_pills] .view_fav_pill .search_pill_remove').click();
             await expect.poll(async () => 'fav' in ((await lastQuery(page))?.filter ?? {})).toBe(false);
@@ -202,26 +181,24 @@ test.describe('character view', () => {
 
             await page.reload();
             await awaitAppReady(page);
-            const view = await page.evaluate(async () => (await import('/scripts/characters-page.js')).charactersPageList().getView());
-            expect(view.ranges).toEqual({ chat_size: { max: 64 * 1024 } });
+            await openCharactersPage(page);
+            expect((await lastQuery(page)).filter.ranges).toEqual({ chat_size: { max: 64 * 1024 } });
+            await expect(page.locator('.characters-page [id$=-character_search_pills] .view_range_pill')).toHaveCount(1);
         });
 
     });
 
-    test('setView sort drives the query and #character_sort_order', async ({ page }) => {
-        await page.evaluate(async () => {
-            const list = (await import('/scripts/characters-page.js')).charactersPageList();
-            list.setView({ sort: { field: 'create_date', order: 'asc' } });
-        });
+    test('the order of the list is the one the picker shows', async ({ page }) => {
+        await setList(page, { sort: 'create_date:asc' });
 
-        await expect.poll(async () => (await lastQuery(page))?.sort).toEqual({ field: 'create_date', order: 'asc' });
+        await expect.poll(async () => (await lastQuery(page))?.sort).toMatchObject({ field: 'create_date', order: 'asc' });
         await expect(page.locator('.characters-page [id$=-character_sort_order]')).toContainText('Oldest');
     });
     test('#character_sort_order changes the query sort; charListRandomReroll reseeds random', async ({ page }) => {
         const picker = page.locator('.characters-page [id$=-character_sort_order]');
         await picker.click();
         await page.getByRole('option', { name: 'Z-A', exact: true }).click();
-        await expect.poll(async () => (await lastQuery(page))?.sort).toEqual({ field: 'name', order: 'desc' });
+        await expect.poll(async () => (await lastQuery(page))?.sort).toMatchObject({ field: 'name', order: 'desc' });
         await expect(picker).toContainText('Z-A');
         await expect(page.locator('.characters-page [id$=-charListRandomReroll]')).toBeHidden();
 

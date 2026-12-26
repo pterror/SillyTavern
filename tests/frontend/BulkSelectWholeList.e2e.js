@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { charactersPage, createCharacters, isFavorite, openCharactersPage, testSetup } from './frontent-test-utils.js';
+import { charactersPage, createCharacters, isFavorite, setList, testSetup } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -15,13 +15,8 @@ const numbered = (prefix, count) => Array.from({ length: count }, (_, i) => `${p
  * @param {number} count how many it finds
  */
 async function choose(page, prefix, count) {
-    await openCharactersPage(page);
-    await page.evaluate(async (prefix) => {
-        const list = (await import('/scripts/characters-page.js')).charactersPageList();
-        list.view.set('page_size', 5);
-        list.setView({ text: prefix, sort: { field: 'name', order: 'asc' } });
-    }, prefix);
-    await expect.poll(() => page.evaluate(async () => (await import('/scripts/characters-page.js')).charactersPageList().pageContext().total)).toBe(count);
+    await setList(page, { search: prefix, sort: 'name:asc', size: 5 });
+    await expect(charactersPage(page).locator('.J-paginationjs-nav')).toContainText(`.. ${count}`);
     await expect(rows(page)).toHaveCount(Math.min(5, count));
     await charactersPage(page).locator('[id$=-bulkEditButton]').click();
 }
@@ -53,8 +48,8 @@ test.describe('bulk edit', () => {
         await expect(rows(page)).toHaveCount(0);
         expect(await page.evaluate(async (ids) => {
             const headers = window['stTest'].context().getRequestHeaders();
-            const response = await fetch('/api/characters/exists', { method: 'POST', headers, body: JSON.stringify({ ids }) });
-            return Object.values(await response.json()).filter(Boolean).length;
+            const statuses = await Promise.all(ids.map(character => fetch('/api/characters/get', { method: 'POST', headers, body: JSON.stringify({ character }) })));
+            return statuses.filter(({ ok }) => ok).length;
         }, characters)).toBe(0);
     });
 

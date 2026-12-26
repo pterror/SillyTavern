@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup, windowTabs, fromTabMenu } from './frontent-test-utils.js';
+import { createTag, fromTabMenu, setList, storedListSetting, testSetup, windowTabs } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -82,13 +82,8 @@ async function openFromRail(page) {
 async function search(tab, text) {
     if (!(await searchBar(tab).isVisible())) await tab.locator('[data-action="search"]').click();
     await searchBar(tab).fill(text);
-    const prefix = String(await searchBar(tab).getAttribute('id')).replace(/-character_search_bar$/, '');
-    // Search is debounced; a page turn before it applies gets reset.
-    await expect.poll(() => tab.page().evaluate(async ({ prefix, text }) => {
-        const { characterLists } = await import('/scripts/character-list.js');
-        const list = characterLists().find(each => each.idPrefix === prefix);
-        return list?.getView().text === text && list.pageContext().queryKey.includes(JSON.stringify(text));
-    }, { prefix, text })).toBe(true);
+    // The server is told of it a moment later, and starts at the first page then.
+    await expect.poll(() => storedListSetting(tab.page(), 'search')).toBe(text === '' ? null : text);
 }
 
 /**
@@ -162,13 +157,7 @@ test.describe('Characters page', () => {
         await first.locator('[id$="-bulkEditButton"]').click();
         await row(first, avatars[11]).locator('input[type=checkbox]').check();
         await expect(first.locator('[id$="-bulkSelectedCount"]')).toContainText('1');
-        await expect.poll(() => page.evaluate(async () => {
-            const { characterLists } = await import('/scripts/character-list.js');
-            const { resolveSettings } = await import('/scripts/settings-state.js');
-            const { VIEW_SETTINGS } = await import('/scripts/setting-schemas.js');
-            const session = characterLists().find(list => list.view.session !== undefined)?.view.session;
-            return (await resolveSettings({ set: VIEW_SETTINGS, session }))['character_list/selection']?.value?.selecting;
-        })).toBe(true);
+        await expect.poll(async () => (await storedListSetting(page, 'selection'))?.selecting).toBe(true);
 
         await openAnother(page);
         await expect(rightTabs(page)).toHaveCount(2);
@@ -220,14 +209,7 @@ test.describe('Characters page', () => {
         await pageSize(page, shown(page), '10');
         await shown(page).getByRole('button', { name: 'Next page' }).click();
         await expect(pageNav(shown(page))).toContainText('11-12');
-        await expect.poll(() => page.evaluate(async () => {
-            const { characterLists } = await import('/scripts/character-list.js');
-            const { resolveSettings } = await import('/scripts/settings-state.js');
-            const { VIEW_SETTINGS } = await import('/scripts/setting-schemas.js');
-            const session = characterLists().find(list => list.view.session !== undefined)?.view.session;
-            const resolved = await resolveSettings({ set: VIEW_SETTINGS, session });
-            return [resolved['character_list/page']?.value, resolved['character_list/place']?.value?.position];
-        })).toEqual([2, 10]);
+        await expect.poll(async () => [await storedListSetting(page, 'page'), (await storedListSetting(page, 'place'))?.position ?? null]).toEqual([2, null]);
 
         await page.reload();
         await loadApp(page);
@@ -277,24 +259,13 @@ test.describe('Characters page', () => {
     });
 
     test('opens a folder entry and goes back via the location bar', async ({ page }) => {
-        const folder = 'page-folder';
-        const mark = 'page-folder-mark';
-        const tag = (/** @type {string} */ id, /** @type {string} */ name, /** @type {string} */ folderType) => api(page, '/api/tags/create', {
-            tag: { id, name, folder_type: folderType, sort_order: -Date.now(), is_hidden_on_character_card: false, color: '', color2: '', create_date: Date.now() },
-        });
-        await tag(folder, 'Shelved Box', 'CLOSED');
-        await tag(mark, mark, 'NONE');
         const [inside, outside] = await createCharacters(page, ['Shelved Inside', 'Shelved Outside']);
-        await api(page, '/api/tags/assign', { id: inside, tagId: folder });
-        for (const id of [inside, outside]) await api(page, '/api/tags/assign', { id, tagId: mark });
+        const folder = await createTag(page, 'Shelved Box', { folder: 'CLOSED', on: [inside] });
+        const mark = await createTag(page, 'page-folder-mark', { on: [inside, outside] });
         await openFromRail(page);
         const tab = shown(page);
         // A tag filter, not a search: a search lists no folders.
-        const prefix = String(await tab.locator('[id$="-character-page-size"]').getAttribute('id')).replace(/-character-page-size$/, '');
-        await page.evaluate(async ({ prefix, mark }) => {
-            const { characterLists } = await import('/scripts/character-list.js');
-            characterLists().find(each => each.idPrefix === prefix)?.setView({ tags: { include: [mark], exclude: [], mode: 'and' } });
-        }, { prefix, mark });
+        await setList(page, { tags: { include: [mark] } });
         const entry = tab.locator(`.characters-page-rows .bogus_folder_select[data-folder-case="${folder}"]`);
         const bar = tab.locator('nav[aria-label="Breadcrumbs"]');
         await expect(row(tab, outside)).toBeVisible();

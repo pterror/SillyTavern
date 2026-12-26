@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { createCharacters, deleteCharacters, openCharactersPage, testSetup } from './frontent-test-utils.js';
+import { createCharacters, deleteCharacters, openCharactersPage, setList, storedListSetting, testSetup } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -23,13 +23,7 @@ async function appReady(page) {
  * @param {string} prefix
  */
 async function showOwnList(page, prefix) {
-    await openCharactersPage(page);
-    await page.evaluate(async ({ prefix, perPage }) => {
-        const list = (await import('/scripts/characters-page.js')).charactersPageList();
-        list.view.set('page_size', perPage);
-        if (list.grid()) list.toggleGrid();
-        list.setView({ text: prefix, sort: { field: 'name', order: 'asc' } });
-    }, { prefix, perPage: PER_PAGE });
+    await setList(page, { search: prefix, sort: 'name:asc', size: PER_PAGE, grid: false });
 }
 
 /** @param {import('@playwright/test').Page} page */
@@ -78,11 +72,7 @@ async function scrollToRow(page, name) {
  */
 async function awaitPlaceStored(page) {
     const shown = await topRow(page);
-    await expect.poll(() => page.evaluate(async () => {
-        const { resolveSettings } = await import('./scripts/settings-state.js');
-        const { session } = (await import('/scripts/characters-page.js')).charactersPageList().view;
-        return (await resolveSettings({ names: ['character_list/place'], session }))['character_list/place']?.value ?? null;
-    }).then(place => place && Math.abs(place.offset - (shown?.offset ?? 0)) <= 1 ? place.row : null)).toMatch(/^character:/);
+    await expect.poll(() => storedListSetting(page, 'place').then(place => place && Math.abs(place.offset - (shown?.offset ?? 0)) <= 1 ? place.row : null)).toMatch(/^character:/);
 }
 
 /**

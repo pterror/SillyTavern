@@ -64,7 +64,7 @@ test('replaces a character with a file, keeping one of each greeting', async ({ 
     const character = await replaceNew(page, 'Replace with File');
     await (await chooser).setFiles(pngCard(['Hello', 'Again', 'Again', 'Other']));
     await expect.poll(() => nowHolds(page, character)).toEqual(['Replacement', 'Replaced.', 'Hello', 'Again', 'Other']);
-    await expect(page.locator('#toast-container')).toContainText('duplicate greeting');
+    await expect(page.locator('[data-kit="notices"]')).toContainText('A greeting was in the card twice');
 });
 
 test('replaces a character with what a URL leads to', async ({ page }) => {

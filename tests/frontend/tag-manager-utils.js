@@ -1,4 +1,5 @@
 import { expect } from './fixtures.js';
+import { actionAnswered } from './connection.js';
 import { characterEditor } from './frontent-test-utils.js';
 
 const SORT_LABELS = { manual: 'Your order', alphabetical: 'By name', by_entries: 'Most used first' };
@@ -42,10 +43,9 @@ export async function chooseTagSort(page, mode) {
  * @param {string} term
  */
 export async function searchTags(page, term) {
-    const responded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tags/query'
-        && response.request().postDataJSON()?.filter?.contains === term.trim());
+    const answered = actionAnswered(page, 'tags.search', ({ search }) => search === term);
     await page.getByRole('searchbox', { name: 'Search tags', exact: true }).fill(term);
-    await responded;
+    await answered;
     await expect(page.getByRole('status').filter({ hasText: 'Loading tags…' })).toHaveCount(0);
 }
 

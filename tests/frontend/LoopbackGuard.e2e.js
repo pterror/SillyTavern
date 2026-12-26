@@ -9,16 +9,17 @@ test.describe('loopback guard', () => {
         expect(pastLoopback.take()).toEqual(['the page asked for https://example.com/']);
     });
 
-    test('rejects and reports a server fetch made by /api/content/importURL', async ({ page, pastLoopback }) => {
+    test('rejects and reports a server fetch made by characters.download', async ({ page, pastLoopback }) => {
         await testSetup.awaitST({ page });
         const status = await page.evaluate(async () => {
             // @ts-ignore
             const headers = stTest.context().getRequestHeaders();
-            const response = await fetch('/api/content/importURL', { method: 'POST', headers, body: JSON.stringify({ url: 'https://chub.ai/characters/someone/something' }) });
+            const response = await fetch('/api/ui/characters.download', { method: 'POST', headers, body: JSON.stringify({ sources: ['https://chub.ai/characters/someone/something'], tags: [] }) });
             return response.status;
         });
-        expect(status).not.toBe(200);
-        expect(pastLoopback.take()).toEqual(['the server asked for https://api.chub.ai']);
+        expect(status).toBe(200);
+        const asked = /** @type {string[]} */ ([]);
+        await expect.poll(() => asked.push(...pastLoopback.take()) && asked).toEqual(['the server asked for https://api.chub.ai']);
     });
 
     test('answers /api/horde/status and /api/horde/text-models as a working Horde without reporting', async ({ page, pastLoopback }) => {
