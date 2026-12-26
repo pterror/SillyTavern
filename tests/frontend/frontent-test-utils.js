@@ -599,8 +599,9 @@ export async function createPersona(page, name) {
     return inPersonasPage(page, async (personas) => {
         await personas.getByRole('button', { name: 'New persona', exact: true }).click();
         const dialog = page.getByRole('dialog', { name: 'New persona', exact: true });
-        await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
-        await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+        const field = dialog.getByRole('textbox', { name: 'Name', exact: true });
+        await field.fill(name);
+        await field.press('Enter');
         const cell = personaGrid(personas).locator('[data-item]').filter({ has: page.locator('[data-part=title]', { hasText: new RegExp(`^${name}$`) }) });
         await expect(cell).toHaveCount(1);
         return /** @type {string} */ (await cell.getAttribute('data-item'));
