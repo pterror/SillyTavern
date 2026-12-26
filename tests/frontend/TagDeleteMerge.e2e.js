@@ -154,8 +154,7 @@ async function countSettingsUpdated(page) {
 async function pageTagIds(page, key) {
     return page.evaluate(async (key) => {
         const { charactersStore } = await import('/scripts/character-store.js');
-        const { groupsStore } = await import('/scripts/group-store.js');
-        return [...((charactersStore.get(key) ?? groupsStore.get(key))?.tag_ids ?? [])];
+        return [...(charactersStore.get(key)?.tag_ids ?? [])];
     }, key);
 }
 

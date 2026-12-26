@@ -1,5 +1,5 @@
 import { displayedThumbnail } from './displayed-thumbnail.js';
-import { default_user_avatar, getCurrentCharacter, replaceDisplayedImage } from '../script.js';
+import { default_user_avatar, replaceDisplayedImage } from '../script.js';
 import { default_user_name, name1, setName1Raw } from './app-selection-state.js';
 import { getRequestHeaders } from './request-headers.js';
 import { characterRepository } from './character-repository.js';
@@ -16,12 +16,6 @@ export let user_avatar = '';
 let played;
 
 /**
- * @param {string | null | undefined} id
- * @returns {string | undefined} what its name style is stored under
- */
-export const personaThing = id => id || undefined;
-
-/**
  * @param {string | undefined | null} id
  * @returns {string} the default picture for anyone but the character the user plays
  */
@@ -29,18 +23,6 @@ export function personaThumbnail(id) {
     const own = id && played?.id === id ? displayedThumbnail(played.thumbnail, played.thumbnail_still) : undefined;
     return own ?? default_user_avatar;
 }
-
-/**
- * @param {string | undefined | null} id
- * @returns {{ force_avatar: string, force_avatar_url: string | undefined }}
- */
-export function personaAvatar(id) {
-    const own = id && played?.id === id ? played.thumbnail : undefined;
-    return { force_avatar: default_user_avatar, force_avatar_url: own ?? undefined };
-}
-
-/** @param {string} id */
-export const isPersona = id => id !== '' && id === user_avatar;
 
 /**
  * Applies a change of `personas.inUse` to `user_avatar` and `name1`.
@@ -158,10 +140,9 @@ export async function listAsPersonas(batches, { many = true, onProgress } = {}) 
 }
 
 /**
- * @param {string | undefined} [id] default: the selected character
+ * @param {string} id
  */
-export async function convertCharacterToPersona(id = getCurrentCharacter()?.id) {
-    if (!id) return;
+export async function convertCharacterToPersona(id) {
     const { listed, already, failed } = await listAsPersonas([[id]], { many: false });
     if (listed > 0) toastr.success(t`You can pick it on the Personas page.`, t`It is in Personas now`);
     if (already > 0) toastr.info(t`It is in Personas already.`);

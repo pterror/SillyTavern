@@ -2,18 +2,7 @@ import { EventEmitter } from '../lib/eventemitter.js';
 
 export const event_types = {
     APP_READY: 'app_ready',
-    MESSAGE_SWIPED: 'message_swiped',
-    MESSAGE_RECEIVED: 'message_received',
-    MESSAGE_EDITED: 'message_edited',
-    MESSAGE_DELETED: 'message_deleted',
-    IMPERSONATE_READY: 'impersonate_ready',
-    CHAT_CHANGED: 'chat_id_changed',
     // TODO: Naming convention is inconsistent with other events
-    CHAT_LOADED: 'chatLoaded',
-    GENERATION_STARTED: 'generation_started',
-    GENERATION_STOPPED: 'generation_stopped',
-    GENERATION_ENDED: 'generation_ended',
-    GENERATION_PROMPT: 'generation_prompt',
     SETTINGS_LOADED: 'settings_loaded',
     SETTINGS_UPDATED: 'settings_updated',
     SETTINGS_LOADED_BEFORE: 'settings_loaded_before',
@@ -24,9 +13,6 @@ export const event_types = {
     CHARACTER_EDITOR_OPENED: 'character_editor_opened',
     CHARACTER_EDITED: 'character_edited',
     CHARACTER_PAGE_LOADED: 'character_page_loaded',
-    CHARACTER_MESSAGE_RENDERED: 'character_message_rendered',
-    CHAT_DELETED: 'chat_deleted',
-    CHAT_RENAMED: 'chat_renamed',
     // TODO: Naming convention is inconsistent with other events
     CHARACTER_DELETED: 'characterDeleted',
     ONLINE_STATUS_CHANGED: 'online_status_changed',

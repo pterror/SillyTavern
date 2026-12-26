@@ -156,7 +156,7 @@ export function chatPorts(options: {
     lorebooks: ChatPorts['lorebooks'];
     /** Resolves to the failure, or null. */
     editCharacter: (character: string) => Promise<string | null>;
-    swipes: { old: SwipesOldPage; seen: SeenLists };
+    swipes: { old: Pick<SwipesOldPage, 'tokenizer' | 'confirmRemove' | 'copy'>; seen: SeenLists };
 }): ChatPorts {
     const { old } = options;
     const answered = async <T>(answer: ReturnType<OldChats['post']>): Promise<T> => {

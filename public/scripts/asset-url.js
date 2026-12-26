@@ -67,7 +67,7 @@ let lastBuildCheck = 0;
 let outdated = false;
 
 /** Thrown instead of sending an API write after the server's build changed, since it may misread an old page's requests. */
-export class PageOutdatedError extends Error {
+class PageOutdatedError extends Error {
     constructor() {
         super('SillyTavern was updated. Reload the page to save changes.');
         this.name = 'PageOutdatedError';
@@ -136,13 +136,6 @@ export function showReloadNotice() {
     const button = toast?.[0]?.querySelector?.('.stReloadPage');
     button?.addEventListener('click', () => location.reload());
     document.body.dataset.frontendOutdated = 'true';
-}
-
-/**
- * @returns {boolean} true once the server has reported a different build
- */
-export function isPageOutdated() {
-    return outdated;
 }
 
 /**

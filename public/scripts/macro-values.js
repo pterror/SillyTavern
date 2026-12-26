@@ -128,14 +128,6 @@ function changed() {
 }
 
 /**
- * Call when the open chat changes: notifies the listener so texts re-render in their new scope and request missing
- * values.
- */
-export function macroScopesChanged() {
-    changed();
-}
-
-/**
  * @param {unknown} value
  * @returns {string | null}
  */
@@ -240,20 +232,6 @@ export const speakerScope = (owner, speaker, persona = null) => {
 };
 
 /**
- * Caches macro values from a server response.
- * @param {MacroScope} owner `avatar_url` or `group_id`.
- * @param {unknown} scopeValues `ScopeValues[]` from the response.
- */
-export function takeMacroValues(owner, scopeValues) {
-    if (!Array.isArray(scopeValues)) return;
-    for (const each of scopeValues) {
-        if (!each || typeof each !== 'object' || (each.speaker !== null && typeof each.speaker !== 'string')) continue;
-        const values = valuesIn(each.values);
-        if (values.length) learn(cachedScope(speakerScope(owner, each.speaker, each.persona)), values, aboutIn(each.about));
-    }
-}
-
-/**
  * Caches name macro values that arrived with a text.
  * @param {MacroScope} scope
  * @param {unknown} values Value by macro source.
@@ -287,19 +265,6 @@ export function cachedMacroSources() {
             sources: [...entry.values.keys()],
         }];
     });
-}
-
-/**
- * Cached macro sources of user scopes (no `name2`, no `persona`) across all chats. Sent when opening a chat so the
- * response carries their values for it.
- * @returns {string[]}
- */
-export function cachedPersonMacroSources() {
-    const sources = new Set();
-    for (const entry of cachedScopes.values()) {
-        if (typeof entry.scope.name2 !== 'string' && !named(entry.scope.persona)) for (const source of entry.values.keys()) sources.add(source);
-    }
-    return [...sources];
 }
 
 /**

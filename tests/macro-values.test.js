@@ -32,6 +32,14 @@ beforeEach(async () => {
 
 const ada = { avatar_url: 'Ada.png' };
 
+/**
+ * @param {{ avatar_url: string }} owner
+ * @param {{ speaker: string | null, persona?: string, values: Record<string, string> }[]} scopes
+ */
+function cache(owner, scopes) {
+    for (const { speaker, persona, values: taken } of scopes) values.takeScopeMacroValues(values.speakerScope(owner, speaker, persona), taken);
+}
+
 describe('MacroValues', () => {
     test('keeps values on a failed fetch and refetches on the next read', async () => {
         jest.spyOn(console, 'error').mockImplementation(() => {});
@@ -64,7 +72,7 @@ describe('MacroValues', () => {
     });
 
     test('shares values across views of one character and speaker', () => {
-        values.takeMacroValues(ada, [{ speaker: null, values: { '{{user}}': 'Me' } }, { speaker: 'Ada', values: { '{{char}}': 'Ada' } }]);
+        cache(ada, [{ speaker: null, values: { '{{user}}': 'Me' } }, { speaker: 'Ada', values: { '{{char}}': 'Ada' } }]);
         const person = new values.MacroValues(() => ({ ...ada, at: 'n1' }));
         const elsewhere = new values.MacroValues(() => ({ ...ada, at: 'n2' }));
         const speaker = new values.MacroValues(() => ({ ...ada, name2: 'Ada' }));
@@ -76,7 +84,7 @@ describe('MacroValues', () => {
     });
 
     test('scopes values by persona', async () => {
-        values.takeMacroValues(ada, [{ speaker: null, values: { '{{user}}': 'Me' } }, { speaker: null, persona: 'sam.png', values: { '{{user}}': 'Sam' } }]);
+        cache(ada, [{ speaker: null, values: { '{{user}}': 'Me' } }, { speaker: null, persona: 'sam.png', values: { '{{user}}': 'Sam' } }]);
         const now = new values.MacroValues(() => ada);
         const sam = new values.MacroValues(() => ({ ...ada, persona: 'sam.png' }));
         expect([now.get('{{user}}'), sam.get('{{user}}')]).toEqual(['Me', 'Sam']);
@@ -84,7 +92,6 @@ describe('MacroValues', () => {
             { avatar_url: 'Ada.png', speaker: null, sources: ['{{user}}'] },
             { avatar_url: 'Ada.png', speaker: null, persona: 'sam.png', sources: ['{{user}}'] },
         ]);
-        expect(values.cachedPersonMacroSources()).toEqual(['{{user}}']);
         expect(sam.read('{{char}}')).toBeUndefined();
         await settle();
         expect(fetches[0].body).toMatchObject({ avatar_url: 'Ada.png', persona: 'sam.png', macros: ['{{char}}'] });
@@ -97,7 +104,7 @@ describe('MacroValues', () => {
     });
 
     test('replaces all cached values and drops missing ones', async () => {
-        values.takeMacroValues(ada, [{ speaker: null, values: { '{{user}}': 'Me' } }, { speaker: 'Ada', values: { '{{user}}': 'Me', '{{time}}': 'noon' } }]);
+        cache(ada, [{ speaker: null, values: { '{{user}}': 'Me' } }, { speaker: 'Ada', values: { '{{user}}': 'Me', '{{time}}': 'noon' } }]);
         values.takeScopeMacroValues({ avatar_url: 'Bo.png' }, { '{{user}}': 'Me' }, { user: 'About me.' });
         expect(values.cachedMacroSources()).toEqual([
             { avatar_url: 'Ada.png', speaker: null, sources: ['{{user}}'] },
@@ -137,7 +144,7 @@ describe('MacroValues', () => {
     });
 
     test('refresh fetches only the given macros that are cached', async () => {
-        values.takeMacroValues(ada, [{ speaker: null, values: { '{{user}}': 'Me', '{{description}}': 'Tall' } }]);
+        cache(ada, [{ speaker: null, values: { '{{user}}': 'Me', '{{description}}': 'Tall' } }]);
         const view = new values.MacroValues(() => ada);
         const refreshed = view.refresh(['{{user}}', '{{unheld}}']);
         await settle();

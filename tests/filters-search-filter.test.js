@@ -3,7 +3,6 @@ import { describe, test, expect, jest, beforeAll, beforeEach, mock } from 'bun:t
 const powerUser = { fuzzy_search: true };
 const fuzzyCalls = [];
 let residentCharacters = [];
-let residentGroups = [];
 
 function fuzzyMatch(items, term) {
     return items
@@ -14,7 +13,6 @@ function fuzzyMatch(items, term) {
 mock.module('../public/scripts/power-user.js', () => ({
     power_user: powerUser,
     fuzzySearchCharacters: (term) => { fuzzyCalls.push(['characters', term]); return fuzzyMatch(residentCharacters, term); },
-    fuzzySearchGroups: (term) => { fuzzyCalls.push(['groups', term]); return fuzzyMatch(residentGroups, term); },
     fuzzySearchTags: () => [],
     fuzzySearchWorldInfo: () => [],
 }));
@@ -33,21 +31,16 @@ beforeAll(async () => {
 const anna = { id: '1', name: 'Anna' };
 const annabel = { id: '2', name: 'Annabel' };
 const bo = { id: '3', name: 'Bo' };
-const annaGroup = { id: 'g-anna', name: 'Anna Group' };
-const boGroup = { id: 'g-bo', name: 'Bo Group' };
 
 const page = [
     { type: 'character', id: anna.id, item: anna },
     { type: 'character', id: bo.id, item: bo },
-    { type: 'group', id: annaGroup.id, item: annaGroup },
-    { type: 'group', id: boGroup.id, item: boGroup },
 ];
 
 beforeEach(() => {
     fuzzyCalls.length = 0;
     powerUser.fuzzy_search = true;
     residentCharacters = [anna, annabel, bo];
-    residentGroups = [annaGroup, boGroup];
 });
 
 describe('FilterHelper.searchFilter', () => {
@@ -58,8 +51,8 @@ describe('FilterHelper.searchFilter', () => {
 
         const result = helper.searchFilter(page);
 
-        expect(result.map(entity => `${entity.type}.${entity.id}`)).toEqual(['character.1', 'group.g-anna']);
-        expect(fuzzyCalls).toEqual([['characters', 'anna'], ['groups', 'anna']]);
+        expect(result.map(entity => `${entity.type}.${entity.id}`)).toEqual(['character.1']);
+        expect(fuzzyCalls).toEqual([['characters', 'anna']]);
     });
 
     test('adds no fuzzy match missing from the given rows', () => {
@@ -72,11 +65,11 @@ describe('FilterHelper.searchFilter', () => {
     test('matches names by substring when fuzzy search is off', () => {
         powerUser.fuzzy_search = false;
         const helper = new filters.FilterHelper(() => {});
-        helper.setFilterData(filters.FILTER_TYPES.SEARCH, 'group', true);
+        helper.setFilterData(filters.FILTER_TYPES.SEARCH, 'an', true);
 
         const result = helper.searchFilter(page);
 
-        expect(result.map(entity => `${entity.type}.${entity.id}`)).toEqual(['group.g-anna', 'group.g-bo']);
+        expect(result.map(entity => `${entity.type}.${entity.id}`)).toEqual(['character.1']);
         expect(fuzzyCalls).toEqual([]);
     });
 

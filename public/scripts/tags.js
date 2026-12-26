@@ -8,12 +8,10 @@ import {
 import { getRequestHeaders } from './request-headers.js';
 import { eventSource, event_types } from './events.js';
 import { charactersStore } from './character-store.js';
-import { FILTER_TYPES, FILTER_STATES, DEFAULT_FILTER_STATE, isFilterState, FilterHelper } from './filters.js';
+import { FILTER_TYPES, FILTER_STATES, DEFAULT_FILTER_STATE, isFilterState } from './filters.js';
 
-import { selected_group } from './group-chats.js';
-import { groupsStore } from './group-store.js';
 import { download, onlyUnique, parseJsonFile, uuidv4, equalsIgnoreCaseAndAccents, includesIgnoreCaseAndAccents, removeFromArray, debounce, cancelDebounce, escapeHtml } from './utils.js';
-import { power_user, invalidateCharactersFuseIndex, invalidateGroupsFuseIndex, invalidateTagsFuseIndex } from './power-user.js';
+import { power_user, invalidateCharactersFuseIndex, invalidateTagsFuseIndex } from './power-user.js';
 import { EntityStore, onAnyEntityStoreChange } from './entity-store.js';
 import { text } from '../../packages/protocol/src/text.js';
 import { debounce_timeout } from './constants.js';
@@ -29,7 +27,6 @@ import { TAG_NAME_STYLES } from './name-scopes.js';
 export {
     loadTagsFromServer,
     reindexTagAssignments,
-    printTagFilters,
     getTagsList,
     compareTagsForSort,
     tagsStore,
@@ -37,6 +34,8 @@ export {
     mergeServerTagDefinitions,
     rereadResidentEntityTagIds,
 };
+
+/** @typedef {import('./filters.js').FilterHelper} FilterHelper */
 
 /** `SavedTagFilters` field holding each actionable filter's state. */
 const ACTIONABLE_FILTER_FIELDS = Object.freeze({
@@ -260,11 +259,6 @@ function resolveTagIdsArray(key) {
         if (!Array.isArray(character.tag_ids)) character.tag_ids = [];
         return character.tag_ids;
     }
-    const group = groupsStore.get(key);
-    if (group) {
-        if (!Array.isArray(group.tag_ids)) group.tag_ids = [];
-        return group.tag_ids;
-    }
     return undefined;
 }
 
@@ -272,11 +266,6 @@ function* allTagIdsEntries() {
     for (const character of charactersStore.getAll()) {
         if (!Array.isArray(character.tag_ids)) character.tag_ids = [];
         yield /** @type {[string, string[]]} */ ([character.id, character.tag_ids]);
-    }
-    for (const group of groupsStore.getAll()) {
-        if (!group.id) continue;
-        if (!Array.isArray(group.tag_ids)) group.tag_ids = [];
-        yield /** @type {[string, string[]]} */ ([String(group.id), group.tag_ids]);
     }
 }
 
@@ -355,7 +344,7 @@ const tagAssignsNotAsRequested = [];
  * @returns {string}
  */
 function nameOfKey(key) {
-    return charactersStore.get(key)?.name ?? groupsStore.get(key)?.name ?? key;
+    return charactersStore.get(key)?.name ?? key;
 }
 
 async function reportTagAssignsNotAsRequested() {
@@ -406,7 +395,6 @@ function assignTagLocally(key, tagId) {
     if (!ids || ids.includes(tagId)) return false;
     ids.push(tagId);
     invalidateCharactersFuseIndex();
-    invalidateGroupsFuseIndex();
     return true;
 }
 
@@ -428,7 +416,6 @@ function unassignTagLocally(key, tagId) {
         tagUseOverrides.set(key, rest);
     }
     invalidateCharactersFuseIndex();
-    invalidateGroupsFuseIndex();
     return true;
 }
 
@@ -439,7 +426,6 @@ function unassignTagLocally(key, tagId) {
 function redrawTagsOfKey(key, tagId) {
     redrawAfterTagChange([tagId], new Set([key]));
     applyTagsOnCharacterSelect();
-    applyCharacterTagsToMessageDivs();
 }
 
 /**
@@ -529,21 +515,6 @@ function assignTagToKey(key, tagId) {
 }
 
 /**
- * Runs `worker` over `items` in fixed-size chunks, awaiting each chunk before starting the next.
- * @template T
- * @param {T[]} items
- * @param {(item: T) => Promise<any>} worker
- * @param {number} [chunkSize=8]
- * @returns {Promise<void>}
- */
-async function runWithConcurrency(items, worker, chunkSize = 8) {
-    for (let i = 0; i < items.length; i += chunkSize) {
-        const chunk = items.slice(i, i + chunkSize);
-        await Promise.all(chunk.map(worker));
-    }
-}
-
-/**
  * @param {string} key
  * @param {string} tagId
  * @returns {boolean}
@@ -554,24 +525,6 @@ function unassignTagFromKey(key, tagId) {
     return change;
 }
 
-
-function setKeyTagIds(key, tagIds) {
-    const ids = resolveTagIdsArray(key);
-    if (!ids) return;
-    const oldSet = new Set(ids);
-    const newSet = new Set(tagIds);
-    const addedIds = tagIds.filter(id => !oldSet.has(id));
-    const removedIds = ids.filter(id => !newSet.has(id));
-    ids.length = 0;
-    ids.push(...tagIds);
-    invalidateCharactersFuseIndex();
-    invalidateGroupsFuseIndex();
-    const tasks = [
-        ...addedIds.map(tagId => queueAssignSave(key, tagId)),
-        ...removedIds.map(tagId => queueUnassignSave(key, tagId)),
-    ];
-    runWithConcurrency(tasks, task => task());
-}
 
 onAnyEntityStoreChange(store => {
     if (store === charactersStore) publishCharacterTags();
@@ -688,7 +641,6 @@ function sweepCachedTags() {
     tagsStore.reindex();
     invalidateTagsFuseIndex();
     invalidateCharactersFuseIndex();
-    invalidateGroupsFuseIndex();
 }
 
 /**
@@ -737,7 +689,6 @@ function removeTagIdLocally(tagId, { replaceWithId } = {}) {
         if (replaceWithId && !ids.includes(replaceWithId)) ids.push(replaceWithId);
     }
     invalidateCharactersFuseIndex();
-    invalidateGroupsFuseIndex();
     return affectedKeys;
 }
 
@@ -748,7 +699,6 @@ function rebuildTagStores() {
         publishCharacterTags();
         invalidateTagsFuseIndex();
         invalidateCharactersFuseIndex();
-        invalidateGroupsFuseIndex();
     });
 
     storedTagFields.clear();
@@ -806,7 +756,6 @@ async function createTagOnServer(tag, { freeName = false } = {}) {
             addStoredTag(tag);
             invalidateTagsFuseIndex();
             invalidateCharactersFuseIndex();
-            invalidateGroupsFuseIndex();
         }
         if (!reason) return 'stored';
         warnRejectedTags(rejected, tag, t`Creating Tag`);
@@ -1045,7 +994,6 @@ async function readTagDefinitionsFromServer(ids) {
         if (changed) {
             invalidateTagsFuseIndex();
             invalidateCharactersFuseIndex();
-            invalidateGroupsFuseIndex();
         }
     }
 }
@@ -1063,15 +1011,11 @@ async function replaceTagFromServer(id, serverTag) {
 
     invalidateTagsFuseIndex();
     invalidateCharactersFuseIndex();
-    invalidateGroupsFuseIndex();
 
-    let anyDiffered = false;
     for (const [field, redraw] of Object.entries(TAG_FIELD_REDRAWS)) {
         if (old[field] === local[field]) continue;
-        anyDiffered = true;
         redraw(local);
     }
-    if (anyDiffered) applyCharacterTagsToMessageDivs();
 }
 
 /**
@@ -1141,7 +1085,6 @@ async function dropTagsLocally(drops) {
         tagsStore.reindex();
         invalidateTagsFuseIndex();
         invalidateCharactersFuseIndex();
-        invalidateGroupsFuseIndex();
     }
 
     for (const { id } of drops) {
@@ -1160,7 +1103,6 @@ async function dropTagsLocally(drops) {
     } else {
         updateEntityRowTags(affectedRowKeys);
     }
-    applyCharacterTagsToMessageDivs();
 
     if (carriers.size) await rereadResidentEntityTagIds([...carriers]);
     return filters;
@@ -1275,11 +1217,9 @@ async function rereadResidentEntityTagIds(onlyKeys) {
         }
         if (changedKeys.size) {
             invalidateCharactersFuseIndex();
-            invalidateGroupsFuseIndex();
             redrawAfterTagChange([...changedTagIds], changedKeys);
             refreshUsedTagBars();
             applyTagsOnCharacterSelect();
-            applyCharacterTagsToMessageDivs();
         }
         if (tagSavesPending === 0) rereadEntitiesLeftWaiting();
     }
@@ -1590,7 +1530,6 @@ let tagStoresBuilt = false;
 async function reindexTagAssignments() {
     try {
         invalidateCharactersFuseIndex();
-        invalidateGroupsFuseIndex();
 
         printCharactersDebounced();
         printTagFilters();
@@ -1631,12 +1570,6 @@ function getTagsList(key, sort = true, residencyFallbackTagIds = undefined) {
         const tagIds = Array.isArray(character.tag_ids) ? character.tag_ids : [];
         return tagIdsToTagList(tagIds, sort);
     }
-    const group = groupsStore.get(key);
-    if (group) {
-        const tagIds = Array.isArray(group.tag_ids) ? group.tag_ids : [];
-        return tagIdsToTagList(tagIds, sort);
-    }
-
     if (Array.isArray(residencyFallbackTagIds)) {
         return tagIdsToTagList(residencyFallbackTagIds, sort);
     }
@@ -1983,7 +1916,6 @@ function redrawTagsOnScreen() {
     updateEntityRowTags([...keys].filter(key => !uncachedRows.has(key)));
     redrawUncachedRows();
     applyTagsOnCharacterSelect();
-    applyCharacterTagsToMessageDivs();
 }
 
 /** @returns {'manual'|'alphabetical'|'by_entries'} */
@@ -2657,7 +2589,6 @@ export function characterTagsOf(avatar, show) {
                 const [tag] = await createNewTags([name]);
                 if (!tag) return;
                 if (assignTagToKey(avatar, tag.id)) redrawAfterTagChange([tag.id], new Set([avatar]));
-                applyCharacterTagsToMessageDivs();
                 publishCharacterTags();
             },
             manage: () => onViewTagsListClick(),
@@ -2665,7 +2596,6 @@ export function characterTagsOf(avatar, show) {
         tags: {
             remove(id) {
                 if (unassignTagFromKey(avatar, id)) redrawAfterTagChange([id], new Set([avatar]));
-                applyCharacterTagsToMessageDivs();
                 publishCharacterTags();
             },
             use: (id, isPublic) => setTagUse(avatar, id, isPublic),
@@ -2729,17 +2659,8 @@ export function newCharacterTagsOf(read, write, show, readUses, writeUses) {
     };
 }
 
-/** @param {string} id */
-export function characterTagIds(id) {
-    return (resolveTagIdsArray(id) ?? []).slice();
-}
-
 function publishCharacterTags() {
     for (const publish of characterTagLists) publish();
-}
-
-export function saveGroupDraftTags(id, ids) {
-    setKeyTagIds(id, ids);
 }
 
 export function applyTagsOnCharacterSelect() {
@@ -2967,8 +2888,6 @@ function takeInServerTagDefinitions(serverTags) {
         publishCharacterTags();
         invalidateTagsFuseIndex();
         invalidateCharactersFuseIndex();
-        invalidateGroupsFuseIndex();
-        applyCharacterTagsToMessageDivs();
     }
     if (renderedWithout) redrawTagsOnScreen();
     return { anyChanged, sortOrderChanged };
@@ -3280,7 +3199,6 @@ async function onTagsPruneClick() {
         tagsStore.reindex();
         invalidateTagsFuseIndex();
         invalidateCharactersFuseIndex();
-        invalidateGroupsFuseIndex();
     }
 
     printTagFilters();
@@ -3424,7 +3342,6 @@ async function renameTag(id, name) {
         throw text`Not renamed. Check the server connection and try again.`;
     }
     if (outcome !== 'stored') return;
-    applyCharacterTagsToMessageDivs();
     await showOwnTagInViewList(id);
 }
 
@@ -3675,159 +3592,6 @@ async function showOwnTagInViewList(id) {
     await refreshViewTagList();
 }
 
-/**
- * Function to apply character tags to message divs when rendering the chat
- * @param {object} options Options for applying character tags
- * @param {number|number[]} [options.mesIds=[]] An id or array of message IDs to filter by.
- * If empty, all messages will be processed.
- * @returns {void}
- * @description This function iterates through the chat messages and applies character tags
- */
-export function applyCharacterTagsToMessageDivs({ mesIds = [] } = {}) {
-    try {
-        const messagesFilter = buildMessagesFilter(mesIds);
-        const messages = $('#chat').children(messagesFilter);
-
-        // Clear existing tags
-        messages.each(function () {
-            const element = this; // Get the raw DOM element
-
-            for (const attr of [...element.attributes]) {
-                if (attr.name.startsWith('data-char-tag-') || attr.name === 'data-char-tags') {
-                    element.removeAttribute(attr.name);
-                }
-            }
-        });
-
-        const characterTagsCache = new Map();
-
-        // Iterate each message div
-        messages.each(function () {
-            const $this = $(this); // Store the jQuery object
-            const avatarFileName = extractCharacterAvatar($this.find('.avatar img').attr('src'));
-
-            if (!avatarFileName) {
-                return;
-            }
-
-            let tagsForCharacter = characterTagsCache.get(avatarFileName);
-
-            // If tags are NOT in the cache, compute and store them
-            if (!tagsForCharacter) {
-                const tagIds = getTagIdsForKey(avatarFileName);
-                if (tagIds?.length) {
-                    const tagNames = cachedTagsForIds(tagIds).map(tag => tag.name).filter(Boolean);
-
-                    if (tagNames.length) {
-                        tagsForCharacter = {
-                            tagNames,
-                            joinedTagNames: tagNames
-                                .map(name => name?.replace(/,/g, ' ')) // replace commas with spaces to avoid issues with tag names containing commas
-                                .join(','),
-                        };
-                        // Add the newly computed tags to the cache
-                        characterTagsCache.set(avatarFileName, tagsForCharacter);
-                    }
-                }
-            }
-
-            // If we have tags (either from cache or newly computed), apply them
-            if (tagsForCharacter) {
-                applyTags($this, tagsForCharacter);
-            }
-        });
-    } catch (error) {
-        console.error('Error applying character tags to message divs:', error);
-    }
-}
-
-/**
- * Builds a jQuery selector string to filter messages by their IDs.
- * @param {number|number[]} mesIds - An id or array of message IDs to filter by.
- * @returns {string} A jQuery selector string that matches messages with the specified IDs.
- * If mesIds is empty, it returns '.mes' to select all messages.
- * @example
- * buildMessagesFilter([1, 5]); // Returns '.mes[mesid="1"],.mes[mesid="5"]'
- * buildMessagesFilter([]); // Returns '.mes'
- */
-function buildMessagesFilter(mesIds) {
-    const allMessages = '.mes';
-
-    if (!mesIds) {
-        return allMessages; // If no mesIds provided, select all messages
-    }
-
-    const mesIdsArray = Array.isArray(mesIds) ? mesIds : [mesIds];
-
-    if (mesIdsArray?.length) {
-        // Create a valid jQuery selector for multiple attribute values.
-        // Example output: '.mes[mesid="1"],.mes[mesid="5"]'
-        return mesIdsArray.map(id => `.mes[mesid="${id}"]`).join(',');
-    }
-
-    // If mesIds is empty, select all messages.
-    return allMessages;
-}
-
-/**
- * Helper function to apply all necessary data attributes to a DOM element.
- * @param {JQuery<HTMLElement>} $element - The jQuery object for the message div.
- * @param {object} tagData - An object containing tag information.
- * @param {string[]} tagData.tagNames - An array of tag names.
- * @param {string} tagData.joinedTagNames - A comma-separated string of tag names.
- */
-function applyTags($element, tagData) {
-    $element.attr('data-char-tags', tagData.joinedTagNames);
-    tagData.tagNames.forEach(tagName => {
-        const normalizedTagName = normalizeTagName(tagName);
-
-        if (!normalizedTagName) {
-            return; // Skip empty tag names
-        }
-
-        $element.attr(`data-char-tag-${normalizedTagName}`, '');
-    });
-}
-
-/**
- * Normalizes a tag name by trimming, converting spaces to hyphens, replacing accented characters,
- * removing special characters, and converting to lowercase.
- * @param {string} name The tag name to normalize.
- * @returns {string} The normalized tag name.
- */
-function normalizeTagName(name) {
-    if (!name?.trim()) {
-        return '';
-    }
-
-    // Normalize the tag name by trimming, converting spaces to hyphens, replacing accented characters, removing special characters, and converting to lowercase
-    return name.trim()
-        .normalize('NFD') // Normalize accented characters
-        .replace(/[\u0300-\u036f]/g, '') // Remove diacritical marks
-        .replace(/[^a-zA-Z0-9\s_-]/g, '') // Remove special characters except spaces, underscores, and hyphens
-        .replace(/[\s_]+/g, '-') // Replace spaces and underscores with hyphens
-        .toLowerCase();
-}
-
-/**
- * Extracts the character avatar file name from the avatar source URL.
- * @param {string} avatarSrc The source URL of the character avatar.
- * @returns {string|null} The normalized avatar file name, or null if the input is falsy or doesn't contain a valid file name.
- */
-function extractCharacterAvatar(avatarSrc) {
-    if (!avatarSrc) {
-        return null;
-    }
-
-    try {
-        const url = new URL(avatarSrc, window.location.origin);
-        return url?.searchParams.get('file');
-    } catch (error) {
-        console.error('Unable to parse character avatar using avatarSrc', avatarSrc, error);
-        return null;
-    }
-}
-
 function restoreSavedTagFilters() {
     try {
         // Lists not rendered yet; their filters' tags are then read in one batch.
@@ -3853,7 +3617,5 @@ export function initTags() {
             delete this.dataset.titleFromName;
         }
     });
-    eventSource.makeFirst(event_types.CHAT_CHANGED, () => { if (!selected_group) applyTagsOnCharacterSelect(); });
-
     restoreSavedTagFilters();
 }

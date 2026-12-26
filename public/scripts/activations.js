@@ -1,246 +1,55 @@
-import { t } from './i18n.js';
-import { isStoredNodeId } from './node-identity.js';
 import { attachActions, newUi } from './new-ui-page.js';
-import { chat } from '/scripts/chat-state.js';
-import { loreMarkRanges, loreMarksOf } from './chat-text/lore-marks.js';
-
-/** @type {Map<() => void, Element>} loreMarks() listener -> element showing the message text; dropped once that element is disconnected */
-const listeners = new Map();
-
-/** @type {import('/ui/entry.js').StartOptions['activations']} */
-export const activationsOldPage = {
-    messageNumber(nodeId) {
-        const index = chat.findIndex(message => message?.node_id === nodeId);
-        return index === -1 ? null : index;
-    },
-    openEntryAt(book, entry) {
-        newUi().worldbuilding.openEntryAt(book, entry);
-    },
-};
-
-/**
- * @param {Record<string, any> | undefined} message
- * @returns {boolean}
- */
-const isReply = message => !!message && !message.is_user && !message.is_system;
-
-/** @returns {string | null} node_id of the last reply in `chat`, or null if it isn't stored yet */
-function latestReply() {
-    const nodeId = chat.findLast(isReply)?.node_id;
-    return typeof nodeId === 'string' && isStoredNodeId(nodeId) ? nodeId : null;
-}
-
-/** @type {import('./chat-text/lore-marks.js').LoreMarks | null} */
-let marking = null;
-
-/**
- * Lore marks for every stored reply with `extra.activations`. Cached until the next microtask, since `chat` can
- * change between tasks.
- * @returns {import('./chat-text/lore-marks.js').LoreMarks}
- */
-function chatMarks() {
-    if (!marking) {
-        marking = loreMarksOf(chat.filter(message => isReply(message) && message.extra?.activations && isStoredNodeId(message.node_id)), latestReply());
-        queueMicrotask(() => { marking = null; });
-    }
-    return marking;
-}
-
-/**
- * Overlay marking matched lore keys in a message's text. Its listener is dropped once `displayedIn` is disconnected.
- * @param {Element} displayedIn element showing the message text
- * @param {() => Record<string, any> | undefined} message
- * @returns {import('@pterror/interact-text/viewer').Overlay}
- */
-export function loreMarks(displayedIn, message) {
-    return {
-        ranges(from, to, { slice }) {
-            const chatMessage = message();
-            const nodeId = chatMessage?.node_id;
-            if (typeof nodeId !== 'string' || !isStoredNodeId(nodeId)) return [];
-            const text = slice(from, to);
-            if (from !== 0 || text !== chatMessage.mes) return [];
-            return loreMarkRanges(chatMarks(), nodeId, text);
-        },
-        watch(listener) {
-            listeners.set(listener, displayedIn);
-            return () => listeners.delete(listener);
-        },
-    };
-}
-
-let queued = false;
-
-function syncLoreMarks() {
-    if (queued) return;
-    queued = true;
-    queueMicrotask(() => {
-        queued = false;
-        for (const [listener, displayedIn] of listeners) {
-            if (displayedIn.isConnected) listener();
-            else listeners.delete(listener);
-        }
-    });
-}
-
-/**
- * @param {Record<string, any>} message
- * @param {JQuery<HTMLElement>} messageElement
- */
-export function updateLoreMark(message, messageElement) {
-    const record = message?.is_user ? null : message?.extra?.activations;
-    const mark = messageElement.find('.mes_lore');
-    const count = Array.isArray(record?.entries) ? record.entries.length : 0;
-    mark.prop('hidden', !record);
-    mark.find('.mes_lore_count').text(record ? String(count) : '');
-    syncLoreMarks();
-}
-
-/**
- * @param {Element} mark
- * @returns {{ reply: string, entries: number[] }}
- */
-const markOf = mark => ({
-    reply: mark.getAttribute('data-lore-reply') ?? '',
-    entries: (mark.getAttribute('data-lore') ?? '').split(' ').filter(Boolean).map(Number),
-});
 
 /** Matches the mobile-styles.css breakpoint, where peeks open on tap instead of hover. */
 const isPhone = () => window.matchMedia('screen and (max-width: 1000px)').matches;
 
 /**
- * Peek data for a `.chat-name` (its linked entry) or a `.lore-mark` (the reply it was activated in).
- * @param {HTMLElement} word `.chat-name` or `.lore-mark` element
- * @returns {{ entries: { book: string, entry: string }[], reply: string | null, latest: boolean } | null}
+ * @param {Element} name `.chat-name` element
+ * @returns {{ book: string, entry: string } | null}
  */
-function peekOf(word) {
-    const latest = latestReply();
-    if (word.matches('.chat-name')) {
-        const thing = word.querySelector('[data-thing]')?.getAttribute('data-thing');
-        const world = word.getAttribute('data-world');
-        const reply = latest !== null && chat.findLast(isReply)?.extra?.activations ? latest : null;
-        return thing && world ? { entries: [{ book: world, entry: thing }], reply, latest: reply !== null } : null;
-    }
-    const { reply } = markOf(word);
-    return { entries: [], reply, latest: reply === latest };
+function entryOf(name) {
+    const entry = name.querySelector('[data-thing]')?.getAttribute('data-thing');
+    const book = name.getAttribute('data-world');
+    return entry && book ? { book, entry } : null;
 }
 
 /**
- * Shows the peek card for `word`: anchored on hover, or as a bottom sheet when `tapped`.
- * @param {HTMLElement} word
+ * Shows the peek card for `name`: anchored on hover, or as a bottom sheet when `tapped`.
+ * @param {HTMLElement} name `.chat-name` element
  * @param {boolean} tapped
  */
-async function peekAt(word, tapped) {
-    const wordPeek = peekOf(word);
-    if (!wordPeek) return;
-    const request = ++peekRequest;
-    if (wordPeek.reply && !word.matches('.chat-name')) {
-        const view = await preview(wordPeek.reply);
-        if (request !== peekRequest || !word.isConnected) return;
-        wordPeek.entries = targetsOf(word, view);
-    }
-    if (tapped) newUi().worldbuilding.tap(word, wordPeek);
-    else newUi().worldbuilding.peek(word, wordPeek);
+function peekAt(name, tapped) {
+    const entry = entryOf(name);
+    if (entry === null) return;
+    const shown = { entries: [entry], reply: null, latest: false };
+    if (tapped) newUi().worldbuilding.tap(name, shown);
+    else newUi().worldbuilding.peek(name, shown);
 }
 
-let peekRequest = 0;
-
-/**
- * Opens the world info entry linked to a `.chat-name`.
- * @param {Element} name `.chat-name` element
- */
+/** @param {Element} name `.chat-name` element */
 function openNamed(name) {
-    const thing = name.querySelector('[data-thing]')?.getAttribute('data-thing');
-    const world = name.getAttribute('data-world');
-    if (thing && world) newUi().worldbuilding.openEntryAt(world, thing);
+    const entry = entryOf(name);
+    if (entry !== null) newUi().worldbuilding.openEntryAt(entry.book, entry.entry);
 }
 
-/**
- * @param {Element} mark
- * @param {import('@st/activations/protocol').PanelView | null} view
- * @returns {{ book: string, entry: string }[]}
- */
-function targetsOf(mark, view) {
-    const { reply, entries } = markOf(mark);
-    if (view?.message !== reply) return [];
-    const targets = new Map();
-    for (const index of entries) {
-        const target = view.entries[index]?.open;
-        if (target) targets.set(`${target.book}:${target.entry}`, target);
-    }
-    return [...targets.values()];
-}
-
-/**
- * @param {string} reply
- * @returns {Promise<import('@st/activations/protocol').PanelView | null>}
- */
-async function preview(reply) {
-    const view = await newUi().activations.preview(reply);
-    if (view) newUi().names.set('activation-preview', view.nameStyles);
-    return view;
-}
-
-/**
- * @param {Element} mark
- */
-async function openMarked(mark) {
-    const { reply, entries } = markOf(mark);
-    if (!reply) return;
-    if (entries.length !== 1) {
-        newUi().activations.open(reply, mark instanceof HTMLElement ? mark : undefined);
-        return;
-    }
-    const targets = targetsOf(mark, await preview(reply));
-    if (targets.length === 1) {
-        const target = targets[0];
-        activationsOldPage.openEntryAt(target.book, target.entry);
-    } else newUi().activations.open(reply, mark instanceof HTMLElement ? mark : undefined);
-}
-
-export function initLoreMarks() {
-    /** @param {JQuery.TriggeredEvent} event */
-    function onMark(event) {
-        event.preventDefault();
-        event.stopPropagation();
-        const message = chat[Number($(event.currentTarget).closest('.mes').attr('mesid'))];
-        if (!isStoredNodeId(message?.node_id)) {
-            toastr.info(t`This message isn't saved yet.`);
-            return;
-        }
-        newUi().activations.open(String(message.node_id), event.currentTarget);
-    }
-    $(document).on('click', '.mes_lore', onMark);
-
-    $(document).on('click', '.mes_text .lore-mark', function (event) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (isPhone()) peekAt(this, true);
-        else void openMarked(this);
-    });
-
+/** Lets the names of lorebook entries in message texts (chat-text/entry-names.js) open and peek at their entry. */
+export function initEntryLinks() {
     $(document).on('click', '.mes_text .chat-name', function (event) {
         event.preventDefault();
         event.stopPropagation();
         if (isPhone()) peekAt(this, true);
         else openNamed(this);
     });
-    const focusedMark = () => document.activeElement?.closest('.mes_text .lore-mark') ?? null;
     const focusedName = () => document.activeElement?.closest('.mes_text .chat-name') ?? null;
     attachActions(document.getElementById('sheld'), {
-        when: () => focusedMark() !== null || focusedName() !== null,
-        activate: () => {
-            const mark = focusedMark();
-            if (mark) void openMarked(mark);
-            else openNamed(focusedName());
-        },
+        when: () => focusedName() !== null,
+        activate: () => openNamed(focusedName()),
     });
-    $(document).on('mouseover', '.mes_text .chat-name, .mes_text .lore-mark', function (event) {
-        const inner = event.target instanceof Element ? event.target.closest('.chat-name, .lore-mark') : null;
+    $(document).on('mouseover', '.mes_text .chat-name', function (event) {
+        const inner = event.target instanceof Element ? event.target.closest('.chat-name') : null;
         if (inner === this && !isPhone()) peekAt(this, false);
     });
-    $(document).on('mouseout', '.mes_text .chat-name, .mes_text .lore-mark', function (event) {
-        peekRequest++;
+    $(document).on('mouseout', '.mes_text .chat-name', function (event) {
         newUi().worldbuilding.unpeek(event.relatedTarget ?? null);
     });
 }

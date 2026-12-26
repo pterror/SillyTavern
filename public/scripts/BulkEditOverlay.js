@@ -1,7 +1,7 @@
 import { characterThumbnail, deleteCharacters } from '../script.js';
 import { getCharacters } from './character-list.js';
 import { getRequestHeaders } from './request-headers.js';
-import { charactersStore, this_avatar } from './character-store.js';
+import { charactersStore } from './character-store.js';
 
 import { loader } from './action-loader.js';
 import { characterRepository } from './character-repository.js';
@@ -28,7 +28,7 @@ async function prepareSelection(wire) {
     const response = await fetch('/api/characters/bulk/prepare', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({ selection: wire, current: this_avatar }),
+        body: JSON.stringify({ selection: wire }),
     });
     if (!response.ok) {
         toastr.error(t`The selected characters could not be read.`, t`Bulk edit`);

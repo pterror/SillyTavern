@@ -1,6 +1,5 @@
 import { t } from './i18n.js';
 import { addImageLightbox } from './image-lightbox.js';
-import { stopGeneration } from '../script.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 
 /**
@@ -26,7 +25,7 @@ const ActionLoaderToastMode = {
  * @property {string} [title] - Optional title for the toast notification
  * @property {string} [stopTooltip='Stop'] - Tooltip text for the stop button
  * @property {HTMLElement|string|null} [overlayContent=null] - Custom content for the overlay (replaces default spinner)
- * @property {(() => void)|null} [onStop=null] - Custom stop handler. If null, calls `stopGeneration()`
+ * @property {(() => void)|null} [onStop=null] - Custom stop handler. If null, stopping only closes the loader
  * @property {(() => void)|null} [onHide=null] - Custom hide handler. Called when the loader is hidden (not stopped).
  */
 
@@ -194,8 +193,6 @@ class ActionLoaderHandle {
             } catch (e) {
                 console.error('Error executing onStop handler', e);
             }
-        } else {
-            stopGeneration();
         }
 
         await this.#dispose();

@@ -2,19 +2,14 @@ import { Fuse } from '../lib.js';
 
 import {
     saveSettingsDebounced,
-    reloadCurrentChat,
-    getSelectionState,
-    getFirstDisplayedMessageId,
     setAnimationDuration,
     ANIMATION_DURATION_DEFAULT,
 } from '../script.js';
 import { printCharactersDebounced, refreshCharacterSearchControls } from './character-list.js';
-import { chat } from './chat-state.js';
 import { textSettingsChanged } from './chat-text/surface.js';
 import { characters } from './character-store.js';
 import { isMobile } from './RossAscends-mods.js';
 import { overlayClipChanged } from './overlay-clip.js';
-import { groups } from './group-store.js';
 import { loadInstructMode } from './instruct-mode.js';
 
 import { getTagsList, tagsStore } from './tags.js';
@@ -162,34 +157,8 @@ power_user.reasoning.name = DEFAULT_REASONING_SETTINGS.name;
 import { contextControls } from './formatting-template-fields.js';
 import { TOKENIZER_CHOICES } from './tokenizer-choices.js';
 
-let browser_has_focus = true;
 const debug_functions = [];
 
-
-/**
- * Plays the message sound if enabled in power user settings.
- * Passes through the `force` parameter to override settings.
- * @param {object} [param] Arguments object.
- * @param {boolean} [param.force] Whether to force play the sound.
- * @returns {void}
- */
-export function playMessageSound({ force } = {}) {
-    if (!viewState(MESSAGE_SOUND, false) && !force) {
-        return;
-    }
-
-    if (viewState(MESSAGE_SOUND_UNFOCUSED, true) && browser_has_focus && !force) {
-        return;
-    }
-
-    const audio = document.getElementById('audio_message_sound');
-    if (audio instanceof HTMLAudioElement) {
-        audio.volume = mediaVolume();
-        audio.pause();
-        audio.currentTime = 0;
-        audio.play();
-    }
-}
 
 /**
  * Replaces consecutive newlines with a single newline.
@@ -205,7 +174,6 @@ export function collapseNewlines(x) {
 function switchMessageActions() {
     $('body').toggleClass('expandMessageActions', power_user.expand_message_actions);
     $('#expandMessageActions').prop('checked', power_user.expand_message_actions);
-    $('.extraMesButtons, .extraMesButtonsHint').removeAttr('style');
 }
 
 function switchReducedMotion() {
@@ -359,45 +327,6 @@ function applyFontScale() {
     $('#font_scale').val(power_user.font_scale);
 }
 
-/**
- * Checks if the chat needs to be reloaded to apply media display settings.
- * @returns {boolean} True if the chat needs reload to apply media display settings
- */
-function isMediaDisplayReloadNeeded() {
-    // A user is not currently in a chat.
-    if (getSelectionState().type === 'none') {
-        return false;
-    }
-
-    const firstDisplayedIndex = getFirstDisplayedMessageId();
-    const hasUnprocessedMediaMessages = chat.some((message, index) => {
-        // Skip messages that are not currently displayed
-        if (index < firstDisplayedIndex) {
-            return false;
-        }
-        const hasMediaAttachments = Array.isArray(message?.extra?.media) && message.extra.media.length > 0;
-        const lacksMediaDisplay = !message?.extra?.media_display;
-        return hasMediaAttachments && lacksMediaDisplay;
-    });
-
-    return hasUnprocessedMediaMessages;
-}
-
-/**
- * Shows a toast notification prompting the user to reload the chat if media display settings have changed
- * and there are messages with media attachments that haven't been processed with the new display format.
- */
-function showMediaDisplayReloadPrompt() {
-    if (!isMediaDisplayReloadNeeded()) {
-        return;
-    }
-    toastr.info(
-        t`Reload the chat to apply the changes. Click here to reload.`,
-        t`Media Style changed`,
-        { onclick: () => void reloadCurrentChat() },
-    );
-}
-
 const themeColorPickers = [
     { key: 'main_text_color', selector: '#main-text-color-picker', type: 'main' },
     { key: 'italics_text_color', selector: '#italics-color-picker', type: 'italics' },
@@ -500,11 +429,8 @@ export function themeFromServer(theme) {
         },
         {
             key: 'media_display',
-            action: (oldValue, newValue) => {
+            action: () => {
                 $('#media_display').val(power_user.media_display);
-                if (oldValue !== newValue) {
-                    showMediaDisplayReloadPrompt();
-                }
             },
         },
     ];
@@ -732,16 +658,12 @@ async function loadContextSettings() {
 }
 
 
-/** @type {{ characters: import('fuse.js').default?, groups: import('fuse.js').default?, tags: import('fuse.js').default? }} */
-const persistentFuseIndexes = { characters: null, groups: null, tags: null };
-const persistentFuseIndexesDirty = { characters: true, groups: true, tags: true };
+/** @type {{ characters: import('fuse.js').default?, tags: import('fuse.js').default? }} */
+const persistentFuseIndexes = { characters: null, tags: null };
+const persistentFuseIndexesDirty = { characters: true, tags: true };
 
 export function invalidateCharactersFuseIndex() {
     persistentFuseIndexesDirty.characters = true;
-}
-
-export function invalidateGroupsFuseIndex() {
-    persistentFuseIndexesDirty.groups = true;
 }
 
 export function invalidateTagsFuseIndex() {
@@ -749,7 +671,7 @@ export function invalidateTagsFuseIndex() {
 }
 
 /**
- * @param {'characters'|'groups'|'tags'} type
+ * @param {'characters'|'tags'} type
  * @param {any[]} data
  * @param {Array<{name: string, weight: number, getFn?: (obj: any) => string}>} keys
  * @returns {import('fuse.js').default}
@@ -832,36 +754,6 @@ export function fuzzySearchTags(searchValue, fuzzySearchCaches = null) {
     return results;
 }
 
-/**
- * Fuzzy search groups by a search term
- * @param {string} searchValue - The search term
- * @param {Object.<string, { resultMap: Map<string, any> }>} [fuzzySearchCaches=null] - Optional fuzzy search caches
- * @returns {import('fuse.js').FuseResult<any>[]} Results as items with their score
- */
-export function fuzzySearchGroups(searchValue, fuzzySearchCaches = null) {
-    if (fuzzySearchCaches) {
-        const cache = fuzzySearchCaches[fuzzySearchCategories.groups];
-        if (cache?.resultMap.has(searchValue)) {
-            return cache.resultMap.get(searchValue);
-        }
-    }
-
-    const keys = [
-        { name: 'name', weight: 20 },
-        { name: 'members', weight: 15 },
-        { name: '#tags', weight: 10, getFn: (group) => getTagsList(group.id).map(x => x.name).join('||') },
-        { name: 'id', weight: 1 },
-    ];
-
-    const fuse = getPersistentFuseIndex(fuzzySearchCategories.groups, groups, keys);
-    const results = fuse.search(searchValue);
-
-    if (fuzzySearchCaches) {
-        fuzzySearchCaches[fuzzySearchCategories.groups].resultMap.set(searchValue, results);
-    }
-    return results;
-}
-
 function updateRandomSortRerollVisibility() {
     refreshCharacterSearchControls();
 }
@@ -913,11 +805,6 @@ export function resetMovableStyles(id) {
     }
 }
 
-/** @returns {boolean} `auto_save_msg_edits` */
-export function autoSavesEdits() {
-    return pageBoolean(AUTO_SAVE_EDITS, false);
-}
-
 /** @returns {string} `aux_field`: card field shown under the character name */
 export function auxiliaryField() {
     return String(viewState(AUX_FIELD, 'character_version') || 'character_version');
@@ -957,16 +844,6 @@ export function sendOnEnter() {
 
 function showSendOnEnter() {
     $(`#send_on_enter option[value="${sendOnEnter()}"]`).prop('selected', true);
-}
-
-/** @returns {boolean} `continue_on_send`: sending an empty message continues the last reply */
-export function continuesOnSend() {
-    return pageBoolean(CONTINUE_ON_SEND, false);
-}
-
-/** @returns {number} `streaming_fps`, in redraws per second */
-export function streamingFps() {
-    return pageNumber(STREAMING_FPS, 30);
 }
 
 /** @returns {boolean} `forbid_external_media`, the default when no character or group override applies */
@@ -1272,12 +1149,6 @@ jQuery(() => {
 
     bindPageControl(CONFIRM_DELETE, '#confirm_message_delete', true);
 
-    $('#reload_chat').on('click', async function () {
-        if (getSelectionState().type !== 'none') {
-            await reloadCurrentChat();
-        }
-    });
-
     $('#token_padding').on('input', function () {
         power_user.token_padding = Number($(this).val());
         saveSettingsDebounced('power_user.token_padding');
@@ -1354,7 +1225,6 @@ jQuery(() => {
 
     $('#allow_external_media').on('input', function () {
         setViewState(EXTERNAL_MEDIA_FORBIDDEN, !$(this).prop('checked'));
-        reloadCurrentChat();
     });
     watchViewState(EXTERNAL_MEDIA_FORBIDDEN, () => $('#allow_external_media').prop('checked', !externalMediaForbidden()));
 
@@ -1396,9 +1266,6 @@ jQuery(() => {
     $('#media_display').on('input', async function () {
         power_user.media_display = $(this).val().toString();
         saveSettingsDebounced('power_user.media_display');
-        if (isMediaDisplayReloadNeeded()) {
-            await reloadCurrentChat();
-        }
     });
 
 
@@ -1411,13 +1278,5 @@ jQuery(() => {
         } else {
             console.warn(`Debug function ${functionId} not found`);
         }
-    });
-
-    $(window).on('focus', function () {
-        browser_has_focus = true;
-    });
-
-    $(window).on('blur', function () {
-        browser_has_focus = false;
     });
 });

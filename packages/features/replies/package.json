@@ -4,8 +4,7 @@
     "type": "module",
     "exports": {
         "./protocol": "./protocol.ts",
-        "./server": "./server.ts",
-        "./old-page": "./old-page/index.ts"
+        "./server": "./server.ts"
     },
     "dependencies": {
         "@st/page": "workspace:*",

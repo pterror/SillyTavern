@@ -113,11 +113,6 @@ import { chatCommands, chatOpening, chatPages, chatPorts, quietReply } from './c
 import type { OldChats } from './chats.ts';
 import { mountCardStyles } from './card-styles.ts';
 import { createSeen } from './swipes-seen.ts';
-import { Activations } from '@st/activations/page';
-import { repliesCompat } from '@st/replies/old-page';
-import type { OldPage as RepliesOldPage } from '@st/replies/old-page';
-import { activationsCompat } from '@st/activations/old-page';
-import type { OpenedPanel, OldPage as ActivationsOldPage } from '@st/activations/page';
 import { UsageStats } from '@st/usage-stats/page';
 import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
 import { Characters } from '@st/characters/page';
@@ -182,9 +177,7 @@ export type StartOptions = {
     // Session old code acts for: the last active chat tab's, or `home` while there is no chat tab.
     oldSession: () => string;
     t: (text: string | Text, key?: string) => string;
-    swipes: OldPage;
-    activations: ActivationsOldPage;
-    replies: RepliesOldPage;
+    swipes: Pick<OldPage, 'tokenizer' | 'confirmRemove' | 'copy' | 'greetingsChanged'>;
     chats: OldChats;
     recentHistory: {
         // A message's date in the user's date format.
@@ -233,12 +226,11 @@ export type StartOptions = {
         tgSamplers: HTMLElement;
         tgCfg: HTMLElement;
         // `main` gets class `tab-shows-<kind>` for the active tab's kind; tab groups draw in `tabStrip`. `home` and
-        // `pageTabs` are the old launcher and page-tab hosts, and `chat` the old chat, all hidden.
+        // `pageTabs` are the old launcher and page-tab hosts, both hidden.
         main: HTMLElement;
         tabStrip: HTMLElement;
         home: HTMLElement;
         pageTabs: HTMLElement;
-        chat: HTMLElement;
     };
 };
 
@@ -719,6 +711,10 @@ export function start(options: StartOptions) {
                 },
                 old: {
                     ...options.swipes,
+                    // A card's greetings have no place in a chat.
+                    cantGo: () => null,
+                    remove: () => Promise.resolve(),
+                    reordered: () => {},
                     async go(_place, to) {
                         const error = await showOpening(to);
                         if (error !== null) options.tabs.failed(error);
@@ -726,23 +722,6 @@ export function start(options: StartOptions) {
                 },
                 seen: seenSwipes,
                 onClose: () => setOpenedList(null),
-            }),
-        ),
-    );
-
-    const [openedPanel, setOpenedPanel] = createSignal<OpenedPanel | null>(null);
-    const activations = activationsCompat(client, setOpenedPanel);
-    const activationsHost = document.createElement('div');
-    document.body.append(activationsHost);
-    mount(activationsHost, () =>
-        toElement(
-            viewOf(Activations, {
-                client,
-                get openedPanel() {
-                    return openedPanel();
-                },
-                old: options.activations,
-                onClose: () => activations.close(),
             }),
         ),
     );
@@ -1009,7 +988,7 @@ export function start(options: StartOptions) {
         },
     ]);
 
-    const { main, tabStrip, home, pageTabs, chat } = options.containers;
+    const { main, tabStrip, home, pageTabs } = options.containers;
     const tabsView = tabsModel({ client: pageWindow.home, old: options.tabs, pages, t: options.t });
     commands.register(tabsView.commands());
     commands.register(tabsView.pageCommands());
@@ -1079,7 +1058,6 @@ export function start(options: StartOptions) {
     // `Layout` draws the tabs' bodies in the tab groups instead.
     home.hidden = true;
     pageTabs.hidden = true;
-    chat.hidden = true;
 
     return {
         receive: (push: ViewPush) => {
@@ -1212,8 +1190,6 @@ export function start(options: StartOptions) {
                 askKit<DeleteAnswer | null>((answer) => viewOf(DeleteTag, { tag, old, answer })),
         },
         swipes: swipesCompat(setOpenedList),
-        activations,
-        replies: repliesCompat(client, options.replies),
         worldbuilding,
         help: {
             // Shows help topic `name` in the help tab. Resolves to an error message, or null.

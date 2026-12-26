@@ -6,8 +6,9 @@ import { isText, textString } from '../../packages/protocol/src/text.js';
 import { recentHistoryOldPage } from './recent-history.js';
 import { knownUserHandle } from './user.js';
 import { copyText, ensureImageFormatSupported } from './utils.js';
-import { countWithConnection } from './tokenizers.js';
-import { getRequestHeaders, name1, uncoverSheld } from '../script.js';
+import { countWithConnection, getTokenizerState } from './tokenizers.js';
+import { applyServerGreetings, getRequestHeaders, name1, uncoverSheld } from '../script.js';
+import { confirmsDelete } from './power-user.js';
 import { shouldSendOnEnter } from './RossAscends-mods.js';
 import { forgetViewSession } from './view-state.js';
 import { charactersPage } from './characters-page.js';
@@ -33,6 +34,17 @@ const tabsOldPage = {
         if (newUiStarted()) void newUi().oldSessionMoved();
     },
     released: session => forgetViewSession(session),
+};
+
+/** @type {import('/ui/entry.js').StartOptions['swipes']} */
+const swipesOldPage = {
+    tokenizer: getTokenizerState,
+    confirmRemove: confirmsDelete,
+    async copy(copied) {
+        await copyText(copied);
+        toastr.info(t`Copied!`, '', { timeOut: 2000 });
+    },
+    greetingsChanged: card => applyServerGreetings(card.avatar, card),
 };
 
 /** @type {import('/ui/entry.js').StartOptions['chats']['query']} */
@@ -77,7 +89,7 @@ async function attach(file) {
 /** @type {import('/ui/entry.js').StartOptions['chats']['generated']} */
 async function generated(body) {
     try {
-        const { stream, data } = await sendGeneration(body, new AbortController().signal);
+        const { stream, data } = await sendGeneration(body);
         const whole = stream ? await wholeReplyOf(stream) : data;
         return whole?.reply?.mes ?? whole?.generated?.text ?? '';
     } catch (error) {
@@ -104,9 +116,9 @@ async function importFile(file, into) {
 }
 
 /**
- * @param {{ messages: ReturnType<typeof import('./chat-text/message-drawing.js').messageDrawing>, settingsStored: () => Promise<void>, presets:import('/ui/entry.js').StartOptions['presets'], swipes: import('/ui/entry.js').StartOptions['swipes'], activations: import('/ui/entry.js').StartOptions['activations'], replies: import('/ui/entry.js').StartOptions['replies'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], tagManager: import('/ui/entry.js').StartOptions['tagManager'] }} options
+ * @param {{ messages: ReturnType<typeof import('./chat-text/message-drawing.js').messageDrawing>, settingsStored: () => Promise<void>, presets:import('/ui/entry.js').StartOptions['presets'], worldbuilding: import('/ui/entry.js').StartOptions['worldbuilding'], tagManager: import('/ui/entry.js').StartOptions['tagManager'] }} options
  */
-export function startNewUi({ messages, settingsStored, swipes, activations, replies, worldbuilding, presets, tagManager }) {
+export function startNewUi({ messages, settingsStored, worldbuilding, presets, tagManager }) {
     if (newUiStarted()) return newUi();
     const element = (/** @type {string} */ id) => {
         const found = document.getElementById(id);
@@ -132,7 +144,7 @@ export function startNewUi({ messages, settingsStored, swipes, activations, repl
             },
             settingLabel: setting => schemaOf(setting)?.label ?? null,
         },
-        swipes,
+        swipes: swipesOldPage,
         userText(host, voice) {
             const message = messageVoiceOf(voice);
             return message ? messages.reader(host, message) : userTextReader(host, voice);
@@ -141,8 +153,6 @@ export function startNewUi({ messages, settingsStored, swipes, activations, repl
             const message = messageVoiceOf(editing.voice);
             return message ? messages.editor(host, editing, message, nameValues) : userTextEditor(host, editing);
         },
-        activations,
-        replies,
         worldbuilding,
         recentHistory: recentHistoryOldPage,
         characterDeletion: characterDeletionOldPage,
@@ -175,7 +185,6 @@ export function startNewUi({ messages, settingsStored, swipes, activations, repl
             tabStrip: element('tab_strip'),
             home: element('home_tab'),
             pageTabs: element('page_tabs'),
-            chat: element('chat_tab'),
         },
     });
     oldSession = sessionHeaderValue();

@@ -1,36 +1,12 @@
 import { DOMPurify } from '../lib.js';
-import {
-    addCopyToCodeBlocks,
-    appendMediaToMessage,
-    getCurrentCharacter,
-    getSelectionState,
-    name2,
-    reloadCurrentChat,
-    chatOpEdit,
-    chatOpEditMany,
-    updateMessage,
-    openChatMacroScope,
-    refreshSwipeButtons,
-    getMediaIndex,
-    getMediaDisplay,
-    chatElement,
-    updateIn,
-    editMessage,
-    messageIdOf,
-} from '../script.js';
-import { renderedText, editPosition } from './chat-text/surface.js';
 import { openExpandedText } from './text-box-editor.js';
-import { cardTextSetup, styleScopeOf } from './message-text.js';
-import { MacroValues } from './macro-values.js';
 import { initImageLightbox, onLightboxImageClick } from './image-lightbox.js';
-import { chat } from './chat-state.js';
 import { getRequestHeaders } from './request-headers.js';
 import { charactersStore } from './character-store.js';
-import { eventSource, event_types } from './events.js';
-import { selected_group } from './group-chats.js';
 import { alwaysAllowsCardStyles, externalMediaForbidden, mediaVolume } from './power-user.js';
-import { setViewState, viewState } from './view-state.js';
+import { viewState } from './view-state.js';
 import {
+    copyText,
     extractTextFromHTML,
     extractTextFromMarkdown,
     extractTextFromPDF,
@@ -41,15 +17,12 @@ import {
     saveBase64AsFile,
     getFileExtension,
     convertTextToBase64,
-    isSameFile,
-    clamp,
 } from './utils.js';
-import { POPUP_RESULT, POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
-import { DragAndDropHandler } from './dragdrop.js';
+import { POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
 import { renderTemplateAsync } from './templates.js';
 import { t } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
-import { MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, SWIPE_DIRECTION } from './constants.js';
+import { MEDIA_SOURCE, MEDIA_TYPE } from './constants.js';
 
 /**
  * @typedef {Object} FileAttachment
@@ -99,31 +72,6 @@ function getConverter(type) {
     return key && converters[key];
 }
 
-export async function hideChatMessageRange(start, end, unhide, nameFitler = null) {
-    if (isNaN(start)) return;
-    if (!end) end = start;
-    const hide = !unhide;
-    const changed = [];
-
-    for (let messageId = start; messageId <= end; messageId++) {
-        const message = chat[messageId];
-        if (!message) continue;
-        if (nameFitler && message.name !== nameFitler) continue;
-
-        updateMessage(messageId, { is_system: hide });
-        changed.push(messageId);
-
-        const messageBlock = $(`.mes[mesid="${messageId}"]`);
-        if (!messageBlock.length) continue;
-        messageBlock.attr('is_system', String(hide));
-    }
-
-    refreshSwipeButtons();
-
-    await chatOpEditMany(changed).catch(error =>
-        console.error('hideChatMessageRange: chatOpEditMany failed', error));
-}
-
 /**
  * Stores a file to be attached to a message: a picture, video or sound as it is, anything else as its text.
  * @param {File} file
@@ -150,57 +98,6 @@ export async function storeAttachment(file, folder) {
     return { list: 'files', entry: { url, size: file.size, name: file.name, created: Date.now() } };
 }
 
-export async function populateFileAttachment(message, inputId = 'file_form_input') {
-    try {
-        if (!message) return;
-        const extra = { ...(message.extra ?? {}) };
-        const fileInput = document.getElementById(inputId);
-        if (!(fileInput instanceof HTMLInputElement)) return;
-
-        for (const file of fileInput.files) {
-            const { list, entry } = await storeAttachment(file, name2);
-            extra[list] = [...(Array.isArray(extra[list]) ? extra[list] : []), entry];
-            if (list === 'media') {
-                extra.media_index = extra.media.length - 1;
-                extra.inline_image = true;
-            }
-        }
-
-        const mesId = chat.indexOf(message);
-        if (mesId >= 0) {
-            updateIn(mesId, ['extra'], extra);
-        } else {
-            message.extra = extra;
-        }
-    } catch (error) {
-        console.error('Could not upload file', error);
-        toastr.error(t`Either the file is corrupted or its format is not supported.`, t`Could not upload the file`);
-    } finally {
-        $('#file_form').trigger('reset');
-    }
-}
-
-async function getFileAttachment(url) {
-    try {
-        const result = await fetch(url, {
-            method: 'GET',
-            cache: 'force-cache',
-            headers: getRequestHeaders(),
-        });
-
-        if (!result.ok) {
-            const error = await result.text();
-            throw new Error(error);
-        }
-
-        const text = await result.text();
-        return text;
-    } catch (error) {
-        toastr.error(error, t`Could not download file`);
-        console.error('Could not download file', error);
-    }
-}
-
 /**
  * @param {File} file
  * @returns {Promise<string | null>} why it can't be attached
@@ -210,155 +107,6 @@ export async function attachmentRefusal(file) {
     if (file.size > fileSizeLimit) return t`File is too big. Maximum size is ${humanFileSize(fileSizeLimit)}.`;
     const isBinary = /^[\x00-\x08\x0E-\x1F\x7F-\xFF]*$/.test(await file.text());
     return isBinary && !isConvertible(file.type) ? t`Binary files are not supported. Select a text file or image.` : null;
-}
-
-async function validateFile(file) {
-    const refusal = await attachmentRefusal(file);
-    if (refusal !== null) toastr.error(refusal);
-    return refusal === null;
-}
-
-export function hasPendingFileAttachment() {
-    const fileInput = document.getElementById('file_form_input');
-    if (!(fileInput instanceof HTMLInputElement)) return false;
-    return fileInput.files.length > 0;
-}
-
-async function onFileAttach(fileList) {
-    if (!fileList || fileList.length === 0) return;
-
-    for (const file of fileList) {
-        const isValid = await validateFile(file);
-
-        if (!isValid) {
-            toastr.warning(t`File ${file.name} is not supported.`);
-            $('#file_form').trigger('reset');
-            return;
-        }
-    }
-
-    const name = fileList.length === 1 ? fileList[0].name : t`${fileList.length} files selected`;
-    const size = [...fileList].reduce((acc, file) => acc + file.size, 0);
-    const title = [...fileList].map(x => x.name).join('\n');
-    $('#file_form .file_name').text(name).attr('title', title);
-    $('#file_form .file_size').text(humanFileSize(size)).attr('title', size);
-    $('#file_form').removeClass('displayNone');
-
-    // Reset form on chat change (if not on a welcome screen)
-    if (getSelectionState().type !== 'none') {
-        eventSource.once(event_types.CHAT_CHANGED, () => {
-            $('#file_form').trigger('reset');
-        });
-    }
-}
-
-/**
- * @param {JQuery<HTMLElement>} messageBlock Message block element
- * @param {number} messageId Message ID
- * @param {number} fileIndex File index
- */
-async function deleteMessageFile(messageBlock, messageId, fileIndex) {
-    if (isNaN(messageId) || isNaN(fileIndex)) {
-        console.warn('Invalid message ID or file index');
-        return;
-    }
-
-    const confirm = await callGenericPopup('Are you sure you want to delete this file?', POPUP_TYPE.CONFIRM);
-
-    if (confirm !== POPUP_RESULT.AFFIRMATIVE) {
-        return;
-    }
-
-    const message = chat[messageId];
-
-    if (!Array.isArray(message?.extra?.files)) {
-        console.debug('Message has no files');
-        return;
-    }
-
-    if (fileIndex < 0 || fileIndex >= message.extra.files.length) {
-        console.warn('Invalid file index for message');
-        return;
-    }
-
-    const url = message.extra.files[fileIndex]?.url;
-    const updated = updateIn(messageId, ['extra', 'files'], (list) => list.filter((_, i) => i !== fileIndex));
-
-    await chatOpEdit(messageId).catch(error =>
-        console.error('deleteMessageFile: chatOpEdit failed', error));
-    await deleteFileFromServer(url);
-
-    appendMediaToMessage(updated, messageBlock);
-}
-
-/**
- * @param {number} messageId Message ID
- * @param {number} fileIndex File index
- */
-async function viewMessageFile(messageId, fileIndex) {
-    if (isNaN(messageId) || isNaN(fileIndex)) {
-        console.warn('Invalid message ID or file index');
-        return;
-    }
-
-    const message = chat[messageId];
-
-    if (!Array.isArray(message?.extra?.files)) {
-        console.debug('Message has no files');
-        return;
-    }
-
-    if (fileIndex < 0 || fileIndex >= message.extra.files.length) {
-        console.warn('Invalid file index for message');
-        return;
-    }
-
-    const messageFile = message.extra.files[fileIndex];
-
-    if (!messageFile) {
-        console.debug('Message has no file or it is empty');
-        return;
-    }
-
-    await openFilePopup(messageFile);
-}
-
-/**
- * Prompts for a file and attaches it to message `messageId`.
- * @param {number} messageId
- */
-export function embedMessageFile(messageId) {
-    const message = chat[messageId];
-
-    if (!message) {
-        console.warn('Failed to find message with id', messageId);
-        return;
-    }
-
-    $('#embed_file_input')
-        .off('change')
-        .on('change', parseAndUploadEmbed)
-        .trigger('click');
-
-    async function parseAndUploadEmbed(/** @type {JQuery.ChangeEvent} */ e) {
-        if (!(e.target instanceof HTMLInputElement)) return;
-        if (!e.target.files.length) return;
-
-        for (const file of e.target.files) {
-            const isValid = await validateFile(file);
-
-            if (!isValid) {
-                toastr.warning(t`File ${file.name} is not supported.`);
-                $('#file_form').trigger('reset');
-                return;
-            }
-        }
-
-        await populateFileAttachment(message, 'embed_file_input');
-        appendMediaToMessage(chat[messageId], chatElement.children('.mes').filter(`[mesid="${messageId}"]`));
-        await chatOpEdit(messageId).catch(error =>
-            console.error('embedMessageFile: chatOpEdit failed', error));
-    }
 }
 
 class StylesPreference {
@@ -436,15 +184,9 @@ async function migrateAllowGlobalStylesToDb() {
 
 /**
  * Dialog to choose whether a card's styles apply globally or only to its creator's notes.
- * @param {string | null} [character] id of a cached character; defaults to the open chat's
+ * @param {string} id of a cached character
  */
-export async function openGlobalStylesPreferenceDialog(character = null) {
-    if (character === null && selected_group) {
-        toastr.info(t`To change the global styles preference, please select a character individually.`);
-        return;
-    }
-
-    const id = character ?? getCurrentCharacter()?.id ?? null;
+export async function openGlobalStylesPreferenceDialog(id) {
     const preference = new StylesPreference(id);
     const currentValue = preference.exists() ? preference.get() : alwaysAllowsCardStyles();
 
@@ -469,92 +211,6 @@ export async function openGlobalStylesPreferenceDialog(character = null) {
     template.find(currentPreferenceRadio).prop('checked', true);
 
     await callGenericPopup(template, POPUP_TYPE.TEXT, '', { wide: false, large: false });
-
-    const newValue = preference.get();
-    if (newValue !== currentValue && id === getCurrentCharacter()?.id) {
-        $('#rm_button_selected_ch').trigger('click');
-        setGlobalStylesButtonClass(newValue);
-    }
-}
-
-async function checkForCreatorNotesStyles() {
-    if (getSelectionState().type !== 'character') {
-        return;
-    }
-
-    const notes = getCurrentCharacter().data?.creator_notes || getCurrentCharacter().creatorcomment;
-    const { id } = getCurrentCharacter();
-    const styleContents = await getStyleContentsFromMarkdown(notes);
-    if (getCurrentCharacter()?.id !== id) {
-        return;
-    }
-
-    if (!styleContents) {
-        setGlobalStylesButtonClass(null);
-        return;
-    }
-
-    const preference = new StylesPreference(id);
-    const hasPreference = preference.exists();
-    if (!hasPreference) {
-        if (alwaysAllowsCardStyles()) {
-            preference.set(true);
-        } else {
-            const template = $(await renderTemplateAsync('globalStylesPopup'));
-            template.find('textarea').val(styleContents);
-            const confirmResult = await callGenericPopup(template, POPUP_TYPE.CONFIRM, '', {
-                wide: false,
-                large: false,
-                okButton: t`Just to Creator's Notes`,
-                cancelButton: t`Apply to the entire app`,
-            });
-
-            switch (confirmResult) {
-                case POPUP_RESULT.AFFIRMATIVE:
-                    preference.set(false);
-                    break;
-                case POPUP_RESULT.NEGATIVE:
-                    preference.set(true);
-                    break;
-                case POPUP_RESULT.CANCELLED:
-                    preference.set(false);
-                    break;
-            }
-        }
-
-        $('#rm_button_selected_ch').trigger('click');
-    }
-
-    const currentPreference = preference.get();
-    setGlobalStylesButtonClass(currentPreference);
-}
-
-/**
- * @param {boolean|null} state State of the button
- */
-function setGlobalStylesButtonClass(state) {
-    const button = $('#creators_note_styles_button');
-    button.toggleClass('empty', state === null);
-    button.toggleClass('allowed', state === true);
-    button.toggleClass('forbidden', state === false);
-}
-
-/**
- * @param {string} text Markdown text
- * @returns {Promise<string>} The joined contents of all style elements
- */
-async function getStyleContentsFromMarkdown(text) {
-    if (!text) {
-        return '';
-    }
-
-    const values = new MacroValues(openChatMacroScope);
-    await values.requestMacrosIn(text);
-    const notesElement = renderedText(text, cardTextSetup('notes', { values, person: () => null, scope: styleScopeOf('') }));
-    return Array.from(notesElement.querySelectorAll('style'))
-        .filter(s => s.textContent.trim().length > 0)
-        .map(s => s.textContent.trim())
-        .join('\n\n');
 }
 
 const MEDIA_ALLOWED_FOR = 'external_media_allowed_overrides';
@@ -579,104 +235,19 @@ function mediaPreferenceOf(id) {
     return 'global';
 }
 
-/**
- * @param {string} id character avatar or group id
- * @param {'allow' | 'forbid' | 'global'} preference
- */
-function stateMediaPreference(id, preference) {
-    const allowed = entityList(MEDIA_ALLOWED_FOR).filter(value => value !== id);
-    const forbidden = entityList(MEDIA_FORBIDDEN_FOR).filter(value => value !== id);
-    if (preference === 'allow') allowed.push(id);
-    if (preference === 'forbid') forbidden.push(id);
-    setViewState(MEDIA_ALLOWED_FOR, allowed);
-    setViewState(MEDIA_FORBIDDEN_FOR, forbidden);
-}
-
-
-/**
- * Dialog for the open chat's character or group external media preference. The chat is reloaded only if it is
- * still open when the choice is made.
- */
-export async function openExternalMediaOverridesDialog() {
-    const entityId = getCurrentEntityId();
-
-    if (!entityId) {
-        toastr.info(t`No character or group selected`);
-        return;
-    }
-
-    const template = $(await renderTemplateAsync('forbidMedia'));
-    template.find('.forbid_media_global_state_forbidden').toggle(externalMediaForbidden());
-    template.find('.forbid_media_global_state_allowed').toggle(!externalMediaForbidden());
-
-    /** @type {Record<'allow' | 'forbid' | 'global', string>} */
-    const inputs = { allow: '#forbid_media_override_allowed', forbid: '#forbid_media_override_forbidden', global: '#forbid_media_override_global' };
-    template.find(inputs[mediaPreferenceOf(entityId)]).prop('checked', true);
-    for (const [preference, selector] of /** @type {['allow' | 'forbid' | 'global', string][]} */ (Object.entries(inputs))) {
-        template.find(selector).on('input', () => {
-            stateMediaPreference(entityId, preference);
-            if (getCurrentEntityId() === entityId) void reloadCurrentChat();
+/** @param {HTMLElement} element */
+function addCopyToCodeBlocks(element) {
+    for (const block of element.querySelectorAll('pre code')) {
+        const copyButton = document.createElement('i');
+        copyButton.classList.add('fa-solid', 'fa-copy', 'code-copy', 'interactable');
+        copyButton.title = 'Copy code';
+        copyButton.addEventListener('click', event => event.stopPropagation());
+        copyButton.addEventListener('pointerup', async () => {
+            await copyText(block.textContent);
+            toastr.info(t`Copied!`, '', { timeOut: 2000 });
         });
+        block.append(copyButton);
     }
-
-    await callGenericPopup(template, POPUP_TYPE.TEXT, '', { wide: false, large: false });
-}
-
-function getCurrentEntityId() {
-    if (selected_group) {
-        return String(selected_group);
-    }
-
-    return getCurrentCharacter()?.avatar ?? null;
-}
-
-export function isExternalMediaAllowed() {
-    const entityId = getCurrentEntityId();
-    const preference = entityId ? mediaPreferenceOf(entityId) : 'global';
-    if (preference === 'allow') {
-        return true;
-    }
-
-    if (preference === 'forbid') {
-        return false;
-    }
-
-    return !externalMediaForbidden();
-}
-
-/**
- * @param {number} messageId Message ID
- * @param {number} mediaIndex Media index
- * @returns {HTMLElement} Enlarged media element
- */
-function expandMessageMedia(messageId, mediaIndex) {
-    if (isNaN(messageId) || isNaN(mediaIndex)) {
-        console.warn('Invalid message ID or media index');
-        return;
-    }
-
-    /** @type {ChatMessage} */
-    const message = chat[messageId];
-
-    if (!Array.isArray(message?.extra?.media) || message.extra.media.length === 0) {
-        console.warn('Message has no media to expand');
-        return;
-    }
-
-    const mediaAttachment = message.extra.media[mediaIndex];
-    const title = mediaAttachment.title || message.extra.title || '';
-
-    if (!mediaAttachment) {
-        return;
-    }
-
-    if (mediaAttachment.type === MEDIA_TYPE.AUDIO) {
-        console.warn('Audio media cannot be expanded');
-        return;
-    }
-
-    const isVideo = mediaAttachment.type === MEDIA_TYPE.VIDEO;
-    return showMediaLightbox(mediaAttachment.url, title, isVideo);
 }
 
 /**
@@ -685,7 +256,7 @@ function expandMessageMedia(messageId, mediaIndex) {
  * @param {boolean} isVideo
  * @returns {HTMLElement}
  */
-export function showMediaLightbox(url, title = '', isVideo = false) {
+function showMediaLightbox(url, title = '', isVideo = false) {
     let mediaElement;
 
     if (isVideo) {
@@ -784,205 +355,11 @@ export function showMediaLightbox(url, title = '', isVideo = false) {
     return mediaElement;
 }
 
-/**
- * @param {number} messageId Message ID
- * @param {number} mediaIndex Image index
- * @param {JQuery<HTMLElement>} messageBlock Message block element
- */
-async function deleteMessageMedia(messageId, mediaIndex, messageBlock) {
-    if (isNaN(messageId) || isNaN(mediaIndex)) {
-        console.warn('Invalid message ID or media index');
-        return;
-    }
-
-    const deleteUrls = [];
-    const deleteFromServerId = 'delete_media_files_checkbox';
-    let deleteFromServer = true;
-
-    const value = await Popup.show.confirm(t`Delete media from message?`, t`This action can't be undone.`, {
-        okButton: t`Delete one`,
-        cancelButton: false,
-        customButtons: [
-            {
-                text: t`Delete all`,
-                appendAtEnd: true,
-                result: POPUP_RESULT.CUSTOM1,
-            },
-            {
-                text: t`Cancel`,
-                appendAtEnd: true,
-                result: POPUP_RESULT.CANCELLED,
-            },
-        ],
-        customInputs: [
-            {
-                type: 'checkbox',
-                label: t`Also delete files from server`,
-                id: deleteFromServerId,
-                defaultState: true,
-            },
-        ],
-        onClose: (popup) => {
-            deleteFromServer = Boolean(popup.inputResults.get(deleteFromServerId) ?? false);
-        },
-    });
-
-    if (!value) {
-        return;
-    }
-
-    /** @type {ChatMessage} */
-    const message = chat[messageId];
-
-    if (!Array.isArray(message?.extra?.media)) {
-        console.debug('Message has no media');
-        return;
-    }
-
-    if (mediaIndex < 0 || mediaIndex >= message.extra.media.length) {
-        console.warn('Invalid media index for message');
-        return;
-    }
-
-    deleteUrls.push(message.extra.media[mediaIndex].url);
-
-    const extra = { ...message.extra, media: message.extra.media.filter((_, i) => i !== mediaIndex) };
-
-    if (extra.media_index === mediaIndex) {
-        const newIndex = mediaIndex > 0 ? mediaIndex - 1 : 0;
-        extra.media_index = clamp(newIndex, 0, extra.media.length - 1);
-    }
-
-    if (value === POPUP_RESULT.CUSTOM1) {
-        for (const media of extra.media) {
-            deleteUrls.push(media.url);
-        }
-        delete extra.media;
-        delete extra.inline_image;
-        delete extra.title;
-        delete extra.append_title;
-    }
-
-    const updatedMessage = updateIn(messageId, ['extra'], extra);
-
-    if (deleteFromServer) {
-        await deleteMediaBatchFromServer(deleteUrls.filter(Boolean), true);
-    }
-
-    await chatOpEdit(messageId).catch(error =>
-        console.error('deleteMessageMedia: chatOpEdit failed', error));
-    appendMediaToMessage(updatedMessage, messageBlock);
-}
-
-/**
- * @param {number} messageId Message ID
- * @param {JQuery<HTMLElement>} messageBlock Message block element
- * @param {MEDIA_DISPLAY} targetDisplay Target display mode
- */
-async function switchMessageMediaDisplay(messageId, messageBlock, targetDisplay) {
-    if (isNaN(messageId)) {
-        console.warn('Invalid message ID');
-        return;
-    }
-
-    /** @type {ChatMessage} */
-    let message = chat[messageId];
-
-    if (!message) {
-        console.warn('Message not found for ID', messageId);
-        return;
-    }
-
-    const existingExtra = (message.extra && typeof message.extra === 'object') ? message.extra : {};
-    updateMessage(messageId, { extra: { ...existingExtra, media_display: targetDisplay } });
-    message = chat[messageId];
-
-    await chatOpEdit(messageId).catch(error =>
-        console.error('switchMessageMediaDisplay: chatOpEdit failed', error));
-    appendMediaToMessage(message, messageBlock);
-}
-
-/**
- * Deletes multiple media files from the server in a single batch request.
- * @param {string[]} urls Paths to the media files on the server
- * @param {boolean} [silent=false] If true, do not show error messages
- * @returns {Promise<boolean>} True if all media files were deleted, false otherwise.
- */
-async function deleteMediaBatchFromServer(urls, silent = false) {
-    if (urls.length === 0) return true;
-
-    try {
-        const result = await fetch('/api/images/delete', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ paths: urls }),
-        });
-
-        if (!result.ok) {
-            if (!silent) {
-                const error = await result.text();
-                throw new Error(error);
-            }
-            return false;
-        }
-
-        const data = await result.json();
-        return (data.results ?? []).every(entry => entry.ok);
-    } catch (error) {
-        toastr.error(String(error), t`Could not delete image`);
-        console.error('Could not delete image', error);
-        return false;
-    }
-}
-
-/**
- * @param {string} url Path to the file on the server
- * @param {boolean} [silent=false] If true, do not show error messages
- * @returns {Promise<boolean>} True if file was deleted, false otherwise.
- */
-async function deleteFileFromServer(url, silent = false) {
-    try {
-        const result = await fetch('/api/files/delete', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ path: url }),
-        });
-
-        if (!result.ok) {
-            if (!silent) {
-                const error = await result.text();
-                throw new Error(error);
-            }
-            return false;
-        }
-
-        return true;
-    } catch (error) {
-        toastr.error(String(error), t`Could not delete file`);
-        console.error('Could not delete file', error);
-        return false;
-    }
-}
-
-/**
- * @param {FileAttachment} attachment File attachment
- */
-async function openFilePopup(attachment) {
-    const fileText = attachment.text || (await getFileAttachment(attachment.url));
-
-    const modalTemplate = $('<div><pre><code></code></pre></div>');
-    modalTemplate.find('code').addClass('txt hljs').text(fileText);
-    modalTemplate.addClass('file_modal').addClass('textarea_compact').addClass('fontsize90p');
-    addCopyToCodeBlocks(modalTemplate);
-
-    callGenericPopup(modalTemplate, POPUP_TYPE.TEXT, '', { wide: true, large: true });
-}
-
 export function initMessageMediaVolume() {
     const startAtUserVolume = (/** @type {Event} */ event) => {
         const media = event.target;
         if (!(media instanceof HTMLMediaElement) || media.dataset.userVolume !== undefined) return;
-        if (!media.closest('.mes_text, .mes_reasoning, .mes_media_wrapper, .field_preview, .cm-editor, .image_lightbox')) return;
+        if (!media.closest('.mes_text, .mes_reasoning, .field_preview, .cm-editor, .image_lightbox')) return;
         media.dataset.userVolume = '';
         media.volume = mediaVolume();
     };
@@ -1008,10 +385,10 @@ export function isExternalMediaAllowedWith(avatars) {
 }
 
 /**
- * Shows a one-time toast per character or group that external media was blocked, and how to allow it.
+ * Shows a one-time toast that external media was blocked.
  */
 export function warnExternalMediaBlocked() {
-    const warningShownKey = `mediaWarningShown:${getCurrentEntityId()}`;
+    const warningShownKey = 'mediaWarningShown:null';
     if (accountStorage.getItem(warningShownKey) !== null) return;
     const warningToast = toastr.warning(
         t`Use the 'Ext. Media' button to allow it. Click on this message to dismiss.`,
@@ -1025,114 +402,8 @@ export function warnExternalMediaBlocked() {
     accountStorage.setItem(warningShownKey, 'true');
 }
 
-/**
- * @param {number} messageId Message ID
- * @param {JQuery<HTMLElement>} element Message element
- * @param {string} direction Swipe direction
- * @returns {Promise<void>}
- */
-async function onImageSwiped(messageId, element, direction) {
-    const animationClass = 'fa-fade';
-    const messageMedia = element.find('.mes_img, .mes_video');
-
-    // Current image is already animating
-    if (messageMedia.hasClass(animationClass)) {
-        return;
-    }
-
-    const message = chat[messageId];
-    const media = message?.extra?.media;
-
-    if (!message || !Array.isArray(media) || media.length === 0) {
-        console.warn('No media found in the message');
-        return;
-    }
-
-    const currentIndex = getMediaIndex(message);
-    const mediaDisplay = getMediaDisplay(message);
-
-    if (mediaDisplay !== MEDIA_DISPLAY.GALLERY) {
-        console.warn('Image swiping is only supported for gallery media display');
-        return;
-    }
-
-    if (media.length === 1) {
-        console.warn('Only one media item in the message, swiping is not applicable');
-        return;
-    }
-
-    if (direction === SWIPE_DIRECTION.LEFT) {
-        const newIndex = currentIndex === 0 ? media.length - 1 : currentIndex - 1;
-        updateIn(messageId, ['extra', 'media_index'], newIndex);
-    }
-
-    if (direction === SWIPE_DIRECTION.RIGHT) {
-        const newIndex = currentIndex === media.length - 1 ? 0 : currentIndex + 1;
-        updateIn(messageId, ['extra', 'media_index'], newIndex >= media.length ? 0 : newIndex);
-    }
-
-    await chatOpEdit(messageId).catch(error =>
-        console.error('onImageSwiped: chatOpEdit failed', error));
-    appendMediaToMessage(chat[messageId], element);
-}
-
 export function initChatUtilities() {
     migrateAllowGlobalStylesToDb();
-
-    $(document).on('click', '.mes_hide', function () {
-        void hideChatMessageRange(messageIdOf(this), messageIdOf(this), false);
-    });
-
-    $(document).on('click', '.mes_unhide', function () {
-        void hideChatMessageRange(messageIdOf(this), messageIdOf(this), true);
-    });
-
-    $(document).on('click', '.mes_file_delete', async function () {
-        const messageBlock = $(this).closest('.mes');
-        const messageId = Number(messageBlock.attr('mesid'));
-        const fileBlock = $(this).closest('.mes_file_container');
-        const fileIndex = Number(fileBlock.attr('data-index'));
-        await deleteMessageFile(messageBlock, messageId, fileIndex);
-    });
-
-    $(document).on('click', '.mes_file_open', async function () {
-        const messageBlock = $(this).closest('.mes');
-        const messageId = Number(messageBlock.attr('mesid'));
-        const fileBlock = $(this).closest('.mes_file_container');
-        const fileIndex = Number(fileBlock.attr('data-index'));
-        await viewMessageFile(messageId, fileIndex);
-    });
-
-    const fileInput = document.getElementById('file_form_input');
-
-    // Do not change. #attachFile is added by extension.
-    $(document).on('click', '#attachFile', function () {
-        if (!(fileInput instanceof HTMLInputElement)) return;
-        const $fileInput = $(fileInput);
-
-        // Preserve existing files in DataTransfer
-        const dataTransfer = new DataTransfer();
-        for (const file of fileInput.files) {
-            dataTransfer.items.add(file);
-        }
-
-        $fileInput.off('change').on('change', async () => {
-            for (const file of fileInput.files) {
-                if (!Array.from(dataTransfer.files).some(f => isSameFile(f, file))) {
-                    dataTransfer.items.add(file);
-                }
-            }
-
-            fileInput.files = dataTransfer.files;
-            await onFileAttach(fileInput.files);
-        });
-
-        $fileInput.trigger('click');
-    });
-
-    $(document).on('click', '.mes_embed', function () {
-        embedMessageFile(messageIdOf(this));
-    });
 
     $(document).on('click', '.editor_maximize', async function (e) {
         e.preventDefault();
@@ -1156,109 +427,6 @@ export function initChatUtilities() {
         });
     });
 
-    $(document).on('click dblclick', 'body .mes .mes_text, body .mes .mes_reasoning', function (event) {
-        if ($('.mes_editor').length) return;
-        const at = editPosition(/** @type {MouseEvent} */ (event.originalEvent), this);
-        if (at === null) return;
-        const inReasoning = this.classList.contains('mes_reasoning');
-        if (inReasoning) $(this).closest('.mes').find('.mes_reasoning_edit').trigger('click');
-        else void editMessage(messageIdOf(this));
-    });
-
-    $('#creators_note_styles_button').on('click', function (e) {
-        e.stopPropagation();
-        openGlobalStylesPreferenceDialog();
-    });
-
-    /**
-     * @returns {MediaContainerInfo} Information about the media container
-     * @typedef {object} MediaContainerInfo
-     * @property {JQuery<HTMLElement>} messageBlock The closest message block
-     * @property {number} messageId The message ID
-     * @property {JQuery<HTMLElement>} mediaBlock The closest media container block
-     * @property {number} mediaIndex The media index within the message
-     */
-    function getMediaContainerInfo(containerClass = '.mes_media_container') {
-        const messageBlock = $(this).closest('.mes');
-        const messageId = Number(messageBlock.attr('mesid'));
-        const mediaBlock = $(this).closest(containerClass);
-        const mediaIndex = Number(mediaBlock.attr('data-index'));
-        return { messageBlock, messageId, mediaBlock, mediaIndex };
-    }
-    chatElement.on('click', '.mes_img', async function () {
-        const { messageId, mediaIndex } = getMediaContainerInfo.call(this);
-        expandMessageMedia(messageId, mediaIndex);
-    });
     initImageLightbox(showMediaLightbox);
-    chatElement.on('click dblclick', '.mes_text img, .mes_reasoning img, .mes_bias img', onLightboxImageClick);
     $(document).on('click dblclick', '.field_preview img', onLightboxImageClick);
-    chatElement.on('click', '.mes_media_enlarge', async function () {
-        const { messageId, mediaIndex } = getMediaContainerInfo.call(this);
-        expandMessageMedia(messageId, mediaIndex).click();
-    });
-    chatElement.on('click', '.mes_media_delete', async function () {
-        const { messageId, mediaIndex, messageBlock } = getMediaContainerInfo.call(this);
-        await deleteMessageMedia(messageId, mediaIndex, messageBlock);
-    });
-    chatElement.on('click', '.mes_media_list', async function () {
-        const { messageId, messageBlock } = getMediaContainerInfo.call(this);
-        await switchMessageMediaDisplay(messageId, messageBlock, MEDIA_DISPLAY.GALLERY);
-    });
-    chatElement.on('click', '.mes_media_gallery', async function () {
-        const { messageId, messageBlock } = getMediaContainerInfo.call(this);
-        await switchMessageMediaDisplay(messageId, messageBlock, MEDIA_DISPLAY.LIST);
-    });
-    chatElement.on('click', '.mes_img_swipe_left', async function () {
-        const { messageId, messageBlock } = getMediaContainerInfo.call(this);
-        await onImageSwiped(messageId, messageBlock, SWIPE_DIRECTION.LEFT);
-    });
-    chatElement.on('click', '.mes_img_swipe_right', async function () {
-        const { messageId, messageBlock } = getMediaContainerInfo.call(this);
-        await onImageSwiped(messageId, messageBlock, SWIPE_DIRECTION.RIGHT);
-    });
-
-    $('#file_form').on('reset', function () {
-        $('#file_form').addClass('displayNone');
-    });
-
-    document.getElementById('chat_box').addEventListener('paste', async function (event) {
-        if (event.clipboardData.files.length === 0) {
-            return;
-        }
-
-        event.preventDefault();
-        event.stopPropagation();
-
-        await handleFileAttach(Array.from(event.clipboardData.files));
-    }, { capture: true });
-
-    new DragAndDropHandler('#form_sheld', async (files) => {
-        await handleFileAttach(files);
-    });
-
-    /**
-     * @param {File[]} files Files to attach
-     * @returns {Promise<void>}
-     */
-    async function handleFileAttach(files) {
-        if (!(fileInput instanceof HTMLInputElement)) return;
-
-        // Workaround for Firefox: Use a DataTransfer object to indirectly set fileInput.files
-        const dataTransfer = new DataTransfer();
-        for (const file of fileInput.files) {
-            dataTransfer.items.add(file);
-        }
-
-        // Preserve existing non-duplicate files in the input
-        for (const file of files) {
-            if (!Array.from(dataTransfer.files).some(f => isSameFile(f, file))) {
-                dataTransfer.items.add(file);
-            }
-        }
-
-        fileInput.files = dataTransfer.files;
-        await onFileAttach(fileInput.files);
-    }
-
-    eventSource.on(event_types.CHAT_CHANGED, checkForCreatorNotesStyles);
 }

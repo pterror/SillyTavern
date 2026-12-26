@@ -2,7 +2,6 @@ import { describe, test, expect, jest, beforeEach, beforeAll, mock } from 'bun:t
 
 global.toastr = { warning: jest.fn(), error: jest.fn() };
 
-const getCurrentCharacterMock = jest.fn(() => undefined);
 const getTagsListMock = jest.fn(() => []);
 
 /** @type {{avatar: string, name: string}[]} */
@@ -25,7 +24,6 @@ mock.module('../public/lib.js', () => ({
 
 mock.module('../public/script.js', () => ({
     animation_duration: 0,
-    getCurrentCharacter: getCurrentCharacterMock,
     processDroppedFiles: jest.fn(),
     user_avatar: '',
 }));
@@ -62,11 +60,6 @@ mock.module('../public/scripts/popup.js', () => ({
 
 mock.module('../public/scripts/tags.js', () => ({
     getTagsList: getTagsListMock,
-}));
-
-mock.module('../public/scripts/group-chats.js', () => ({
-    groupsStore: { get: jest.fn(), has: jest.fn(), onChange: jest.fn(() => () => {}) },
-    selected_group: null,
 }));
 
 mock.module('../public/scripts/i18n.js', () => ({
@@ -106,7 +99,6 @@ function setCharacters(list, tagsByAvatar = {}) {
 
 beforeEach(() => {
     jest.clearAllMocks();
-    getCurrentCharacterMock.mockReturnValue(undefined);
     setCharacters([]);
 });
 
@@ -115,29 +107,29 @@ describe('findChar() name/avatar resolution', () => {
         const alice = { avatar: 'alice.png', name: 'Not Alice At All' };
         setCharacters([alice]);
 
-        expect(findChar({ name: 'alice.png', preferCurrentChar: false })).toBe(alice);
+        expect(findChar({ name: 'alice.png' })).toBe(alice);
     });
 
     test('resolves avatar without the .png suffix', () => {
         const alice = { avatar: 'alice.png', name: 'Alice' };
         setCharacters([alice]);
 
-        expect(findChar({ name: 'alice', preferCurrentChar: false })).toBe(alice);
+        expect(findChar({ name: 'alice' })).toBe(alice);
     });
 
     test('matches names ignoring case and accents by default', () => {
         const zoe = { avatar: 'zoe.png', name: 'Zoé' };
         setCharacters([zoe]);
 
-        expect(findChar({ name: 'ZOE', preferCurrentChar: false })).toBe(zoe);
+        expect(findChar({ name: 'ZOE' })).toBe(zoe);
     });
 
     test('requires an exact match when insensitive is false', () => {
         const zoe = { avatar: 'zoe.png', name: 'Zoé' };
         setCharacters([zoe]);
 
-        expect(findChar({ name: 'ZOE', insensitive: false, preferCurrentChar: false })).toBeNull();
-        expect(findChar({ name: 'Zoé', insensitive: false, preferCurrentChar: false })).toBe(zoe);
+        expect(findChar({ name: 'ZOE', insensitive: false })).toBeNull();
+        expect(findChar({ name: 'Zoé', insensitive: false })).toBe(zoe);
     });
 
     test('warns (quiet=false) and returns the first match on ambiguous name matches', () => {
@@ -145,7 +137,7 @@ describe('findChar() name/avatar resolution', () => {
         const b = { avatar: 'b.png', name: 'Dup' };
         setCharacters([a, b]);
 
-        const result = findChar({ name: 'Dup', preferCurrentChar: false });
+        const result = findChar({ name: 'Dup' });
         expect(result).toBe(a);
         expect(global.toastr.warning).toHaveBeenCalledTimes(1);
     });
@@ -156,7 +148,7 @@ describe('findChar() name/avatar resolution', () => {
         setCharacters([a, b]);
         const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
-        const result = findChar({ name: 'Dup', preferCurrentChar: false, quiet: true });
+        const result = findChar({ name: 'Dup', quiet: true });
         expect(result).toBe(a);
         expect(global.toastr.warning).not.toHaveBeenCalled();
         expect(warnSpy).toHaveBeenCalled();
@@ -165,7 +157,7 @@ describe('findChar() name/avatar resolution', () => {
 
     test('returns null when nothing matches', () => {
         setCharacters([{ avatar: 'a.png', name: 'A' }]);
-        expect(findChar({ name: 'nope', preferCurrentChar: false })).toBeNull();
+        expect(findChar({ name: 'nope' })).toBeNull();
     });
 });
 
@@ -178,14 +170,14 @@ describe('findChar() tag conjunction (filteredByTags)', () => {
             'one.png': ['red'],
         });
 
-        expect(findChar({ filteredByTags: ['red', 'round'], preferCurrentChar: false })).toBe(both);
+        expect(findChar({ filteredByTags: ['red', 'round'] })).toBe(both);
     });
 
     test('skips an exact avatar match that fails the tag filter', () => {
         const target = { avatar: 'target.png', name: 'Target' };
         setCharacters([target], { 'target.png': ['blue'] });
 
-        expect(findChar({ name: 'target.png', filteredByTags: ['red'], preferCurrentChar: false })).toBeNull();
+        expect(findChar({ name: 'target.png', filteredByTags: ['red'] })).toBeNull();
     });
 
     test('combines the tag filter with name matching', () => {
@@ -196,38 +188,9 @@ describe('findChar() tag conjunction (filteredByTags)', () => {
             'wrong.png': ['blue'],
         });
 
-        expect(findChar({ name: 'Shared', filteredByTags: ['red'], preferCurrentChar: false })).toBe(match);
+        expect(findChar({ name: 'Shared', filteredByTags: ['red'] })).toBe(match);
     });
 
-});
-
-describe('findChar() preferCurrentChar', () => {
-    test('prefers the current character over other name matches when both match', () => {
-        getCurrentCharacterMock.mockReturnValue({ avatar: 'current.png' });
-        const current = { avatar: 'current.png', name: 'Shared' };
-        const other = { avatar: 'other.png', name: 'Shared' };
-        setCharacters([current, other]);
-
-        expect(findChar({ name: 'Shared' })).toBe(current);
-    });
-
-    test('falls through to the general name scan when the current character does not match', () => {
-        getCurrentCharacterMock.mockReturnValue({ avatar: 'current.png' });
-        const current = { avatar: 'current.png', name: 'CurrentName' };
-        const other = { avatar: 'other.png', name: 'OtherName' };
-        setCharacters([current, other]);
-
-        expect(findChar({ name: 'OtherName' })).toBe(other);
-    });
-
-    test('respects the tag filter', () => {
-        getCurrentCharacterMock.mockReturnValue({ avatar: 'current.png' });
-        const current = { avatar: 'current.png', name: 'Shared' };
-        const other = { avatar: 'other.png', name: 'Shared' };
-        setCharacters([current, other], { 'current.png': ['blue'], 'other.png': ['red'] });
-
-        expect(findChar({ name: 'Shared', filteredByTags: ['red'] })).toBe(other);
-    });
 });
 
 describe('findCharAsync()', () => {
@@ -239,20 +202,10 @@ describe('findCharAsync()', () => {
         global.fetch = jest.fn(async () => ({ ok: status >= 200 && status < 300, status, json: async () => body }));
     }
 
-    test('prefers the current character without a server request', async () => {
-        const current = { avatar: 'cur.png', name: 'Cur' };
-        setCharacters([current]);
-        getCurrentCharacterMock.mockReturnValue(current);
-        serverResponds(200, { ids: ['other.png'], capped: false });
-
-        expect(await findCharAsync({ name: 'Cur' })).toBe(current);
-        expect(global.fetch).not.toHaveBeenCalled();
-    });
-
     test('resolves the first server match', async () => {
         serverResponds(200, { ids: ['a.png'], capped: false });
 
-        const found = await findCharAsync({ name: 'Sam', insensitive: false, filteredByTags: ['Hero'], preferCurrentChar: false });
+        const found = await findCharAsync({ name: 'Sam', insensitive: false, filteredByTags: ['Hero'] });
         expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ name: 'Sam', allowAvatar: true, insensitive: false, tags: ['Hero'] });
         expect(repositoryFullMock).toHaveBeenCalledWith('a.png');
         expect(found).toEqual({ avatar: 'a.png', name: 'name of a.png' });

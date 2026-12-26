@@ -147,11 +147,6 @@ module.exports = {
             // Files clean under tsconfig.chat-strict.json; type-aware rules catch nullable/string/number used as booleans.
             // Kept to a list because the type-aware parser is slow.
             files: [
-                'public/scripts/node-identity.js',
-                'public/scripts/metadata-store.js',
-                'public/scripts/node-navigation.js',
-                'public/scripts/generation.js',
-                'public/scripts/chat-store.js',
                 'src/chat-completion-generation-input.js',
                 'src/text-completion-generation-input.js',
                 'src/endpoints/chats.js',

@@ -6,7 +6,6 @@ import { POPUP_TYPE, callGenericPopup } from '../popup.js';
 import { t } from '../i18n.js';
 import { renderTemplateAsync } from '../templates.js';
 import { postCarryingSettings } from '../settings-carrier.js';
-import { chatMacroScope } from '../metadata-store.js';
 
 /** Asks for a repo (templates/tabbyDownloader.html) and has the server download it into TabbyAPI. */
 export async function downloadTabbyModel() {
@@ -30,7 +29,7 @@ export async function downloadTabbyModel() {
     }
     toastr.info(t`Downloading. Check the Tabby console for progress reports.`);
     try {
-        const response = await postCarryingSettings('/api/backends/text-completions/tabby/download', { ...chatMacroScope(), ...params });
+        const response = await postCarryingSettings('/api/backends/text-completions/tabby/download', params);
         if (response.status === 403) {
             toastr.error(t`The provided key has invalid permissions. Please use an admin key for downloading.`);
             return;

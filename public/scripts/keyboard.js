@@ -11,16 +11,8 @@ const interactableSelectors = [
     '.paginationjs-pages li a',
     '.group_select, .character_select, .bogus_folder_select',
     '.tag .tag_remove',
-    '#options a',
-    '.mes_buttons .mes_button',
-    '.extraMesButtons>div:not(.mes_button)',
-    '.swipe_left, .swipe_right',
     '.select2_choice_clickable+span.select2-container .select2-selection__choice__display',
     '.avatar_load_preview',
-    '.select_chat_block',
-    '.select_chat_block .exportChatButton',
-    '.select_chat_block .PastChat_cross',
-    '.select_chat_block .renameChatButton',
 ];
 
 export const INTERACTABLE_CONTROL_CLASS = 'interactable';

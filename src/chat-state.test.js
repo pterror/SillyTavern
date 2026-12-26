@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterAll, test } from 'bun:test';
 
-import { baselineAfter, baselineOf, metadataChanges, replaceInPlace } from '../public/scripts/state-sync.js';
 import { chatLibrary, says, userSays } from './chat-test-library.js';
 import { lorebookKey, lorebookValue, presentKey } from './held.js';
 import { TYPE } from './library-codes.js';
@@ -150,33 +149,4 @@ test('a continued reply adds its changes to those it made', async () => {
     const before = await nextIds();
     assert.equal((await edit(r, { content: hers(''), changes: [{ key: 'gold', value: 3 }] })).rejected.length, 1);
     assert.equal((await nextIds()).change, before.change, 'a rejected edit changes nothing held');
-});
-
-test('two pages that each save what they changed keep both', async () => {
-    const { at, state, hold } = await open();
-    const page = async () => {
-        /** @type {Record<string, any>} */
-        const metadata = {};
-        replaceInPlace(metadata, await state());
-        return { metadata, baseline: baselineOf(metadata) };
-    };
-    const save = async (/** @type {Awaited<ReturnType<typeof page>>} */ p, /** @type {typeof tabA} */ actor) => {
-        const changes = metadataChanges(p.metadata, p.baseline);
-        if (!changes) return;
-        await hold(at, changes.set, changes.unset, actor);
-        p.baseline = baselineAfter(p.baseline, changes);
-    };
-    await hold(at, { note: 'n', hp: 3, mp: 1 });
-    const [a, b] = [await page(), await page()];
-    a.metadata.hp = 4;
-    delete a.metadata.mp;
-    b.metadata.gold = 7;
-    b.metadata.note = 'm';
-    await save(a, tabA);
-    await save(b, tabB);
-    assert.deepEqual(await state(), { note: 'm', hp: 4, gold: 7 });
-    const before = await nextIds();
-    await save(a, tabA);
-    await save(b, tabB);
-    assert.deepEqual(await nextIds(), before);
 });
