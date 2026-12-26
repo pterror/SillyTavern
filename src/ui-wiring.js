@@ -556,7 +556,7 @@ const repliesPorts = {
         const { chats } = await userStore(directoriesOf(user), user.handle);
         const found = await chats.readItemization({ node_id: message });
         if (!found) throw new Refused('No prompt is kept for this message.');
-        return found.entry;
+        return /** @type {import('@st/replies/protocol').Itemization} */ (/** @type {unknown} */ (found.entry));
     },
     quiet: (context, asked) => rememberingKoboldFlavors(context.user, () => quietReply(context, asked, generateTurn)),
     automatic: {
@@ -929,6 +929,11 @@ const personas = personasFeature(personaPorts({
             return isSaidInChat && String(id) !== character ? writePersona(context, { from: 'default', to: 'here' }, character) : null;
         },
     },
+    place: (context, character, { position, depth, role }) => settingsPorts.write(context, character, { from: 'default', to: 'character' }, /** @type {[string, unknown][]} */ ([
+        ['persona/description_position', position],
+        ['persona/description_depth', depth],
+        ['persona/description_role', role],
+    ]).filter(([, value]) => value !== undefined)),
     range: context => settings.tabRange(context),
     async sortOrder(context) {
         const { values } = await settingsPorts.view(context, await settingsPorts.characterOf(context), /** @type {import('@st/settings/protocol').LevelRange} */ (FULL_RANGE));

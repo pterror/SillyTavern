@@ -65,6 +65,17 @@ export const actions = {
     'personas.use': v.object({ character }),
     // At the range's top level.
     'personas.unset': v.object({}),
+    // Changes only what is given. The description's place is stated on the character, so it holds wherever they are played.
+    'personas.change': v.object({
+        character,
+        title: v.optional(v.string()),
+        description: v.optional(v.string()),
+        position: v.optional(v.picklist(POSITIONS)),
+        depth: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+        role: v.optional(v.picklist(ROLES)),
+    }),
+    // Renames whom the user plays; for a user who plays nobody, makes a persona of that name to play.
+    'personas.nameUser': v.object({ name: v.pipe(v.string(), v.trim(), v.nonEmpty()) }),
     // Outcome: a `Backup` of the Personas list.
     'personas.backup': v.object({}),
     // Outcome: `Restored`.

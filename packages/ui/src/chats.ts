@@ -26,8 +26,6 @@ import { attachable } from './file-text.ts';
 // What the chat page gets from the other features and from old code, and its actions as the window's commands.
 
 export type OldChats = {
-    /** A route old code asks, as the active tab. */
-    post(path: string, body: unknown): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>;
     /** Resolves once the server has the settings changed so far, which old code sends after a delay. */
     settingsStored(): Promise<void>;
 };

@@ -57,8 +57,8 @@ One connection per window carries operations, answers and changes, both ways.
 
 ## Order
 
-1. One connection with ids for changes and noticing silence, under the current views and actions. Each action also gets
-   its own HTTP endpoint, in place of `POST /api/ui/action` and `/api/ui/query`.
+1. One connection with ids for changes and noticing silence, under the current views, actions and queries. Each also gets
+   its own HTTP endpoint for scripts, in place of `POST /api/ui/action` and `/api/ui/query`.
 2. What a device keeps across reloads, and resuming from what it has. Built for chats.
 3. Operations that use each other's answers.
 4. Pending changes for the whole page, not control by control.

@@ -16,19 +16,6 @@ const tabsOldPage = {
     released: session => forgetViewSession(session),
 };
 
-/** @type {import('/ui/entry.js').StartOptions['chats']['post']} */
-async function post(path, body) {
-    try {
-        const response = await fetch(path, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
-        const value = await response.json().catch(() => null);
-        if (response.ok) return { ok: true, value };
-        return { ok: false, error: value?.error?.message ?? t`The server answered with an error (${response.status}).` };
-    } catch (error) {
-        console.error(`${path} failed:`, error);
-        return { ok: false, error: t`The server couldn't be reached.` };
-    }
-}
-
 /**
  * @param {{ settingsStored: () => Promise<void>, presets:import('/ui/entry.js').StartOptions['presets'], tagManager: import('/ui/entry.js').StartOptions['tagManager'] }} options
  */
@@ -45,7 +32,7 @@ export function startNewUi({ settingsStored, presets, tagManager }) {
         tabs: tabsOldPage,
         characters: charactersPage,
         characterEditor: characterEditorPage,
-        chats: { post, settingsStored },
+        chats: { settingsStored },
         characterDeletion: characterDeletionOldPage,
         personas: {
             async create(name, image) {

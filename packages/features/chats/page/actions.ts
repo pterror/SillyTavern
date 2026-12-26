@@ -429,11 +429,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'message.attach',
         label: text`Attach files`,
         icon: 'image',
-        run: async (page, message) => {
-            const files = await chooseFiles({ accept: '', multiple: true });
-            const added = await Promise.all(files.map(page.storeFile));
-            if (added.length > 0) await page.reattach(message, (now) => [...now, ...added]);
-        },
+        run: async (page, message) => page.attachTo(message, await chooseFiles({ accept: '', multiple: true })),
     }),
     ...fromHere({
         id: 'notes',

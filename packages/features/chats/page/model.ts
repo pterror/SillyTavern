@@ -106,9 +106,29 @@ export function chatPage(options: {
             at: message,
             send: (way) => client.send('messages.edit', { history, edits: [{ message, ...patch }], ...way }),
         });
-    /** `waits`: it goes with what is being written. */
-    const storedFile = async (file: ChosenFile, waits: boolean) =>
-        (await done(client.send('chats.attach', { history, waits }, await ports.attachable(file)))) as Attached;
+    /**
+     * Stores each in turn. One that can't be is left out; `failed` says why, by name. `waits`: they go with what is
+     * being written.
+     */
+    const storedFiles = async (files: readonly ChosenFile[], waits: boolean) => {
+        const stored: Attached[] = [];
+        let failed: Text | null = null;
+        for (const file of files) {
+            try {
+                // oxlint-disable-next-line no-await-in-loop -- in the order chosen
+                const upload = await ports.attachable(file);
+                // oxlint-disable-next-line no-await-in-loop -- in the order chosen
+                stored.push((await done(client.send('chats.attach', { history, waits }, upload))) as Attached);
+            } catch (error) {
+                const why = text`${file.name as Data}: ${textOf(error)}`;
+                failed = failed === null ? why : text`${failed} ${why}`;
+            }
+        }
+        return { stored, failed };
+    };
+    /** Makes `next` of what is attached to a stored message all that is. */
+    const reattach = (message: Message & { message: string }, next: (now: Attached[]) => Attached[]) =>
+        change(message.message, { extra: extraOf(next(attachedTo(message.extra))) });
     const changes = lineChanges({ client, line, done, offerUndo, questions });
     const voices = chatVoices(line, options.tab, changes.loadsOutside);
 
@@ -384,19 +404,18 @@ export function chatPage(options: {
             setOpened(null);
         },
         attached,
-        /** Stores a file, to be attached to a stored message. */
-        storeFile: (file: ChosenFile) => storedFile(file, false),
+        async attachTo(message: Message & { message: string }, files: readonly ChosenFile[]) {
+            const { stored, failed } = await storedFiles(files, false);
+            if (stored.length > 0) await reattach(message, (now) => [...now, ...stored]);
+            if (failed !== null) throw failed;
+        },
         /** Attaches to what is being written. */
         async attach(files: readonly ChosenFile[]) {
-            for (const file of files) {
-                // oxlint-disable-next-line no-await-in-loop -- in the order chosen
-                await storedFile(file, true);
-            }
+            const { failed } = await storedFiles(files, true);
+            if (failed !== null) throw failed;
         },
         unattach: (one: Attached) => unattach([one]),
-        /** Makes `next` of what is attached to a stored message all that is. */
-        reattach: (message: Message & { message: string }, next: (now: Attached[]) => Attached[]) =>
-            change(message.message, { extra: extraOf(next(attachedTo(message.extra))) }),
+        reattach,
         isWritingForUser: () => forUser().some(({ error }) => error === null),
         /** Why the user's next message couldn't be written for them. */
         forUserFailure: (): Data | null => forUser().find(({ error }) => error !== null)?.error ?? null,

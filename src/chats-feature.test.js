@@ -225,9 +225,9 @@ test('a file is stored in one go, as text or as a picture, and waits where the t
     const t = tab();
     await t.act('chats.start', only(await character('Mia')));
     const { history } = t;
-    const attach = (/** @type {string} */ name, /** @type {string} */ type, /** @type {boolean} */ waits) => {
+    const attach = (/** @type {string} */ name, /** @type {string} */ type, /** @type {boolean} */ waits, content = `in ${name}`) => {
         const at = path.join(directories.root, `upload-${crypto.randomUUID()}`);
-        fs.writeFileSync(at, `in ${name}`);
+        fs.writeFileSync(at, content, 'latin1');
         return t.act('chats.attach', { history, waits }, { path: at, name, type, size: fs.statSync(at).size });
     };
     const read = (/** @type {{ entry: { url: string } }} */ { entry }) => fs.readFileSync(path.join(directories.root, entry.url), 'utf8');
@@ -237,6 +237,7 @@ test('a file is stored in one go, as text or as a picture, and waits where the t
     assert.deepEqual([clip.list, clip.entry.type, clip.entry.title, read(clip)], ['media', 'video', 'clip.mp4', 'in clip.mp4']);
     assert.deepEqual((await t.box()).files, [notes], 'only what is to wait does');
     await assert.rejects(attach('page.html', 'image/svg+xml', true), /can't be shown/);
+    await assert.rejects(attach('broken.png', 'image/png', true, '\x89PNG\r\n\x1a\n\0\0\0\x02IHDRxx\0\0\0\0'), /can't be read/);
 });
 
 test('what the states of a line change is told in order, without what changes nothing', async () => {
@@ -847,4 +848,25 @@ test('the styles of those present apply once the user allows them', async () => 
     assert.match((await t.cardStyles()).css, /^[^{}]+{[^{}]*}$/, 'only hers');
     await lib.setAllowGlobalStyles(BigInt(eve.id), false);
     assert.deepEqual(await t.cardStyles(), { css: '' });
+});
+
+test('what a card\'s styles load from other sites goes by the tab\'s own setting, and by the choice for the character first', async () => {
+    const card = { spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'StyledHal', creator_notes: '<style>.hal { background: url(https://elsewhere.example/a.png); color: red; }</style>', extensions: {} } };
+    const { id } = await lib.writeCard({ avatar: 'StyledHal.png' }, JSON.stringify(card));
+    await lib.setAllowGlobalStyles(id, true);
+    const t = tab();
+    const other = tab();
+    for (const each of [t, other]) await each.act('chats.start', only(String(id)));
+    const loads = async (/** @type {typeof t} */ of) => (await of.cardStyles()).css.includes('elsewhere.example');
+    const state = (/** @type {typeof t} */ of, /** @type {Record<string, unknown>} */ set) => writePlace(store, { level: 'tab', id: of.session }, { set }, { actor: null });
+    for (const forbids of [false, true]) {
+        await state(t, { forbid_external_media: forbids });
+        await state(other, { forbid_external_media: !forbids });
+        assert.deepEqual([await loads(t), await loads(other)], [!forbids, forbids]);
+    }
+    await state(t, { external_media_allowed_overrides: ['StyledHal.png'] });
+    assert.equal(await loads(t), true);
+    await state(t, { forbid_external_media: false, external_media_forbidden_overrides: ['StyledHal.png'] });
+    assert.equal(await loads(t), false);
+    assert.match((await t.cardStyles()).css, /color: red/);
 });

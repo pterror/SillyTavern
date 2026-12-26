@@ -201,7 +201,7 @@ export type StartOptions = {
             writeUses: (uses: Record<string, boolean>) => void,
         ): { input: InputPorts; tags: AssignedPorts; refresh(): void; stop(): void };
     };
-    personas: Omit<PersonasOldPage, 'post'>;
+    personas: PersonasOldPage;
     containers: {
         backgroundLayer: HTMLElement;
         backgroundAnimation: HTMLElement;
@@ -818,7 +818,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
             const tab = useTab();
             return toElement(
                 viewOf(Personas, {
-                    old: { post: options.chats.post, ...options.personas },
+                    old: options.personas,
                     characters: {
                         rename: options.characterEditor.actions.rename,
                         duplicate: options.characterEditor.actions.duplicate,
@@ -1161,7 +1161,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
         },
         characterActions: characters.run,
         listCharacter,
-        personas: personasCompat(client, options.chats.post),
+        personas: personasCompat(client),
         presets,
         characterLists: {
             // Mounts in page-tab `session`, or the old page's session if omitted. Call the result's `dispose` to unmount.
