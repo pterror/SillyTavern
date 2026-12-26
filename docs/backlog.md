@@ -3,11 +3,16 @@
 The goal is to get rid of the old UI, of loading whole things, and of upstream's ideas. Architecture first, quality later.
 
 1. The engine without napi: done.
-2. The new data ([data.md](design/data.md)): in progress.
-3. The importers as modules: one per format, file ↔ stored things, and nothing else knows a foreign format. The first piece of the modules design (`git show 362049b6f:docs/design/modules.md`), which the user called "nicely general but not the everything app i wanted". Its other pieces (backends, conditions, books, text transforms, commands, settings) are each pulled out when their area is reworked, never as a project of their own. The order is Claude's choice ("up to u").
+2. The new data ([data.md](design/data.md)): converted and switched on December 26. Leftovers below.
+3. The importers as modules: one per format, file ↔ stored things, and nothing else knows a foreign format. The first piece of the modules design (`git show 362049b6f:docs/design/modules.md`), which the user called "nicely general but not the everything app i wanted". Its other pieces (backends, conditions, books, text transforms, commands, settings) are each pulled out when their area is reworked, never as a project of their own. Independent of step 4, so they can run in parallel. Entry numbers (`uid`) leave the store with it: only upstream's files need them.
 4. Every page rebuilt on the new data, loading only what it shows, with the old code deleted along with it. What each page needs, and what comes later, is in [pages.md](design/pages.md).
 
-The four drawers left in the top bar come first in step 4, with the bar.
+Step 4 in order (Claude's choice, "up to u"):
+
+1. Slow page load.
+2. The four drawers left in the top bar, the bar, and their old CSS.
+3. The kit, which the user calls "poisoned still" (December 26): the `@scope` fences, `data-kit`, the `--SmartTheme*` variables, icons built around old stylesheets. After the old UI, because next to it a cleaned kit would be poisoned again.
+4. Loading states (skeletons instead of "Loading…"), starting with the chat page, then the remaining pages.
 
 Fixing something on an old page that step 4 replaces is not a task.
 
