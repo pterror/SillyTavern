@@ -134,11 +134,8 @@ export function Original(props: { editing: Editing; field: TextField }) {
         if (!result.ok) throw text`Not saved: ${result.error as Data}`;
     };
     return (
-        <Switch
-            label={text`Include the default prompt first ({{original}})`}
-            value={leading()}
-            disabled={elsewhere()}
-            onChange={toggle}
-        />
+        <Field label={text`Include the default prompt first ({{original}})`}>
+            <Switch value={leading()} disabled={elsewhere()} onChange={toggle} />
+        </Field>
     );
 }

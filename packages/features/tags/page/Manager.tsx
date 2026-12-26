@@ -99,11 +99,9 @@ function Detail(props: {
                     options={FOLDER_OPTIONS}
                     onChange={(folder) => props.edit({ folder: folder as Folder })}
                 />
-                <Switch
-                    label={text`Show on character cards`}
-                    value={!props.row.hidden}
-                    onChange={(shown) => props.edit({ hidden: !shown })}
-                />
+                <Field label={text`Show on character cards`}>
+                    <Switch value={!props.row.hidden} onChange={(shown) => props.edit({ hidden: !shown })} />
+                </Field>
                 <Field
                     label={text`Public by default`}
                     help={text`A public tag is written into the card when you export a character; a personal one stays yours. Each character follows this unless you switch the tag on that character.`}
