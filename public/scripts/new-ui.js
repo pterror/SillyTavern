@@ -2,11 +2,9 @@ import { start } from '/ui/entry.js';
 import { newUi, newUiStarted, setNewUi } from './new-ui-page.js';
 import { t } from './i18n.js';
 import { connected } from './request-headers.js';
-import { copyText, ensureImageFormatSupported } from './utils.js';
-import { countWithConnection, getTokenizerState } from './tokenizers.js';
-import { applyServerGreetings, getRequestHeaders, name1, uncoverSheld } from '../script.js';
-import { confirmsDelete } from './power-user.js';
-import { shouldSendOnEnter } from './RossAscends-mods.js';
+import { ensureImageFormatSupported } from './utils.js';
+import { countWithConnection } from './tokenizers.js';
+import { getRequestHeaders, name1, uncoverSheld } from '../script.js';
 import { forgetViewSession } from './view-state.js';
 import { charactersPage } from './characters-page.js';
 import { characterDeletionOldPage } from './character-deletion.js';
@@ -15,19 +13,11 @@ import { messageVoiceOf } from './chat-text/message-drawing.js';
 import { characterEditorPage } from './character-editor-page.js';
 import { attachmentRefusal, storeAttachment } from './chats.js';
 import { sendGeneration, wholeReplyOf } from './generation-request.js';
-import { schemaOf } from './setting-schemas.js';
 
 /** @type {import('/ui/entry.js').StartOptions['tabs']} */
 const tabsOldPage = {
     shown: uncoverSheld,
     released: session => forgetViewSession(session),
-};
-
-/** @type {import('/ui/entry.js').StartOptions['swipes']} */
-const swipesOldPage = {
-    tokenizer: getTokenizerState,
-    confirmRemove: confirmsDelete,
-    greetingsChanged: card => applyServerGreetings(card.avatar, card),
 };
 
 /** @type {import('/ui/entry.js').StartOptions['chats']['query']} */
@@ -115,14 +105,12 @@ export function startNewUi({ messages, settingsStored, worldbuilding, presets, t
         characters: charactersPage,
         characterEditor: characterEditorPage,
         chats: {
-            query, post, importFile, attach, copy: copyText, sendsOnEnter: shouldSendOnEnter, suggesting: messages.suggesting, settingsStored, cardStyles: messages.cardStyles,
+            query, post, importFile, attach, settingsStored, cardStyles: messages.cardStyles,
             async generated(body) {
                 await settingsStored();
                 return generated(body);
             },
-            settingLabel: setting => schemaOf(setting)?.label ?? null,
         },
-        swipes: swipesOldPage,
         userText(host, voice) {
             const message = messageVoiceOf(voice);
             return message ? messages.reader(host, message) : userTextReader(host, voice);

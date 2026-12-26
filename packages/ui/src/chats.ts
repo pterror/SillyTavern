@@ -13,11 +13,13 @@ import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import { RUNNING_VIEW } from '@st/replies/protocol';
 import type { RunningView } from '@st/replies/protocol';
+import { labelOfSetting } from '@st/settings/protocol';
 import { Swipes } from '@st/swipes/page';
 import type { OldPage as SwipesOldPage, SeenLists } from '@st/swipes/page';
 import { characterFinder } from '@st/recent-history/page';
 import type { TabsCompat } from '@st/tabs/page';
 import type { OpenedHow } from './character-actions.ts';
+import { copyText } from './copy.ts';
 
 // What the chat page gets from the other features and from old code, and its actions as the window's commands.
 
@@ -44,13 +46,6 @@ export type OldChats = {
     settingsStored(): Promise<void>;
     /** The CSS of the `<style>` in the creator's notes of the card with `avatar`, for the whole app. */
     cardStyles(avatar: string, notes: string): string;
-    copy(text: string): Promise<void>;
-    /** Whether Enter in the text box sends, by the user's setting for this device. */
-    sendsOnEnter(): boolean;
-    /** Whether the editor in focus shows suggestions, which take Enter, Escape and the arrow keys. */
-    suggesting(): boolean;
-    /** What a setting is called; null for one that isn't known. */
-    settingLabel(setting: string): Text | null;
 };
 
 const said = (error: string): Text => text`${error as Data}`;
@@ -156,7 +151,7 @@ export function chatPorts(options: {
     lorebooks: ChatPorts['lorebooks'];
     /** Resolves to the failure, or null. */
     editCharacter: (character: string) => Promise<string | null>;
-    swipes: { old: Pick<SwipesOldPage, 'tokenizer' | 'confirmRemove' | 'copy'>; seen: SeenLists };
+    swipes: { old: Pick<SwipesOldPage, 'confirmRemove' | 'copy'>; seen: SeenLists };
     unconfirmed: ChatPorts['unconfirmed'];
     isTabOpen: ChatPorts['isTabOpen'];
 }): ChatPorts {
@@ -186,7 +181,6 @@ export function chatPorts(options: {
                               ? Promise.resolve()
                               : show({ greeting: { speaker: card.character, id: card.id } }),
                     remove: (_place, _index, nodeId) => remove(nodeId),
-                    greetingsChanged: () => {},
                     reordered: () => {},
                 },
                 seen: options.swipes.seen,
@@ -234,7 +228,7 @@ export function chatPorts(options: {
             const failure = await options.editCharacter(character);
             if (failure !== null) throw said(failure);
         },
-        settingLabel: old.settingLabel,
+        settingLabel: labelOfSetting,
         undoDelete: (client, history, { binned, cut }) => client.send('bin.undoMessages', { history, binned, cut }),
         brought: (client, of) =>
             viewOf(Brought, {
@@ -246,7 +240,7 @@ export function chatPorts(options: {
             }),
         unconfirmed: options.unconfirmed,
         isTabOpen: options.isTabOpen,
-        copy: (copied) => old.copy(copied),
+        copy: copyText,
         animated: options.animated,
         newId: () => crypto.randomUUID(),
     };
@@ -304,20 +298,24 @@ function placeIn(tab: string): Place | null {
     return 'page';
 }
 
+/** Whether the editor in focus shows suggestions, which take Enter, Escape and the arrow keys. */
+const isSuggesting = () => document.activeElement?.matches('[aria-autocomplete="list"][aria-controls]') ?? false;
+
 /** The chat's actions as commands, acting on the chat of the active tab. Register them captured (`Placement`). */
 export function chatCommands(options: {
     active: () => ChatPage | null;
     activeTab: () => string | null;
-    old: OldChats;
+    /** Whether Enter in the text box sends. */
+    sendsOnEnter: () => boolean;
     t: (text: Text | string) => string;
 }): Command[] {
-    const { active, activeTab, old, t } = options;
+    const { active, activeTab, sendsOnEnter, t } = options;
     const byKey = (action: ChatAction, page: ChatPage, event: KeyboardEvent) => {
         const tab = activeTab();
         const place = tab === null ? null : placeIn(tab);
-        if (place === null || old.suggesting()) return false;
+        if (place === null || isSuggesting()) return false;
         const isPlainEnter = event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.altKey;
-        if (isPlainEnter && place === 'box' && !old.sendsOnEnter()) return false;
+        if (isPlainEnter && place === 'box' && !sendsOnEnter()) return false;
         return runByKey(page, action, place);
     };
     return CHAT_ACTIONS.map((action) => ({

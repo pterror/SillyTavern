@@ -113,6 +113,7 @@ import type { OldDeletion } from './character-deletion.tsx';
 import { chatCommands, chatOpening, chatPages, chatPorts, quietReply } from './chats.ts';
 import type { OldChats } from './chats.ts';
 import { mountCardStyles } from './card-styles.ts';
+import { copyText } from './copy.ts';
 import { createSeen } from './swipes-seen.ts';
 import { UsageStats } from '@st/usage-stats/page';
 import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
@@ -170,7 +171,6 @@ export type StartOptions = {
         // Fills the tag manager page while it is drawn: `show` now and after each change, until `stop`.
         attach(show: (view: ManagerView) => void): { ports: ManagerPorts; stop(): void };
     };
-    swipes: Pick<OldPage, 'tokenizer' | 'confirmRemove' | 'greetingsChanged'>;
     chats: OldChats;
     characterDeletion: OldDeletion;
     tabs: Pick<TabsOldPage, 'shown'> & {
@@ -304,6 +304,12 @@ export function start({ session, notices, translation, placeNotices }: Connected
     // Like the character list, images follow the animated-thumbnails setting as resolved for old code's tab.
     const backgrounds = backgroundsCompat(client);
     const commands = createCommands();
+    const sendsOnEnter = () => {
+        const choice = untrack(settings)?.values['send_on_enter'];
+        if (choice === 'enabled' || choice === 'disabled') return choice === 'enabled';
+        // Where a keyboard on the screen has no other key for a new line.
+        return !matchMedia('(pointer: coarse)').matches;
+    };
     const focusActions = createFocusActions(commands, t);
     const [soughtSetting, setSoughtSetting] = createSignal<(Sought & { session: string }) | null>(null);
     const surfaces = commandSurfaces({
@@ -698,9 +704,10 @@ export function start({ session, notices, translation, placeNotices }: Connected
         return null;
     };
     const swipesPorts = {
-        ...options.swipes,
+        // Asked too while the settings aren't known yet.
+        confirmRemove: () => untrack(settings)?.values['confirm_message_delete'] !== false,
         async copy(copied: string) {
-            await options.chats.copy(copied);
+            await copyText(copied);
             notices.show({ tone: 'ok', text: text`Copied!` });
         },
     };
@@ -954,7 +961,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
         });
         return toElement(viewOf(Chat, { ports, attach: drawnChats.attach(id), nowhere: () => launcher(() => id) }));
     };
-    commands.register(chatCommands({ active: drawnChats.active, activeTab, old: options.chats, t }), {
+    commands.register(chatCommands({ active: drawnChats.active, activeTab, sendsOnEnter, t }), {
         capture: true,
     });
     commands.register(

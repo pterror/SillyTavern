@@ -23,10 +23,6 @@ const target = v.union([
 
 export type Target = v.InferOutput<typeof target>;
 
-const tokenizer = v.looseObject({ api: v.pipe(v.string(), v.minLength(1)) });
-
-export type TokenizerState = v.InferOutput<typeof tokenizer>;
-
 export type Item = {
     id: string;
     index: number;
@@ -134,7 +130,7 @@ const hash = v.pipe(v.number(), v.finite());
 const character = characterId;
 
 export const actions = {
-    'swipes.open': v.object({ target, tokenizer: v.nullable(tokenizer) }),
+    'swipes.open': v.object({ target }),
     'swipes.close': v.object({}),
     'swipes.search': v.object({ query: v.string() }),
     'swipes.greeting': v.variant('op', [
