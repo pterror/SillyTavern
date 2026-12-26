@@ -248,6 +248,8 @@ describe('names', () => {
         const written = html(source, { names: NAMES, voice: { generated: [[source.indexOf('Model'), null]] } });
         expect(written).toContain(`Mine ${mention('user', 'Ann')} <i title="Ann">a</i>`);
         expect(written).toContain('Model <span>{{user}}</span> <i title="{{user}}">b</i>');
+        const joined = { names: NAMES, voice: { generated: [[4, 8] as const] } };
+        expect(html('{{user}}', joined)).toBe('<p><span>{{user}}</span></p>');
         expect(html('{{user}}', { names: NAMES, voice: { reads: 'reasoning' } })).toBe('<p><span>{{user}}</span></p>');
     });
 

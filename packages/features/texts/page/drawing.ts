@@ -42,9 +42,9 @@ export const parserFor = (options: DialectOptions): Parser =>
         ...dialect({ ...options, emojis: EMOJIS }),
     ]);
 
-/** Whether a model wrote all of `[from, to)`, in a text of `voice`. */
+/** Whether a model wrote any of `[from, to)`, in a text of `voice`: a name there isn't filled in when sent either. */
 export const isGenerated = ({ reads, generated = [] }: TextVoice, from: number, to: number): boolean =>
-    reads === 'reasoning' || generated.some(([start, end]) => start <= from && to <= (end ?? Infinity));
+    reads === 'reasoning' || generated.some(([start, end]) => start < to && from < (end ?? Infinity));
 
 /** The offset where two texts first differ. */
 function firstChange(before: string, after: string): number {
