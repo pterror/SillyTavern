@@ -483,3 +483,27 @@ test('automatic replies end after one fails, and wait while the tab is elsewhere
     stopAutomatic(session);
     assert.equal(asks, 1);
 });
+
+test('the next prompt among several is one person\'s, whom a turn would choose', async () => {
+    const promptOf = async (/** @type {Awaited<ReturnType<typeof newChat>>} */ chat, /** @type {Record<string, unknown>} */ body = {}) => {
+        const response = await fetch(`${url}/prompt`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ST-Session': newSessionKey() },
+            body: JSON.stringify({ type: 'normal', node_id: null, ...await at(chat), ...body }),
+        });
+        assert.equal(response.status, 200);
+        return String((await response.json()).prompt);
+    };
+    const first = await promptOf(await newChat({ muted: ['Ada'] }));
+    assert.match(first, /Bo is described\./);
+    assert.ok(first.endsWith('Bo:'), first);
+
+    const named = await promptOf(await newChat({ choosing: 'natural' }), { message: { text: 'What do you think, Cy?' } });
+    assert.ok(named.endsWith('Cy:'), named);
+
+    // Nobody replies by themselves to what is sent, but the user can ask somebody.
+    const manual = await promptOf(await newChat({ choosing: 'manual' }), { message: { text: 'Hello.' } });
+    assert.ok(manual.endsWith('Ada:'), manual);
+
+    const asked = await promptOf(await newChat(), { speaker: String(ids.Cy) });
+    assert.ok(asked.endsWith('Cy:'), asked);
+});

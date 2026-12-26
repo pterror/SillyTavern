@@ -470,6 +470,41 @@ async function talkativenessOf(lib, people) {
 }
 
 /**
+ * Whose reply to show the prompt of where nobody is named: whoever a turn asked for now might choose, and where it would
+ * choose nobody, the first who could be asked. Where the choice is partly random, a turn may choose someone else.
+ * @param {import('./chat-request.js').ChatContext} chat
+ * @param {any} body `ReplyAsked`
+ * @returns {Promise<bigint | null>} null where nobody is present
+ */
+export async function likelySpeaker(chat, body) {
+    const { store: { lib, chats }, tree } = chat;
+    const at = textOr(body.node_id);
+    const point = await pointOfReply(chat, { nodeId: at });
+    const present = await presentAt(lib, point, { shown: true });
+    const { people } = present;
+    if (people.length < 2) return people[0]?.id ?? null;
+    const rules = replyRulesOf(resolveSettingsFor(chat.directories, await chatSettings(chat, point), [...REPLY_RULE_SETTINGS]));
+    const greeting = at === null ? await greetingShown(chat, body.greeting) : null;
+    const up = async function* () {
+        if (greeting) yield greeting;
+        if (at !== null) yield* chats.lineUp({ tree, at });
+    };
+    const typed = body.message?.text;
+    const type = textOr(body.type) ?? 'normal';
+    try {
+        // Generated again, a reply goes in place of the last, as a swipe of it does.
+        const [first] = await nextSpeakers(type === 'regenerate' ? 'swipe' : type, present, rules, {
+            said: { typed: typeof typed === 'string' ? typed : '', up },
+            talkativeness: all => talkativenessOf(lib, all),
+        });
+        if (first) return first.id;
+    } catch (error) {
+        if (!(error instanceof SpeakerUnknown)) throw error;
+    }
+    return (people.find(person => !person.muted) ?? people[0]).id;
+}
+
+/**
  * Starts a round, which runs apart from the request that asks for it.
  * @param {ConstructorParameters<typeof Round>[0]} asked
  * @param {Generate} generate
