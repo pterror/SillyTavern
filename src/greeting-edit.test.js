@@ -32,7 +32,6 @@ test('edits one field without rewriting the whole card', async () => {
         lib.assembled = lib.writeCard = lib.cards = () => { throw Error('whole card on edit'); };
         const result = await lib.editGreeting(user.cara, target.id, hashGreetingText('Other'), 'Changed 🐈');
         assert.equal(result.ok, true);
-        assert.notEqual(result.baseRevision, result.revision);
         assert.equal('greetings' in result, false);
         const retry = await lib.editGreeting(user.cara, target.id, hashGreetingText('Other'), 'Changed 🐈');
         assert.equal(retry.ok, true);

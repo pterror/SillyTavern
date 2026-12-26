@@ -1,11 +1,13 @@
+import { countWithConnection } from './connection-counts.js';
+import { makeCharacter, requestOf } from './endpoints/characters.js';
 import { connectPersonas, importPersonas, personaRecordsOf } from './persona-import.js';
 import { openSettingsDocument } from './settings-document.js';
 import { settingsDocumentOf } from './settings-documents.js';
 import { cardOfPersona, personaRecord, personasFromUpstream, placeOf } from './settings-model/personas.js';
-import { idIn } from './settings-reads.js';
-import { LISTS } from './library-codes.js';
+import { idIn, settingsContextOf } from './settings-reads.js';
+import { FIELD, LISTS } from './library-codes.js';
+import { estimateTokenCount } from './tokenizer-resolve.js';
 import { userStore } from './user-stores.js';
-import { uuidv7 } from './util.js';
 
 /** @typedef {import('@st/server-ui').User} User */
 
@@ -62,21 +64,40 @@ export function personaPorts(settings) {
             await lib.writeCard(id, JSON.stringify({ ...card, ...(name === undefined ? {} : { name }), data }), renamed);
             return true;
         },
-        async make(user, name) {
+        async make(user, name, picture) {
+            try {
+                return String(await makeCharacter(requestOf({ directories: directoriesOf(user), handle: user.handle }), {
+                    card: cardOfPersona(personaRecord(name, {})),
+                    lists: [LISTS.personas],
+                    image: picture?.path ?? null,
+                    imageName: picture?.name,
+                }));
+            } catch (error) {
+                if (error instanceof Error && error.name === 'ImageReadError') return { refused: error.message };
+                throw error;
+            }
+        },
+        async tokens(user, tab, character) {
+            const directories = directoriesOf(user);
             const { lib } = await storeOf(user);
-            const { id } = await lib.writeCard({ avatar: `${uuidv7()}.png`, lists: [LISTS.personas] }, cardOfPersona(personaRecord(name, {})));
-            return String(id);
+            const id = BigInt(character);
+            const entity = await lib.character(id, { fields: [FIELD.description], lists: [] });
+            if (!entity) return null;
+            const description = entity.values[0]?.text ?? '';
+            const counted = await countWithConnection(directories, await settingsContextOf(directories, { tab }), [description]);
+            return counted?.counts[0] ?? estimateTokenCount(description);
         },
         async list(user) {
             const { lib } = await storeOf(user);
             const ids = await personaIds(lib);
             const [records, rows] = await Promise.all([personaRecordsOf(lib, ids), lib.rows(ids)]);
             const items = new Map(rows.flatMap(row => (row ? [[row.id, /** @type {any} */ (row.item)]] : [])));
-            return records.map(({ id, record }) => {
+            return records.map(({ id, record, book }) => {
                 const item = items.get(String(id));
                 return /** @type {any} */ ({
                     ...record,
                     ...placeOf(record),
+                    lorebook: book === null ? null : { id: String(book), name: record.lorebook },
                     character: String(id),
                     thumbnail: item?.thumbnail ?? null,
                     elsewhere: item?.lists?.includes('characters') ?? false,

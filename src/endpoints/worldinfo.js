@@ -1,46 +1,12 @@
 import path from 'node:path';
 
-import express from 'express';
 import sanitize from 'sanitize-filename';
-import { linkedBooks } from '../character-links.js';
-import { idIn } from '../settings-reads.js';
-import { requestStore, storeRoute, userStore } from '../user-stores.js';
+import { userStore } from '../user-stores.js';
 
 /**
  * World info lives in the user's store (`lib.books`, src/world-info-engine.js). Upstream's format is imported via
  * importWorldInfoFromRaw().
  */
-
-export const router = express.Router();
-
-router.post('/additional-books', storeRoute('changing a character\'s additional World Info', async (request, response) => {
-    const { op, books } = request.body ?? {};
-    const character = idIn(request.body?.character);
-    if (character === null) {
-        return response.status(400).send({ result: 'error', error: 'character is required' });
-    }
-    if (!['add', 'remove', 'set'].includes(op)) {
-        return response.status(400).send({ result: 'error', error: 'op must be one of: add, remove, set' });
-    }
-    const requested = [...new Set((Array.isArray(books) ? books : [books]).filter(b => typeof b === 'string' && b))];
-    if (op === 'add' && requested.length === 0) {
-        return response.status(400).send({ result: 'error', error: 'books must be a non-empty string or array of strings' });
-    }
-
-    const { lib } = await requestStore(request);
-    const own = linkedBooks(await lib.character(character));
-    const found = await Promise.all(requested.map(name => lib.books.find(name, own)));
-    const unknownBooks = requested.filter((_, i) => !found[i]);
-    if (unknownBooks.length > 0) {
-        return response.status(404).send({ result: 'error', error: 'Unknown World(s)', unknownBooks });
-    }
-
-    if (await lib.extraLinks(character, op, found.flatMap(book => (book ? [book.id] : []))) === null) {
-        console.warn(`[additional-books] character not found: ${character}`);
-        return response.status(404).send({ result: 'error', error: 'Unknown character' });
-    }
-    return response.send({ result: 'ok', extraBooks: await lib.extraBookNames(character) });
-}));
 
 /**
  * @param {import('../users.js').UserDirectoryList} directories

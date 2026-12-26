@@ -1,7 +1,18 @@
-import { actions, IN_USE_VIEW, VIEW } from './protocol.ts';
-import type { Backup, InUseView, Persona, PersonasView, Position, Restored, Role, SortOrder } from './protocol.ts';
-import { defineFeature } from '@st/server-ui';
-import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-ui';
+import { actions, IN_USE_VIEW, queries, VIEW } from './protocol.ts';
+import type {
+    Backup,
+    InUseView,
+    Made,
+    Persona,
+    PersonasView,
+    Position,
+    Restored,
+    Role,
+    SortOrder,
+    Tokens,
+} from './protocol.ts';
+import { defineFeature, Refused } from '@st/server-ui';
+import type { ActionContext, ActionResult, Upload, User, ViewContext } from '@st/server-ui';
 
 // Settings level range, broadest first, using the settings feature's level names.
 export type Range = { from: string; to: string };
@@ -29,8 +40,10 @@ export type Ports = {
     change(context: ActionContext, character: string, change: CardChange): Promise<boolean>;
     // Returns a refusal reason, or null on success.
     place(context: ActionContext, character: string, place: Place): Promise<string | null>;
-    // Makes a character without a picture in the Personas list; returns its id.
-    make(user: User, name: string): Promise<string>;
+    // Makes a character in the Personas list; returns its id. None is made if the picture can't be read.
+    make(user: User, name: string, picture: Upload | null): Promise<string | { refused: string }>;
+    // Tokens of the character's description; null if it is gone.
+    tokens(user: User, tab: ViewContext | null, character: string): Promise<number | null>;
     // The Personas list, A to Z.
     list(user: User): Promise<Persona[]>;
     // The `persona/sort_order` setting as resolved for the tab.
@@ -82,10 +95,28 @@ export function personasFeature(ports: Ports) {
 
     const feature = defineFeature({
         schemas: actions,
-        saves: { 'personas.change': 'steps', 'personas.nameUser': 'steps', 'personas.restore': 'files' },
+        saves: {
+            'personas.create': 'files',
+            'personas.change': 'steps',
+            'personas.nameUser': 'steps',
+            'personas.restore': 'files',
+        },
+        querySchemas: queries,
+        queries: {
+            'personas.tokens': async ({ user, tab }, { character }): Promise<Tokens> => {
+                const count = await ports.tokens(user, tab, character);
+                if (count === null) throw new Refused(GONE.rejected);
+                return { count };
+            },
+        },
         views: { [IN_USE_VIEW]: readInUse, [VIEW]: readList },
         followChat: [IN_USE_VIEW],
         actions: {
+            'personas.create': async ({ user, upload }, { name }) => {
+                const made = await ports.make(user, name, upload);
+                if (typeof made !== 'string') return { rejected: made.refused };
+                return { changed: [VIEW], outcome: { character: made } satisfies Made };
+            },
             'personas.use': async (context, { character }) =>
                 (await ports.nameOf(context.user, character)) === null ? GONE : state(context, character),
             'personas.unset': async (context) => state(context, undefined),
@@ -100,7 +131,8 @@ export function personasFeature(ports: Ports) {
                 const { character, missing } = await readInUse(context);
                 if (character !== null && !missing)
                     return (await ports.change(context, character, { name })) ? changed : GONE;
-                return state(context, await ports.make(context.user, name));
+                const made = await ports.make(context.user, name, null);
+                return typeof made === 'string' ? state(context, made) : { rejected: made.refused };
             },
             'personas.backup': async (context) => {
                 const played = await ports.inUse.read(context, USER_RANGE);

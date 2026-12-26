@@ -84,7 +84,7 @@ import { countWithConnection } from './connection-counts.js';
 import { textsPorts } from './texts-ports.js';
 import { matchDefaultsOf } from './world-info/key-matching.js';
 import { WORLD_INFO_GLOBAL_DEFAULTS, worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
-import { idIn, readSettingsFor, settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
+import { idIn, readSettingsFor, resolveSettingsFor, settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
 import { pointOfSession } from './settings-places.js';
 import { presentAt, presentIds } from './present.js';
 
@@ -98,7 +98,9 @@ import { modelListOf, rememberModelList } from './model-lists.js';
 import { koboldFlavorsVersion } from './backend-status.js';
 import { default_settings as chatCompletionDefaults } from '../public/scripts/chat-completion-defaults.js';
 import { readAllSettings } from './settings-store.js';
-import { changeGreetings, writeGreeting } from './endpoints/characters.js';
+import { changeGreetings, makeCharacter, requestOf, writeGreeting } from './endpoints/characters.js';
+import { cardTokenCounts } from './card-token-counts.js';
+import { CHAR_INFO_TAB, CHAT_OPENAI_MAX_CONTEXT, MAX_CONTEXT } from '../public/scripts/settings.js';
 import { editorGreeting, showEditorGreeting } from './tab-views.js';
 import { damageMessage } from './damaged.js';
 import { openReading, outsideReadings, reading } from '../engine/reads.js';
@@ -106,7 +108,7 @@ import { actionsOf, duringAction } from './action-memory.js';
 import { isAutomatic, startAutomatic, stopAutomatic } from './automatic-replies.js';
 import { failedRounds, roundEvents, roundOf, runningRounds, stopRound } from './rounds.js';
 import { promptRequest, quietReply, startReply } from './reply-start.js';
-import { chatSourceOf, connectionOf, connectionOfUpstream, limitedConnectionOf } from './connection.js';
+import { apiOf, chatSourceOf, connectionFor, connectionOf, connectionOfUpstream, limitedConnectionOf } from './connection.js';
 import { reportedContextList } from '@st/settings/model-limits';
 import { connectionStatus, hordeModelsSource, modelsSource, nanoGptProvidersSource, openRouterProvidersSource, openRouterQuantizationsSource, secretsSource, tokenizersSource } from './pick-sources.js';
 import { valuesBySetting } from './settings-model/settings-compat.js';
@@ -689,7 +691,30 @@ const usageStats = usageStatsFeature({
 export const nameStyles = nameStylesFeature(nameStylesPorts({ libOf }), {
     renderedChanged: user => ui.changed(user, [NAME_STYLES_RENDERED_VIEW]),
 });
-export const characterEditor = characterEditorFeature(characterEditorPorts({ libOf, greetings: {
+export const characterEditor = characterEditorFeature(characterEditorPorts({ libOf, elsewhere: {
+    async makeCharacter(user, made) {
+        try {
+            return await makeCharacter(requestOf({ directories: directoriesOf(user), handle: user.handle }), made);
+        } catch (error) {
+            if (error instanceof Error && error.name === 'ImageReadError') return { refused: error.message };
+            throw error;
+        }
+    },
+    async counts(user, tab, character) {
+        const directories = directoriesOf(user);
+        const context = await settingsContextOf(directories, { character, tab });
+        const { name } = apiOf(connectionFor(directories, context)) === 'openai' ? CHAT_OPENAI_MAX_CONTEXT : MAX_CONTEXT;
+        return {
+            counts: await cardTokenCounts(directories, tab, character),
+            contextSize: Number(resolveSettingsFor(directories, context, [name])[name]?.value),
+        };
+    },
+    async shownTab(context) {
+        const tab = await settingsPorts.viewState(context, CHAR_INFO_TAB.name);
+        return typeof tab === 'string' ? tab : null;
+    },
+    showTab: (context, tab) => settingsPorts.setViewState(context, CHAR_INFO_TAB.name, tab),
+}, greetings: {
     async write(user, actor, character, id, edit) {
         const directories = directoriesOf(user);
         const store = await userStore(directories, user.handle);

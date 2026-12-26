@@ -1,16 +1,14 @@
 /** @jsxImportSource @st/kit */
-import { Avatar, Button, Row, Show, Stack, ToggleButton } from '@st/kit';
+import { Avatar, Button, Row, Show, Stack, ToggleButton, chooseFiles } from '@st/kit';
 import type { AppClient } from '@st/page/app';
 import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
 import { CARD_VIEW, IMAGE_VIEW } from '../protocol.ts';
-import type { CardView, ImageView, NewParts } from '../protocol.ts';
+import type { CardView, ImageView, Lorebook, NewParts } from '../protocol.ts';
 import type { Editing } from './editing.ts';
-import { UndoRedo } from './Header.tsx';
+import { OpenLorebook, UndoRedo, pictureOf } from './Header.tsx';
 import { NameField } from './NameField.tsx';
-import type { OldPage } from './ports.ts';
-import { worldOf } from './WorldLink.tsx';
-import type { WorldActions } from './WorldLink.tsx';
+import type { LinkedLorebooks } from './WorldLink.tsx';
 
 type Parts = Partial<{ name: string; fav: boolean; world: string | null } & NewParts>;
 
@@ -20,15 +18,23 @@ export const setParts = async (client: AppClient, parts: Parts) => {
     if (!result.ok) throw text`Not saved: ${result.error as Data}`;
 };
 
-// `WorldActions` for the tab's new character, whose world and books live in its state until it is created.
-export function newWorldActions(client: AppClient, old: OldPage): WorldActions {
+// Those of the tab's new character, which keeps their names until it is created.
+export function newLorebooks(client: AppClient, all: () => readonly Lorebook[]): LinkedLorebooks {
     const card = client.view<CardView>(CARD_VIEW);
+    // One that is gone has no id; a colon is in no id.
+    const named = (name: Data): Lorebook => all().find((each) => each.name === name) ?? { id: `gone:${name}`, name };
+    const main = () => {
+        const name = card()?.card?.new?.world ?? null;
+        return name === null ? null : named(name);
+    };
+    const others = () => (card()?.card?.new?.extraBooks ?? []).map(named);
+    const nameOf = (id: string) => [...all(), ...others()].find((each) => each.id === id)?.name;
     return {
-        worldNames: () => old.actions.worldNames(),
-        extraBooks: () => card()?.card?.new?.extraBooks ?? [],
-        linkWorld: (_character, world) => setParts(client, { world }),
-        linkExtraBooks: (_character, extraBooks) => setParts(client, { extraBooks }),
-        openWorld: (name) => old.actions.openWorld(name),
+        all,
+        main,
+        others,
+        linkMain: (id) => setParts(client, { world: id === null ? null : (nameOf(id) ?? null) }),
+        linkOthers: (ids) => setParts(client, { extraBooks: ids.map(nameOf).filter((name) => name !== undefined) }),
     };
 }
 
@@ -47,34 +53,28 @@ export function NewActions(props: {
 }
 
 // A new character's picture, name, and the actions on them.
-export function NewHeader(props: { editing: Editing }) {
+export function NewHeader(props: { editing: Editing; lorebook: Lorebook | null }) {
     const card = props.editing.client.view<CardView>(CARD_VIEW);
     const image = props.editing.client.view<ImageView>(IMAGE_VIEW);
     const now = () => card()?.card;
     const shown = () => image()?.image ?? null;
-    const ports = props.editing.old.newCharacter;
-    const setImage = async (picked: string | null) => {
-        const result = await props.editing.client.send('characterEditor.newImage', { image: picked });
+    const saved = async (sent: ReturnType<AppClient['send']>) => {
+        const result = await sent;
         if (!result.ok) throw text`Not saved: ${result.error as Data}`;
     };
-    const upload = async () => {
-        const picked = await ports.pickImage();
-        if (picked !== null) await setImage(picked);
+    const choose = async () => {
+        const [chosen] = await chooseFiles({ accept: 'image/*' });
+        if (chosen !== undefined) await saved(props.editing.client.send('characterEditor.newImage', {}, chosen));
     };
     const crop = async () => {
         const at = shown();
         if (at === null) return;
-        const chosen = await ports.crop(at, now()?.new?.crop ?? null);
-        if (chosen) await setParts(props.editing.client, { crop: chosen.crop });
+        const chosen = await props.editing.ports.askCrop(at, now()?.new?.crop ?? null);
+        if (chosen !== null) await setParts(props.editing.client, { crop: chosen.crop });
     };
-    const linked = () => worldOf(now());
     return (
         <Row>
-            <Avatar
-                label={text`Image`}
-                of={{ images: [{ url: shown() ?? ports.defaultImage, still: null }], collage: false }}
-                animated={props.editing.old.animated()}
-            />
+            <Avatar label={text`Image`} of={pictureOf(shown())} animated={props.editing.ports.animated()} />
             <Stack>
                 <NameField name={props.editing.name} placeholder={text`Name this character`} />
                 <Row>
@@ -85,21 +85,17 @@ export function NewHeader(props: { editing: Editing }) {
                         value={now()?.fav === true}
                         onChange={(fav) => setParts(props.editing.client, { fav })}
                     />
-                    <Button label={text`Choose the image`} icon="image" iconOnly onPress={upload} />
+                    <Button label={text`Choose the image`} icon="image" iconOnly onPress={choose} />
                     <Show when={shown() !== null}>
                         <Button label={text`Crop the image`} icon="crop" iconOnly onPress={crop} />
-                        <Button label={text`Remove the image`} icon="delete" iconOnly onPress={() => setImage(null)} />
+                        <Button
+                            label={text`Remove the image`}
+                            icon="delete"
+                            iconOnly
+                            onPress={() => saved(props.editing.client.send('characterEditor.removeNewImage', {}))}
+                        />
                     </Show>
-                    <Button
-                        label={text`Open the linked world`}
-                        icon="world"
-                        iconOnly
-                        disabled={linked() === null}
-                        onPress={() => {
-                            const name = linked();
-                            if (name !== null) props.editing.old.actions.openWorld(name);
-                        }}
-                    />
+                    <OpenLorebook editing={props.editing} lorebook={props.lorebook} />
                 </Row>
             </Stack>
         </Row>

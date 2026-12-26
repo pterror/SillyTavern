@@ -234,11 +234,6 @@ export function worldInfoEngineTests() {
             expect(await library.extraLinks(a, 'remove', [D, B])).toEqual([]);
             expect(await library.charLore()).toEqual([]);
             expect(await library.extraLinks(999_999n, 'add', [C])).toBeNull();
-
-            await library.extraLinks(a, 'add', [C]);
-            expect(await library.charLoreDiffers([{ name: 'a', extraBooks: ['C'] }])).toBe(false);
-            expect(await library.charLoreDiffers([{ name: 'a', extraBooks: ['X'] }])).toBe(true);
-            expect(await library.charLoreDiffers([{ name: 'nobody', extraBooks: [] }])).toBe(true);
         }, 120_000);
 
         test('any list of links can be reached from any other, with a main one or without', async () => {

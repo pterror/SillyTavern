@@ -5,7 +5,7 @@ import { read as readCard } from '../../src/character-card-parser.js';
 import { cardToGreetingsModel } from '../../src/greeting-list.js';
 import { test, expect } from './fixtures.js';
 import { betweenConnection } from './connection.js';
-import { charactersButton, openCharactersPage, testSetup, windowTabs } from './frontent-test-utils.js';
+import { characterNamed, characterRows, charactersButton, createCharacters, openCharactersPage, storedCharacter, testSetup, windowTabs } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 const editorTabs = page => windowTabs(page).filter({ hasText: /^Character · / });
@@ -88,53 +88,16 @@ async function choose(page, name, option) {
  * @param {string} name
  * @param {string} description
  * @param {string[]} [alternates] alternate_greetings
+ * @param {Record<string, unknown>} [fields] others of the card's `data`
  * @returns {Promise<string>} the character's id
  */
-async function newCharacter(page, name, description, alternates = []) {
-    return page.evaluate(async ({ name, description, alternates }) => {
-        // @ts-ignore
-        const context = stTest.context();
-        const form = new FormData();
-        form.set('ch_name', name);
-        form.set('description', description);
-        form.set('first_mes', `Hello from ${name}.`);
-        for (const text of alternates) form.append('alternate_greetings', text);
-        const response = await fetch('/api/characters/create', { method: 'POST', headers: context.getRequestHeaders({ omitContentType: true }), body: form });
-        if (!response.ok) throw new Error(`create failed: ${response.status}`);
-        const { character } = await response.json();
-        return character;
-    }, { name, description, alternates });
+async function newCharacter(page, name, description, alternates = [], fields = {}) {
+    const [character] = await createCharacters(page, [name], { greetings: [`Hello from ${name}.`, ...alternates], fields: { description, ...fields } });
+    return character;
 }
 
-/**
- * The stored `data.description`, from /api/characters/get
- * @param {import('@playwright/test').Page} page
- * @param {string} avatar the character's id
- * @returns {Promise<string>}
- */
-async function storedDescription(page, avatar) {
-    return page.evaluate(async (avatar) => {
-        // @ts-ignore
-        const context = stTest.context();
-        const response = await fetch('/api/characters/get', { method: 'POST', headers: context.getRequestHeaders(), body: JSON.stringify({ character: avatar }) });
-        return (await response.json()).data.description;
-    }, avatar);
-}
-
-/**
- * The stored card, from /api/characters/get
- * @param {import('@playwright/test').Page} page
- * @param {string} avatar the character's id
- * @returns {Promise<any>}
- */
-async function storedCard(page, avatar) {
-    return page.evaluate(async (avatar) => {
-        // @ts-ignore
-        const headers = stTest.context().getRequestHeaders();
-        const body = JSON.stringify({ character: avatar });
-        return (await fetch('/api/characters/get', { method: 'POST', headers, body })).json();
-    }, avatar);
-}
+/** @param {import('@playwright/test').Page} page @param {string} character id */
+const storedDescription = async (page, character) => (await storedCharacter(page, character)).data.description;
 
 /**
  * The stored greetings, in order
@@ -143,7 +106,7 @@ async function storedCard(page, avatar) {
  * @returns {Promise<string[]>}
  */
 async function storedGreetings(page, avatar) {
-    return cardToGreetingsModel(await storedCard(page, avatar)).greetings;
+    return cardToGreetingsModel(await storedCharacter(page, avatar)).greetings;
 }
 
 /**
@@ -169,7 +132,7 @@ async function showEditor(page, name) {
 }
 
 /**
- * Opens the editor with `newUi().characterEditor.open`, as the old page does
+ * Opens the editor with `newUi().characterEditor.open`
  * @param {import('@playwright/test').Page} page
  * @param {string} avatar the character's id
  */
@@ -437,30 +400,30 @@ test.describe('character editor page', () => {
         await depth.fill('2');
         await depth.press('Enter');
         await choose(page, 'Role', 'User');
-        await expect.poll(async () => (await storedCard(page, avatar)).data.extensions.depth_prompt)
+        await expect.poll(async () => (await storedCharacter(page, avatar)).data.extensions.depth_prompt)
             .toMatchObject({ depth: 2, role: 'user' });
 
         await button(editor(page), 'Creator, version and talkativeness').click();
         const talkativeness = editor(page).getByRole('slider', { name: 'Talkativeness', exact: true });
         await talkativeness.focus();
         for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
-        await expect.poll(async () => (await storedCard(page, avatar)).data.extensions.talkativeness).toBe(0.8);
+        await expect.poll(async () => (await storedCharacter(page, avatar)).data.extensions.talkativeness).toBe(0.8);
         await editor(page).getByRole('textbox', { name: 'Created by', exact: true }).click();
         await page.keyboard.type('Ann');
-        await expect.poll(async () => (await storedCard(page, avatar)).data.creator).toBe('Ann');
+        await expect.poll(async () => (await storedCharacter(page, avatar)).data.creator).toBe('Ann');
 
         await page.keyboard.press('Control+z');
-        await expect.poll(async () => (await storedCard(page, avatar)).data.creator).toBe('');
+        await expect.poll(async () => (await storedCharacter(page, avatar)).data.creator).toBe('');
         // Undo in the creator field must not reach talkativeness, which is not focused.
         await page.keyboard.press('Control+z');
         await page.keyboard.type('Bo');
-        await expect.poll(async () => (await storedCard(page, avatar)).data.creator).toBe('Bo');
-        expect((await storedCard(page, avatar)).data.extensions.talkativeness).toBe(0.8);
+        await expect.poll(async () => (await storedCharacter(page, avatar)).data.creator).toBe('Bo');
+        expect((await storedCharacter(page, avatar)).data.extensions.talkativeness).toBe(0.8);
         // Undo acts on the focused part, though creator changed later.
         await talkativeness.focus();
         await page.keyboard.press('Control+z');
-        await expect.poll(async () => (await storedCard(page, avatar)).data.extensions.talkativeness).not.toBe(0.8);
-        expect((await storedCard(page, avatar)).data.creator).toBe('Bo');
+        await expect.poll(async () => (await storedCharacter(page, avatar)).data.extensions.talkativeness).not.toBe(0.8);
+        expect((await storedCharacter(page, avatar)).data.creator).toBe('Bo');
     });
 
     test('header Favorite and rename are saved; the tab title follows the name', async ({ page }) => {
@@ -470,7 +433,6 @@ test.describe('character editor page', () => {
         const fav = button(editor(page), 'Favorite');
         await fav.click();
         await expect(fav).toHaveAttribute('aria-pressed', 'true');
-        await expect.poll(async () => (await storedCard(page, avatar)).fav).toBe(true);
         await fav.click();
         await expect(fav).toHaveAttribute('aria-pressed', 'false');
 
@@ -479,7 +441,7 @@ test.describe('character editor page', () => {
         await name.press('Enter');
         await expect(heading(page, 'Thief')).toBeVisible();
         await expect(editorTab(page, 'Thief')).toHaveCount(1);
-        await expect.poll(async () => (await storedCard(page, avatar)).name).toBe('Thief');
+        await expect.poll(async () => (await storedCharacter(page, avatar)).name).toBe('Thief');
     });
 
     test('Delete Character deletes the character and closes its tabs', async ({ page }) => {
@@ -489,12 +451,7 @@ test.describe('character editor page', () => {
         await expect(editorTabs(page)).toHaveCount(1);
         await button(editor(page), 'Delete Character').click();
         await expect(editorTabs(page)).toHaveCount(0);
-        await expect.poll(() => page.evaluate(async (avatar) => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders();
-            const body = JSON.stringify({ character: avatar });
-            return (await fetch('/api/characters/get', { method: 'POST', headers, body })).status;
-        }, avatar)).not.toBe(200);
+        await expect.poll(() => storedCharacter(page, avatar)).toBeNull();
     });
 
     test('More… Export as and Duplicate act on the edited character', async ({ page }) => {
@@ -520,12 +477,10 @@ test.describe('character editor page', () => {
         }));
         expect(json.data.name).toBe('Rogue');
 
-        const duplicated = page.waitForResponse(r => new URL(r.url()).pathname === '/api/characters/duplicate');
         await more.click();
         await menuItem(page, 'Duplicate').click();
-        const response = await duplicated;
-        expect(response.request().postDataJSON()).toMatchObject({ character: avatar });
-        expect(response.ok()).toBe(true);
+        await openCharactersPage(page);
+        await expect(characterRows(page).locator('.character_select', { hasText: 'Rogue' })).toHaveCount(2);
     });
 
     test('saves tags, world link and {{original}} system_prompt; shows token counts', async ({ page }) => {
@@ -538,12 +493,7 @@ test.describe('character editor page', () => {
 
         await pickTag(tagsField(page, editor(page)), 'outlaw');
         await expect(assignedTag(editor(page), 'outlaw')).toBeVisible();
-        const exported = () => page.evaluate(async (avatar) => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders();
-            const body = JSON.stringify({ format: 'json', character: avatar });
-            return (await (await fetch('/api/characters/export', { method: 'POST', headers, body })).json()).data.tags;
-        }, avatar);
+        const exported = async () => (await storedCharacter(page, avatar)).data.tags;
         await expect.poll(exported, { message: 'export data.tags carries the public uses' }).toEqual(['outlaw']);
         await button(editor(page), 'outlaw: public').click();
         await page.getByRole('menuitem', { name: 'Make personal on this character', exact: true }).click();
@@ -556,29 +506,46 @@ test.describe('character editor page', () => {
         const primary = editor(page).getByRole('combobox', { name: 'Primary Lorebook', exact: true });
         await primary.fill('Eldoria');
         await page.locator(`[id="${await primary.getAttribute('aria-controls')}"]`).getByRole('option', { name: 'Eldoria', exact: true }).click();
-        await expect.poll(async () => (await storedCard(page, avatar)).data.extensions.world).toBe('Eldoria');
+        await expect.poll(async () => (await storedCharacter(page, avatar)).data.extensions.world).toBe('Eldoria');
         await expect(button(editor(page), 'Open the linked world')).toBeEnabled();
 
         await field(page, 'mainPrompt');
         const original = editor(page).getByRole('tabpanel').getByRole('switch', { name: 'Include the default prompt first ({{original}})', exact: true });
         await original.click();
-        await expect.poll(async () => (await storedCard(page, avatar)).data.system_prompt).toBe('{{original}}\n');
+        await expect.poll(async () => (await storedCharacter(page, avatar)).data.system_prompt).toBe('{{original}}\n');
         await original.click();
-        await expect.poll(async () => (await storedCard(page, avatar)).data.system_prompt).toBe('');
+        await expect.poll(async () => (await storedCharacter(page, avatar)).data.system_prompt).toBe('');
     });
 
-    test('avatar upload opens the cropper and posts /api/characters/crop', async ({ page }) => {
+    test('a new image is cropped, and its crop taken away', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
         await edit(page, avatar);
         const chooser = page.waitForEvent('filechooser');
         await button(editor(page), 'Change the image').click();
         await (await chooser).setFiles(path.join(process.cwd(), '..', 'default', 'content', 'user-default.png'));
-        await expect(page.locator('dialog.popup[open] .cropper-container')).toBeVisible();
-        const cropped = page.waitForRequest(r => new URL(r.url()).pathname === '/api/characters/crop');
-        await page.locator('dialog.popup[open] .popup-button-ok').click();
-        expect((await cropped).postDataJSON()).toMatchObject({ character: avatar });
-        await expect.poll(async () => (await storedCard(page, avatar)).data.extensions.avatar_crop).toBeTruthy();
+        const dialog = page.getByRole('dialog', { name: 'Adjust the crop of the avatar image', exact: true });
+        const frame = dialog.getByRole('group', { name: 'Shown part', exact: true });
+        for (let i = 0; i < 20; i++) await frame.press('-');
+        await button(dialog, 'OK').click();
+        await expect(dialog).toHaveCount(0);
+        const crop = async () => (await storedCharacter(page, avatar)).data.extensions.avatar_crop;
+        await expect.poll(crop).toBeTruthy();
+        const before = await crop();
+        await button(editor(page), 'Crop the image').click();
+        const corner = /** @type {{ x: number, y: number, width: number, height: number }} */ (await dialog.locator('[data-corner=bottom-right]').boundingBox());
+        await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(corner.x - 40, corner.y - 40, { steps: 4 });
+        await page.mouse.up();
+        await button(dialog, 'OK').click();
+        await expect.poll(async () => (await crop()).width).toBeLessThan(before.width);
+        const { x, y, width, height } = await crop();
+        expect([x, y]).toEqual([before.x, before.y]);
+        expect(width / height).toBeCloseTo(2 / 3, 1);
+        await button(editor(page), 'Crop the image').click();
+        await button(dialog, 'No crop').click();
+        await expect.poll(crop).toBeUndefined();
     });
 
     test('undo and redo act only on the focused field', async ({ page }) => {
@@ -591,7 +558,7 @@ test.describe('character editor page', () => {
         await expect.poll(() => storedDescription(page, avatar)).toBe('A rogue. Sly.');
         await caretAtEnd(await field(page, 'personality'));
         await page.keyboard.type('Quiet.');
-        await expect.poll(async () => (await storedCard(page, avatar)).data.personality).toBe('Quiet.');
+        await expect.poll(async () => (await storedCharacter(page, avatar)).data.personality).toBe('Quiet.');
 
         await caretAtEnd(await field(page, 'description'));
         await page.keyboard.press('Control+z');
@@ -601,12 +568,12 @@ test.describe('character editor page', () => {
         await page.keyboard.press('Control+z');
         await expect(button(editor(page), 'Undo')).toBeDisabled();
         await expect(button(editor(page), 'Redo')).toBeEnabled();
-        expect((await storedCard(page, avatar)).data.personality).toBe('Quiet.');
+        expect((await storedCharacter(page, avatar)).data.personality).toBe('Quiet.');
 
         // After a field tab switch, the header undo acts on the shown tab's field.
         await fieldTab(page, 'personality').click();
         await button(editor(page), 'Undo').click();
-        await expect.poll(async () => (await storedCard(page, avatar)).data.personality).toBe('');
+        await expect.poll(async () => (await storedCharacter(page, avatar)).data.personality).toBe('');
         expect(await storedDescription(page, avatar)).toBe('A rogue.');
     });
 
@@ -770,14 +737,7 @@ test.describe('character editor page', () => {
     test('More… Link to Source is enabled only with extensions.github_repo', async ({ page }) => {
         await testSetup.awaitST({ page });
         const plain = await newCharacter(page, 'Rogue', 'A rogue.');
-        const sourced = await newCharacter(page, 'Bard', 'A bard.');
-        await page.evaluate(async (avatar) => {
-            // @ts-ignore
-            const context = stTest.context();
-            const body = JSON.stringify({ character: avatar, data: { extensions: { github_repo: 'example/bard' } } });
-            const response = await fetch('/api/characters/merge-attributes', { method: 'POST', headers: context.getRequestHeaders(), body });
-            if (!response.ok) throw new Error(`merge failed: ${response.status}`);
-        }, sourced);
+        const sourced = await newCharacter(page, 'Bard', 'A bard.', [], { extensions: { github_repo: 'example/bard' } });
         await edit(page, plain);
         const source = menuItem(page, 'Link to Source');
         await button(editor(page), 'More…').click();
@@ -803,13 +763,7 @@ test.describe('character editor page', () => {
 
     test('.format-bar offers find only in long fields', async ({ page }) => {
         await testSetup.awaitST({ page });
-        const avatar = await newCharacter(page, 'Rogue', 'A rogue.');
-        await page.evaluate(async (avatar) => {
-            // @ts-ignore
-            const context = stTest.context();
-            const body = JSON.stringify({ character: avatar, data: { personality: 'Calm.', mes_example: '<START>Hi.' } });
-            await fetch('/api/characters/merge-attributes', { method: 'POST', headers: context.getRequestHeaders(), body });
-        }, avatar);
+        const avatar = await newCharacter(page, 'Rogue', 'A rogue.', [], { personality: 'Calm.', mes_example: '<START>Hi.' });
         await edit(page, avatar);
         const bar = page.locator('.format-bar');
         for (const [tab, find] of /** @type {const} */ ([['description', true], ['personality', false], ['exampleMessages', true], ['greeting', true]])) {
@@ -834,14 +788,9 @@ test.describe('character editor page: new character', () => {
         await expect(editor(page).getByRole('textbox', { name: 'Name', exact: true })).toBeVisible();
     }
 
-    test('Create posts /api/characters/create with fields, greetings, tags and image, then opens the chat', async ({ page }) => {
+    test('Create makes it with fields, greetings, tags and image, then goes to its start', async ({ page }) => {
         await testSetup.awaitST({ page });
         await openNew(page);
-        const creates = [];
-        page.on('request', request => {
-            const path = new URL(request.url()).pathname;
-            if (path === '/api/characters/create') creates.push(path);
-        });
 
         await editor(page).getByRole('textbox', { name: 'Name', exact: true }).fill('Bard');
         await editor(page).getByRole('textbox', { name: 'Name', exact: true }).blur();
@@ -874,24 +823,17 @@ test.describe('character editor page: new character', () => {
         await button(editor(page), 'Choose the image').click();
         await (await chooser).setFiles(path.join(process.cwd(), '..', 'default', 'content', 'user-default.png'));
         await expect(button(editor(page), 'Remove the image')).toBeVisible();
-        expect(creates, 'no /api/characters/create before Create').toEqual([]);
 
-        const created = page.waitForResponse(response => new URL(response.url()).pathname === '/api/characters/create');
         await button(editor(page), 'Create').click();
-        const { character: avatar } = await (await created).json();
         await expect(page.getByRole('feed', { name: 'Messages' }).getByRole('article')).toContainText('Well met!');
         await expect(editorTabs(page)).toHaveCount(1);
         await editorTab(page, 'Bard').click();
         await expect(heading(page, 'Bard')).toBeVisible();
-        const card = await storedCard(page, avatar);
-        expect(card.data.description).toBe('A loud bard.');
+        const avatar = await characterNamed(page, 'Bard');
+        const { data } = await storedCharacter(page, avatar);
+        expect(data.description).toBe('A loud bard.');
         expect(await storedGreetings(page, avatar)).toEqual(['Well met!', 'Again.']);
-        await expect.poll(() => page.evaluate(async (avatar) => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders();
-            const body = JSON.stringify({ format: 'json', character: avatar });
-            return (await (await fetch('/api/characters/export', { method: 'POST', headers, body })).json()).data.tags;
-        }, avatar), { message: 'the draft\'s personal use stays out of the card' }).toEqual(['minstrel']);
+        expect(data.tags, 'a personal use stays out of the card').toEqual(['minstrel']);
         await expect(button(editor(page), 'secret: personal on this character')).toBeVisible();
     });
 

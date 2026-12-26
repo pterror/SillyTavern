@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import type { ActionSchemas, PageSpec } from '@st/protocol';
+import type { ActionSchemas, Avatar, PageSpec } from '@st/protocol';
 import type { Data } from '@st/protocol/text';
 import { documentCancel, documentWrite } from '@st/protocol/documents';
 import type { CancelOutcome } from '@st/protocol/documents';
@@ -15,6 +15,8 @@ export const EDITS_VIEW = 'characterEditor.edits';
 export const GREETINGS_VIEW = 'characterEditor.greetings';
 // `ImageView`.
 export const IMAGE_VIEW = 'characterEditor.image';
+// `TabView`.
+export const TAB_VIEW = 'characterEditor.tab';
 
 // Text fields, written as typed via the write protocol (`characterEditor.write`). `depth_prompt`: the character's
 // note.
@@ -61,7 +63,7 @@ export const NEW_CHARACTER = '';
 // Subject key for `tabs.openPage`'s `subject`.
 export const subjectKey = (character: string) => `character:${character}`;
 
-// Visible region of the avatar image (`CropRect` in public/scripts/popup.js), in image pixels.
+// What is shown of the image, in its pixels.
 export type Crop = { x: number; y: number; width: number; height: number };
 
 // Parts of a new character that a created one keeps outside its card: its main lorebook (`world`) and the others it
@@ -75,14 +77,19 @@ export type NewParts = {
     crop: Crop | null;
 };
 
-// `character`: `NEW_CHARACTER` for a new character. `avatar`: name of its image file; null for a new character. `text`: ''
-// for a field the card lacks. `lorebook`: the main one it links to. `new`: null for a created character.
+export type Lorebook = { id: string; name: Data };
+
+// `character`: `NEW_CHARACTER` for a new character. `picture`: null without one, as for a new character, whose is in
+// `ImageView`. `text`: '' for a field the card lacks. `lorebook`: the main one it links to; `extraBooks`: the others.
+// `hasSource`: it is known what page it was downloaded from. `new`: null for a created character.
 export type Card = {
     character: string;
-    avatar: string | null;
+    picture: Avatar | null;
     name: Data;
     fav: boolean;
-    lorebook: { id: string; name: Data } | null;
+    lorebook: Lorebook | null;
+    extraBooks: Lorebook[];
+    hasSource: boolean;
     text: Record<TextField, string>;
     values: Record<ValueField, CardValue>;
     new: (Omit<NewParts, 'world' | 'extraBooks'> & { world: Data | null; extraBooks: Data[] }) | null;
@@ -123,6 +130,32 @@ export type GreetingsView = {
 
 // A new character's image as a data URL; null if none, or for a created character.
 export type ImageView = { image: string | null };
+
+// The field tab shown (view setting `char_info/tab`); null if none was chosen.
+export type TabView = { tab: string | null };
+
+// The fields whose tokens are counted.
+export const COUNTED_FIELDS = [
+    'name',
+    'description',
+    'personality',
+    'scenario',
+    'mes_example',
+    'system_prompt',
+    'post_history_instructions',
+    'depth_prompt',
+    'creator_notes',
+] as const;
+export type CountedField = (typeof COUNTED_FIELDS)[number];
+// The tokens of a stored character's texts for the connection the tab uses. `greetings`: in card order. `counts`: null
+// without a connection to count with. `contextSize`: in tokens.
+export type Counts = {
+    counts: { fields: Record<CountedField, number>; greetings: number[] } | null;
+    contextSize: number;
+};
+
+// What a new character asked for that was gone when it was created. `lorebooks`: names.
+export type Created = { character: string; missing: { tags: number; lorebooks: Data[] } };
 
 // `stored`: the stored text, including the write. `stale`: the write was refused; the current text, onto which the
 // page rebases and retries.
@@ -179,8 +212,11 @@ export const actions = {
         tagUses: v.optional(v.record(v.string(), v.boolean())),
         crop: v.optional(v.nullable(crop)),
     }),
-    // Sets the new character's image as a data URL (null: none); resets its crop.
-    'characterEditor.newImage': v.object({ image: v.nullable(v.pipe(v.string(), v.startsWith('data:image/'))) }),
+    // The upload is the new character's image; resets its crop.
+    'characterEditor.newImage': v.object({}),
+    'characterEditor.removeNewImage': v.object({}),
+    // Creates the tab's new character, which the tab then edits (`Created`).
+    'characterEditor.create': v.object({}),
     // Writes the field as a shared document (`documentWrite`, `WriteOutcome`).
     'characterEditor.write': v.object({ field: v.picklist(TEXT_FIELDS), ...documentWrite }),
     // Sets `value` from a control that showed `base`; refused unless the field is still `base` (`SetOutcome`).
@@ -209,4 +245,11 @@ export const actions = {
     // Sets the greeting the tab's pager shows (view setting `char_info/greeting`). `order` increases per move; ignored
     // if a later move is already stored.
     'characterEditor.showGreeting': v.object({ id: greetingId, hash, order: v.pipe(v.number(), v.safeInteger()) }),
+    // Sets the tab's field tab.
+    'characterEditor.showTab': v.object({ tab: v.string() }),
+} satisfies ActionSchemas;
+
+export const queries = {
+    // `Counts`.
+    'characterEditor.counts': v.object({ character: v.pipe(v.string(), v.regex(/^[1-9]\d*$/)) }),
 } satisfies ActionSchemas;

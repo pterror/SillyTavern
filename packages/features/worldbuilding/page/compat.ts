@@ -1,15 +1,12 @@
-import { createEffect, createMemo, createRoot, createSignal } from 'solid-js';
+import { createSignal } from 'solid-js';
 import type { Client } from '@st/page/client';
 import { PAGE, WORLDS_VIEW } from '../protocol.ts';
 import type { NavigationTarget, World, WorldsView } from '../protocol.ts';
 import { chatCards } from './ChatCard.tsx';
 import type { TextPorts } from './Text.tsx';
 
-// What the legacy page asks the worldbuilding page to show. `character` is an entity id.
-export type Target = NavigationTarget | { import: File };
-
 // 'wait': an open that may have created the tab is still pending; null: nothing asked.
-export type Asked = { target: Target } | 'wait' | null;
+export type Asked = { target: NavigationTarget } | 'wait' | null;
 
 // `failed`: says that something failed. `text`: the app's text reader/editor.
 export type OldPage = {
@@ -24,8 +21,8 @@ export type OpenPage = (page: string) => Promise<{ client: Client } | { error: s
 // opens the page's tab for legacy navigation requests.
 export function worldbuildingCompat(client: Client, openPage: OpenPage, old: OldPage) {
     const [opening, setOpening] = createSignal(0);
-    const [asked, setAsked] = createSignal<ReadonlyMap<Client, { target: Target }>>(new Map());
-    const open = async (target: Target) => {
+    const [asked, setAsked] = createSignal<ReadonlyMap<Client, { target: NavigationTarget }>>(new Map());
+    const open = async (target: NavigationTarget) => {
         setOpening((count) => count + 1);
         const opened = await openPage(PAGE.id);
         if ('client' in opened) {
@@ -47,10 +44,8 @@ export function worldbuildingCompat(client: Client, openPage: OpenPage, old: Old
                 return next;
             });
         },
-        openWorld: (world: string) => open({ kind: 'named', world, uid: null }),
+        openLorebook: (book: string) => open({ kind: 'at', book, entry: null }),
         openEntryAt: (book: string, entry: string) => open({ kind: 'at', book, entry }),
-        openCharacterBook: (character: string) => open({ kind: 'character', character }),
-        importWorld: (file: File) => open({ import: file }),
         peek: cards.peek,
         // Phone: opens the card as a bottom sheet with Open.
         tap: cards.tap,
@@ -58,20 +53,6 @@ export function worldbuildingCompat(client: Client, openPage: OpenPage, old: Old
         ChatCard: cards.Card,
         // Null until the server's first answer.
         worlds,
-        // Calls `run` when a world is created, renamed, deleted or its global flag changes.
-        watchWorlds(run: () => void) {
-            createRoot(() => {
-                const key = createMemo(() =>
-                    JSON.stringify(worlds()?.map(({ id, name, isGlobal }) => [id, name, isGlobal])),
-                );
-                createEffect(key, () => run(), { defer: true });
-            });
-        },
-        // Atomic; resolves to null on success, else the refusal.
-        async setGlobal(changes: { book: string; isGlobal: boolean }[]): Promise<string | null> {
-            const globalWorldsChange = await client.send('worldbuilding.setGlobal', { changes });
-            return globalWorldsChange.ok ? null : globalWorldsChange.error;
-        },
     };
 }
 

@@ -13,11 +13,10 @@ test('a prompt has names for {{char}}, {{user}} and {{group}}, and other macros 
         await connectLlamaCpp(page, llama.url);
         const description = 'I am {{char}}, talking to {{ USER }} in {{group}}; mood {{reverse::ynnus}}{{#if a}}.{{/if}}';
         await beginWith(page, await createCharacters(page, ['Macro prompt'], { greetings: ['Hello.'], fields: { description } }));
-        const user = await page.evaluate(async () => (await import('/scripts/app-selection-state.js')).name1);
         await say(page, 'Hi there');
         const completions = () => llama.log.filter(entry => entry.url.startsWith('/completion'));
         await expect.poll(() => completions().length, { timeout: 20000 }).toBeGreaterThan(0);
-        expect(String(completions()[0].body.prompt)).toContain(`I am Macro prompt, talking to ${user} in Macro prompt; mood {{reverse::ynnus}}{{#if a}}.{{/if}}`);
+        expect(String(completions()[0].body.prompt)).toContain('I am Macro prompt, talking to User in Macro prompt; mood {{reverse::ynnus}}{{#if a}}.{{/if}}');
     } finally {
         await llama.close();
     }

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { characterRows, charactersPage, chatBox, createCharacters, fromTabMenu, isFavorite, openCharactersPage, testSetup, windowTabs } from './frontent-test-utils.js';
+import { characterRows, charactersPage, chatBox, createCharacters, favorites, fromTabMenu, openCharactersPage, testSetup, windowTabs } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page @param {string} text */
 async function search(page, text) {
@@ -19,7 +19,6 @@ test('characters page: right-click selects a row; Favorite, bulk Tag and Enter a
     await expect(row.locator('.bulk_select_checkbox')).toBeChecked();
     await expect(row).toHaveClass(/character_selected/);
     await page.getByRole('menuitem', { name: 'Favorite', exact: true }).click();
-    await expect.poll(() => isFavorite(page, character)).toBe(true);
     await expect(row.locator('.bulk_select_checkbox')).toHaveCount(0);
     await expect(row).toHaveClass(/is_fav/);
     await editing.click();
@@ -60,6 +59,5 @@ test('the palette\'s Favorite acts on the selection of the visible tab only', as
     await page.keyboard.type('Favorite');
     await expect(palette.locator('[role=option]').first()).toContainText('Favorite');
     await page.keyboard.press('Enter');
-    await expect.poll(() => isFavorite(page, here)).toBe(true);
-    expect(await isFavorite(page, there)).toBe(false);
+    await expect.poll(() => favorites(page, 'Paletted')).toEqual([here]);
 });

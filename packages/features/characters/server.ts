@@ -1,8 +1,8 @@
 import type * as v from 'valibot';
-import { defineFeature } from '@st/server-ui';
+import { Refused, defineFeature } from '@st/server-ui';
 import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-ui';
 import { actions, JOBS_VIEW, queries } from './protocol.ts';
-import type { Crop, Deleted, Imported, JobsView, Linked, List } from './protocol.ts';
+import type { Crop, Deleted, Details, Imported, JobsView, Linked, List, PutInPersonas } from './protocol.ts';
 
 type Asked<Type extends keyof typeof actions> = v.InferOutput<(typeof actions)[Type]>;
 
@@ -14,6 +14,13 @@ export type Ports = {
         asked: Asked<'characters.delete'>,
     ): Promise<Deleted | 'character gone' | 'along gone'>;
     linked(user: User, characters: string[]): Promise<Linked>;
+    // As the settings of `tab` say, where they do; null if the character is gone.
+    details(user: User, tab: ViewContext | null, character: string): Promise<Details | null>;
+    putInPersonas(
+        user: User,
+        character: string,
+        swap: boolean | undefined,
+    ): Promise<PutInPersonas | 'gone' | { refused: string }>;
     // These are false if the character is gone.
     list(user: User, character: string, lists: List[]): Promise<boolean>;
     favorite(user: User, character: string, favorite: boolean): Promise<boolean>;
@@ -24,6 +31,9 @@ export type Ports = {
         character: string,
         to: { image?: string | null; name?: string; crop?: Crop | null },
     ): Promise<boolean | { refused: string }>;
+    lorebook(user: User, character: string, lorebook: string | null): Promise<boolean | { refused: string }>;
+    lorebooks(user: User, character: string, lorebooks: string[]): Promise<boolean | { refused: string }>;
+    globalStyles(user: User, character: string, allowed: boolean): Promise<boolean>;
     // The copy; null if the character is gone.
     duplicate(user: User, character: string): Promise<string | null | { refused: string }>;
     import(
@@ -52,11 +62,19 @@ export const charactersFeature = (ports: Ports) =>
         schemas: actions,
         views: { [JOBS_VIEW]: async ({ user }) => ports.jobs.read(user) },
         querySchemas: queries,
-        queries: { 'characters.linked': ({ user }, { characters }) => ports.linked(user, characters) },
+        queries: {
+            'characters.linked': ({ user }, { characters }) => ports.linked(user, characters),
+            'characters.details': async ({ user, tab }, { character }) => {
+                const details = await ports.details(user, tab, character);
+                if (details === null) throw new Refused(GONE);
+                return details;
+            },
+        },
         saves: {
             'characters.delete': 'steps',
             'characters.duplicate': 'steps',
             'characters.picture': 'files',
+            'characters.putInPersonas': 'steps',
             'characters.import': 'files',
             'characters.download': 'steps',
         },
@@ -95,6 +113,17 @@ export const charactersFeature = (ports: Ports) =>
                 done(await ports.picture(user, character, { image: null })),
             'characters.crop': async ({ user }, { character, crop }) =>
                 done(await ports.picture(user, character, { crop })),
+            'characters.lorebook': async ({ user }, { character, lorebook }) =>
+                done(await ports.lorebook(user, character, lorebook)),
+            'characters.lorebooks': async ({ user }, { character, lorebooks }) =>
+                done(await ports.lorebooks(user, character, lorebooks)),
+            'characters.globalStyles': async ({ user }, { character, allowed }) =>
+                done(await ports.globalStyles(user, character, allowed)),
+            'characters.putInPersonas': async ({ user }, { character, swap }) => {
+                const put = await ports.putInPersonas(user, character, swap);
+                if (put === 'gone') return { rejected: GONE };
+                return 'refused' in put ? { rejected: put.refused } : { changed: [], outcome: put };
+            },
             'characters.import': async (context, { over, tags }) => {
                 if (!context.upload) return { rejected: 'Choose a file to import.' };
                 const imported = await ports.import(context, context.upload, { over, tags });

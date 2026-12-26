@@ -45,15 +45,6 @@ export function removeFromArray(array, item) {
 }
 
 /**
- * Normalizes an array by removing duplicates, trimming strings, and filtering out empty values.
- * @param {any[]} arr - The array to normalize.
- * @returns {any[]} The normalized array.
- */
-export function normalizeArray(arr) {
-    return [...new Set((arr ?? []).map(s => typeof s === 'string' ? s.trim() : s).filter(Boolean))];
-}
-
-/**
  * Gets a drag delay for sortable elements. This is to prevent accidental drags when scrolling.
  * @returns {number} The delay in milliseconds. 50ms for desktop, 750ms for mobile.
  */

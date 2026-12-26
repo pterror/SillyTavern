@@ -12,7 +12,7 @@ import { createStoredCounter, writeBack } from '../token-count-store.js';
 import { countTextsWith, countWithConnection } from '../connection-counts.js';
 import { textCountKey } from '../../public/scripts/text-count-key.js';
 import { chatContext } from '../chat-request.js';
-import { idIn, settingsContextOf } from '../settings-reads.js';
+import { settingsContextOf } from '../settings-reads.js';
 
 export const router = express.Router();
 
@@ -259,30 +259,24 @@ async function displayedChatCounts(request, { history, node_ids: nodeIds }, coun
     return countForPage(chat.store, counting, { messages: await storedMessages(chat, nodeIds) });
 }
 
-// Returns the settings' tokenizer. If its counts differ from `counts_key`, also recounts the displayed chat, the
-// displayed card and `shown_texts` (as `text_counts`).
+// Returns the settings' tokenizer. If its counts differ from `counts_key`, also recounts the displayed chat and
+// `shown_texts` (as `text_counts`).
 router.post('/current/tokenizer', currentTokenizerRoute(
     body => ({
         displayedChat: body.displayed_chat && typeof body.displayed_chat === 'object' ? body.displayed_chat : null,
-        displayedCard: idIn(body.displayed_card),
         shownTexts: Array.isArray(body.shown_texts) ? [...new Set(body.shown_texts.filter(text => typeof text === 'string' && text !== ''))] : [],
     }),
-    async ({ displayedChat, displayedCard, shownTexts }, _resolved, _options, storedCounter, { request, state, opened }) => {
+    async ({ displayedChat, shownTexts }, _resolved, _options, storedCounter, { request, state, opened }) => {
         const { countingKey, countingWith } = await import('../message-count-service.js');
         const key = await countingKey(state, opened);
-        if (key === request.body.counts_key || (!displayedChat && displayedCard === null && shownTexts.length === 0)) return { counts_key: key };
+        if (key === request.body.counts_key || (!displayedChat && shownTexts.length === 0)) return { counts_key: key };
         const counter = await storedCounter();
         const messageCounts = displayedChat ? await displayedChatCounts(request, displayedChat, countingWith(counter, state.api, key, opened.writeTokenCounts)) : null;
         const textCounts = await countTextsWith(counter, state, shownTexts);
-        const { wholeCharacter } = await import('./characters.js');
-        const { cardTokenCounts } = await import('../card-token-counts.js');
-        const card = displayedCard !== null ? await wholeCharacter(request, displayedCard) : null;
-        const cardCounts = card && displayedCard !== null ? await cardTokenCounts(request, { character: displayedCard, card }, async texts => ({ counts: await countTextsWith(counter, state, texts), tokenizer: null, key })) : null;
         return {
             counts_key: key,
             ...(messageCounts ? { message_counts: messageCounts } : {}),
             ...(shownTexts.length > 0 ? { text_counts: { counts: Object.fromEntries(shownTexts.map((text, i) => [textCountKey(text), textCounts[i]])), key } } : {}),
-            ...(cardCounts ? { card_token_counts: cardCounts } : {}),
         };
     },
 ));

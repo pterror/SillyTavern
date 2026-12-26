@@ -1,3 +1,4 @@
+/* global BigInt */
 import { describe, test, expect, beforeAll, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -85,16 +86,7 @@ describe('userStore', () => {
         expect(seeded.tagIds[0]).toBe('tag-red');
         expect((await s.lib.tags.tagIdsFor([dee]))[String(dee)].sort()).toEqual([...seeded.tagIds].sort());
         expect((await s.lib.tags.seedCardTags(dee)).tagIds).toEqual(seeded.tagIds);
-        const all = await s.lib.changes(0, 1000);
-        const upserts = (/** @type {string} */ type) => all.changes.filter(c => c.op === 'upsert' && c.type === type).map(c => c.id).sort();
-        expect(upserts('character')).toEqual([alice, bob, cara, dee].map(String).sort());
-        expect(upserts('history')).toEqual(histories.map((/** @type {any} */ r) => r.id).sort());
-        expect(all).toMatchObject({ truncated: false, hasMore: false });
         await s.lib.setFav(bob, false);
-        const after = await s.lib.changes(all.seq, 1000);
-        expect(after.changes).toEqual([{ id: String(bob), type: 'character', op: 'upsert' }]);
-        expect(after.seq).toBeGreaterThan(all.seq);
-        expect((await s.lib.changes(after.seq, 1000)).changes).toEqual([]);
         await s.lib.setLocalImportMtime('/in/a.png', 5.5, alice);
         await s.lib.setLocalImportMtime('/in/b.png', 6);
         const end = s.lib.store.durableEnd();
@@ -115,7 +107,6 @@ describe('userStore', () => {
         expect((await s.chats.stateAt({ tree, at: null })).state).toMatchObject({ unnamed: true });
         expect(await s.chats.deleteStart({ tree, actor })).toEqual({ ok: true, item: { entity: party.id } });
         expect((await listed({ histories: true })).map((/** @type {any} */ r) => r.id)).not.toContain(party.id);
-        expect((await s.lib.changes(after.seq, 1000)).changes).toContainEqual({ id: party.id, type: 'history', op: 'delete' });
         await stores.resumeStoreWork([{ root }]);
     });
 });

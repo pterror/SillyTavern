@@ -37,14 +37,14 @@ const card = (/** @type {import('@playwright/test').Page} */ page, /** @type {st
     pane(page).locator('.wb-card', { has: page.locator('.wb-card-name', { hasText: new RegExp(`^${name}$`) }) });
 
 /**
- * Entry count per world name, from world-links.js `worlds()`.
+ * Entry count per world name, as the page has them.
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<Record<string, number>>}
  */
 async function counts(page) {
     return page.evaluate(async () => {
-        const { worlds } = await import('/scripts/world-links.js');
-        return Object.fromEntries((worlds() ?? []).map(world => [world.name, world.entries]));
+        const { newUi } = await import('/scripts/new-ui-page.js');
+        return Object.fromEntries((newUi().worldbuilding.worlds() ?? []).map(world => [world.name, world.entries]));
     });
 }
 

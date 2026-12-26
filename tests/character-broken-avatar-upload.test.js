@@ -1,114 +1,44 @@
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, jest } from 'bun:test';
+import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
-import path from 'node:path';
-import { testTmpdir } from './util/temp-run-root.js';
+import { avatarPathOf } from '../src/character-avatars.js';
+import { characterActions } from './character-actions.fixture.js';
+import { emptyUser } from './converted-user.fixture.js';
 
-/** @type {typeof import('../src/endpoints/characters.js')} */
-let characters;
-/** @type {import('node:http').Server} */
-let server;
-let baseUrl;
-/** @type {import('../src/users.js').UserDirectoryList} */
-let directories;
-/** @type {Awaited<ReturnType<typeof import('./converted-user.fixture.js').convertedUser>>} */
-let user;
-/** @type {typeof import('../src/character-avatars.js')} */
-let avatars;
-let uploadsDir;
-
-const originalCwd = process.cwd();
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-beforeAll(async () => {
-    await import('../src/fetch-patch.js');
-
-    characters = await import('../src/endpoints/characters.js');
-    avatars = await import('../src/character-avatars.js');
-
-    process.chdir(path.resolve(originalCwd, '..'));
-
-    const express = (await import('express')).default;
-    const multer = (await import('multer')).default;
-    const app = express();
-    uploadsDir = fs.mkdtempSync(path.join(testTmpdir(), 'st-broken-avatar-test-uploads-'));
-    app.use(multer({ dest: uploadsDir }).single('avatar'));
-    app.use(express.json());
-    app.use((req, res, next) => {
-        req.user = user.user;
-        next();
-    });
-    app.use('/api/characters', characters.router);
-    server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-    baseUrl = `http://127.0.0.1:${server.address().port}`;
-});
-
-afterAll(async () => {
-    await new Promise(resolve => server.close(resolve));
-    fs.rmSync(uploadsDir, { recursive: true, force: true });
-    process.chdir(originalCwd);
-});
+/** @type {Awaited<ReturnType<typeof emptyUser>>} */
+let user;
+/** @type {Awaited<ReturnType<typeof characterActions>>} */
+let characters;
 
 beforeEach(async () => {
-    user = await (await import('./converted-user.fixture.js')).emptyUser('st-broken-avatar-test-');
-    ({ directories } = user);
-    globalThis.DATA_ROOT = user.dataRoot;
-    jest.spyOn(console, 'error').mockImplementation(() => {});
-    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    user = await emptyUser('st-broken-avatar-test-');
+    characters = await characterActions(user);
 });
 
-afterEach(async () => {
-    jest.restoreAllMocks();
-    await user.close();
-});
+afterEach(() => user.close());
 
-const characterCount = async () => (await user.store.lib.query({ includeTotal: true })).total;
+const files = () => fs.readdirSync(user.directories.characters).sort();
+const UNREADABLE = /couldn't read my-avatar\.webp as an image/;
 
-async function imageOf(avatar) {
-    return fs.readFileSync(/** @type {string} */ (await avatars.avatarPathOf(user.store.lib, directories, avatar)));
-}
+describe.each([
+    ['not an image', Buffer.from('this is not an image at all')],
+    ['a broken png', Buffer.concat([PNG_SIGNATURE, Buffer.from('garbage after the signature')])],
+])('a picture that is %s', (_label, bytes) => {
+    const image = { bytes, name: 'my-avatar.webp' };
 
-function written() {
-    const list = dir => (fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []);
-    return [list(directories.characters), list(directories.chats)];
-}
-
-/**
- * @param {string} route
- * @param {Record<string, string>} fields
- * @param {Buffer|null} file
- * @param {string} [fileName]
- */
-function postForm(route, fields, file, fileName = 'my-avatar.webp') {
-    const form = new FormData();
-    for (const [key, value] of Object.entries(fields)) form.append(key, value);
-    if (file) form.append('avatar', new Blob([file]), fileName);
-    return fetch(`${baseUrl}/api/characters/${route}`, { method: 'POST', body: form });
-}
-
-const notAnImage = Buffer.from('this is not an image at all');
-const brokenPng = Buffer.concat([PNG_SIGNATURE, Buffer.from('garbage after the signature')]);
-
-describe('POST /api/characters with an unreadable avatar', () => {
-
-    test.each([['not an image', notAnImage], ['a broken png', brokenPng]])('/create rejects %s and writes nothing', async (_label, bytes) => {
-        const before = written();
-        const res = await postForm('create', { ch_name: 'Bob' }, bytes);
-        expect(res.status).toBe(400);
-        expect(await res.text()).toMatch(/couldn't read my-avatar\.webp as an image/);
-        expect(await characterCount()).toBe(0);
-        expect(written()).toEqual(before);
+    test('makes no character', async () => {
+        const before = files();
+        await expect(characters.make('Bob', { image })).rejects.toThrow(UNREADABLE);
+        expect((await user.store.lib.query({ includeTotal: true })).total).toBe(0);
+        expect(files()).toEqual(before);
     });
 
-    test.each([['not an image', notAnImage], ['a broken png', brokenPng]])('/edit-avatar rejects %s and keeps the old avatar', async (_label, bytes) => {
-        const created = await postForm('create', { ch_name: 'Alice' }, null);
-        expect(created.status).toBe(200);
-        const { character, avatar } = await created.json();
-        const before = await imageOf(avatar);
-
-        const res = await postForm('edit-avatar', { character }, bytes);
-        expect(res.status).toBe(400);
-        expect(await res.text()).toMatch(/couldn't read my-avatar\.webp as an image/);
-        expect((await imageOf(avatar)).equals(before)).toBe(true);
+    test('is refused by characters.picture, which keeps the one before', async () => {
+        const good = fs.readFileSync(new URL('../public/img/ai4.png', import.meta.url));
+        const { character, avatar } = await characters.make('Alice', { image: { bytes: good, name: 'a.png' } });
+        const { rejected } = await characters.act('characters.picture', { character, crop: null }, image);
+        expect(rejected).toMatch(UNREADABLE);
+        expect(fs.readFileSync(/** @type {string} */ (await avatarPathOf(user.store.lib, user.directories, avatar))).equals(good)).toBe(true);
     });
 });

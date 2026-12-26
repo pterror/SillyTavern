@@ -118,11 +118,11 @@ describe('tags.restore assignments', () => {
     test('skips a character that already has every tag', async () => {
         await seedCharacter('Bob.png');
         await user.store.lib.tags.assign(things.id('Bob.png'), 'a');
-        const before = await user.store.lib.changesEnd();
+        const before = user.store.lib.store.durableEnd();
 
         expect(await restore({ tag_map: { 'Bob.png': ['a'] } })).toEqual(NOTHING_LEFT_OUT);
 
-        expect(await user.store.lib.changesEnd()).toBe(before);
+        expect(user.store.lib.store.durableEnd()).toBe(before);
     });
 
     test('lists unknown entity keys and writes the rest', async () => {

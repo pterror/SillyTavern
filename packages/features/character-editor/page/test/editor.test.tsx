@@ -13,10 +13,19 @@ import { createNotices } from '@st/page/notices';
 import { data } from '@st/protocol/test-data';
 import { text, textString } from '@st/protocol/text';
 import type { Text } from '@st/protocol/text';
-import { CARD_VIEW, EDITS_VIEW, GREETINGS_VIEW, IMAGE_VIEW, TEXT_FIELDS } from '../../protocol.ts';
-import type { Card, CardView, EditsView, GreetingsView } from '../../protocol.ts';
+import {
+    CARD_VIEW,
+    COUNTED_FIELDS,
+    EDITS_VIEW,
+    GREETINGS_VIEW,
+    IMAGE_VIEW,
+    NEW_CHARACTER,
+    TAB_VIEW,
+    TEXT_FIELDS,
+} from '../../protocol.ts';
+import type { Card, CardView, CountedField, Counts, EditsView, GreetingsView, TabView } from '../../protocol.ts';
 import { CharacterEditor } from '../CharacterEditor.tsx';
-import type { OldPage } from '../ports.ts';
+import type { Ports } from '../ports.ts';
 
 const kit: Kit = { translate: () => undefined, locale: 'en', keys: () => undefined, command: () => undefined };
 
@@ -27,10 +36,12 @@ afterEach(() => {
 
 const CARD: Card = {
     character: '7',
-    avatar: 'rogue.png',
+    picture: { images: [{ url: '/rogue.png', still: null }], collage: false },
     name: data('Rogue'),
     fav: false,
     lorebook: null,
+    extraBooks: [],
+    hasSource: false,
     text: Object.fromEntries(TEXT_FIELDS.map((field) => [field, ''])) as Card['text'],
     values: { depth_prompt_depth: 4, depth_prompt_role: 'system', talkativeness: 0.5 },
     new: null,
@@ -45,7 +56,8 @@ function mount(
     held: readonly string[] = [],
 ) {
     const [cardView, setCardView] = createSignal<CardView>({ card });
-    const [counted, setCounted] = createSignal<number[] | null>(null);
+    const [tabView] = createSignal<TabView>({ tab: fieldTab });
+    const [counted, setCounted] = createSignal<Counts>({ counts: null, contextSize: 8192 });
     const asked: (() => void)[] = [];
     const [edits, setEdits] = createSignal<EditsView>({ includes: {}, undo: [], redo: [], typedName: null });
     const [greetings] = createSignal<GreetingsView>({
@@ -64,12 +76,15 @@ function mount(
         [EDITS_VIEW]: edits,
         [GREETINGS_VIEW]: greetings,
         [IMAGE_VIEW]: () => ({ image: null }),
+        [TAB_VIEW]: tabView,
     };
     const sent: [string, unknown][] = [];
     const waiting: (() => void)[] = [];
     const release = () => waiting.shift()?.();
     const client = {
         send: (type: string, payload: unknown) => {
+            if (type === 'characterEditor.counts')
+                return new Promise((done) => asked.push(() => done({ ok: true, outcome: counted() })));
             sent.push([type, payload]);
             const written = payload as { text?: string };
             const outcome = type in outcomes ? outcomes[type] : { stored: written.text ?? '' };
@@ -87,23 +102,21 @@ function mount(
     const actions = {
         favorite: vi.fn(async () => {}),
         rename: vi.fn(async () => {}),
-        hasSource: async () => false,
-        picture: () => ({ images: [{ url: '/thumbnail?file=rogue.png', still: null }], collage: false }),
-        worldNames: () => [data('Hall')],
-        extraBooks: () => [],
+        linkLorebook: vi.fn(async () => {}),
     };
-    const old = {
-        fieldTab: () => ({ get: () => fieldTab, set: () => {}, watch: () => () => {}, refresh: async () => {} }),
+    const begin = vi.fn(async () => null);
+    const ports = {
         openGreetings: vi.fn(),
         openUsageStats: async () => null,
         openHistory: async () => null,
-        hold: () => () => {},
-        cardCounts: () => new Promise((done) => asked.push(() => done(counted()))),
-        contextSize: () => 8192,
+        lorebooks: () => [
+            { id: '20', name: data('Hall') },
+            { id: '21', name: data('Hall') },
+        ],
+        begin,
         animated: () => true,
         actions,
-        newCharacter: {},
-    } as unknown as OldPage;
+    } as unknown as Ports;
     const t = (said: string | Text) => (typeof said === 'string' ? said : textString(said));
     const commands = createCommands();
     const host = document.createElement('div');
@@ -131,7 +144,7 @@ function mount(
                     >
                         {toElement(
                             viewOf(CharacterEditor, {
-                                old,
+                                ports,
                                 tags: {
                                     of: () => viewOf(Note, { text: text`Tags` }),
                                     new: () => viewOf(Note, { text: text`Tags` }),
@@ -152,7 +165,7 @@ function mount(
     const answerCounts = () => {
         for (const answer of asked.splice(0)) answer();
     };
-    return { host, sent, actions, setEdits, release, setCardView, setCounted, answerCounts };
+    return { host, sent, actions, begin, setEdits, release, setCardView, setCounted, answerCounts };
 }
 
 test('a tab editing no character says so', () => {
@@ -196,7 +209,8 @@ test('a field keeps its editor, and what is typed in it, when its token count fi
     await settle();
     field.value = 'A thief.';
     field.dispatchEvent(new InputEvent('input', { bubbles: true }));
-    setCounted([1, 2, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const none = Object.fromEntries(COUNTED_FIELDS.map((each) => [each, 0])) as Record<CountedField, number>;
+    setCounted({ counts: { fields: { ...none, description: 2 }, greetings: [0] }, contextSize: 8192 });
     flush();
     answerCounts();
     await vi.waitFor(() => expect(host.textContent).toContain('~2 tokens'));
@@ -287,4 +301,29 @@ test('creator and version show their labels', async () => {
     await vi.waitFor(() => theOne(host, 'slider', 'Talkativeness'));
     const labels = [...host.querySelectorAll('[data-kit=field] > [data-part=label]')].map((label) => label.textContent);
     expect(labels).toEqual(expect.arrayContaining(['Created by', 'Character Version']));
+});
+
+test('a field tab chosen is shown at once and stored', async () => {
+    const { host, sent } = mount(CARD, 'description', {}, ['characterEditor.showTab']);
+    const isShown = (label: string) => theOne(host, 'tab', label).getAttribute('aria-selected') === 'true';
+    await vi.waitFor(() => expect(isShown('Description')).toBe(true));
+    press(theOne(host, 'tab', 'Description'), 'ArrowRight');
+    await vi.waitFor(() => expect(isShown('Greetings')).toBe(true));
+    expect(sent).toContainEqual(['characterEditor.showTab', { tab: 'greeting' }]);
+});
+
+test('creating asks the server, starts with the character, and says what of it is gone', async () => {
+    const { host, sent, begin } = mount(
+        {
+            ...CARD,
+            character: NEW_CHARACTER,
+            picture: null,
+            new: { world: null, extraBooks: [], tags: [], tagUses: {}, crop: null },
+        },
+        'description',
+        { 'characterEditor.create': { character: '8', missing: { tags: 0, lorebooks: [] } } },
+    );
+    press(theOne(host, 'button', 'Create'), 'Enter');
+    await vi.waitFor(() => expect(begin).toHaveBeenCalledWith('8'));
+    expect(sent).toContainEqual(['characterEditor.create', {}]);
 });

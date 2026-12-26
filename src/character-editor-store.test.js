@@ -19,11 +19,20 @@ afterAll(() => user.close());
 const lib = user.store.lib;
 const uiUser = /** @type {import('@st/server-ui').User} */ ({ handle: 'u', directories: user.directories });
 const notUsed = () => { throw new Error('not used here'); };
+/** @type {any[]} */
+const made = [];
 const editor = characterEditorFeature(characterEditorPorts({
     libOf: async () => lib,
     greetings: {
         write: (_user, actor, character, id, edit) => lib.writeGreeting(BigInt(character), id, edit, actor),
         change: notUsed, shown: async () => null, show: notUsed,
+    },
+    elsewhere: {
+        makeCharacter: async (_user, o) => {
+            made.push(o);
+            return writeLibraryCard(user, `made-${made.length}.png`, o.card, o.image ?? image);
+        },
+        counts: notUsed, shownTab: async () => null, showTab: notUsed,
     },
 }));
 const TAB = { user: 'u', session: 'tab-1' };
@@ -122,7 +131,7 @@ test('two tabs: writes merge or refuse with current text; undo rebases over othe
         expect(opened).not.toHaveProperty('rejected');
     }
     expect(await card('t1')).toMatchObject({
-        character: String(rogue), avatar: 'rogue.png', name: 'Rogue',
+        character: String(rogue), name: 'Rogue', hasSource: false, extraBooks: [],
         text: { description: 'A rogue.', depth_prompt: 'Stay sly.' },
         values: { depth_prompt_depth: 4 },
     });
@@ -191,4 +200,45 @@ test('greeting text: write with history, greeting rules, undo', async () => {
     // The exact-text index tracks history edits.
     expect(await outcome('t3', write, typedGreeting(hey.id, 'Hey', 'Hello', 'g5')))
         .toEqual({ stored: 'Hello', id: hey.id });
+});
+
+test('a new character is created with its texts, greetings, lorebooks and image, and says what is gone', async () => {
+    await lib.books.create('Lore', { entries: {} });
+    const lore = await lib.books.find('Lore');
+    await lib.tags.create({ id: 'brief', name: 'Brief' });
+    await lib.tags.delete('brief');
+    await lib.tags.create({ id: 'kept', name: 'Kept' });
+    const session = 'new-1';
+    await act(session, 'characterEditor.new', {});
+    await act(session, 'characterEditor.newParts', {
+        name: 'Bard', fav: true, world: 'Lore', extraBooks: ['Gone'], tags: ['brief', 'kept'], tagUses: { kept: false }, crop: null,
+    });
+    await act(session, 'characterEditor.write', typed('', 'A bard.', 'n1'));
+    await act(session, 'characterEditor.greetingAdd', { text: 'Hi.', change: 'n2' });
+    await act(session, 'characterEditor.greetingAdd', { text: 'Hello.', change: 'n3' });
+    const file = path.join(user.directories.root, 'bard.png');
+    fs.writeFileSync(file, image);
+    const upload = { path: file, name: 'bard.png', type: 'image/png', size: image.length };
+    const kept = await editor.feature.actions['characterEditor.newImage']({ ...context(session), upload }, {});
+    expect(kept).not.toHaveProperty('rejected');
+    const done = await outcome(session, 'characterEditor.create', {});
+    expect(done).toMatchObject({ missing: { tags: 1, lorebooks: ['Gone'] } });
+    expect(made.at(-1)).toMatchObject({ fav: true });
+    expect(made.at(-1).image.equals(image)).toBe(true);
+    const { character } = /** @type {{ character: string }} */ (done);
+    expect((await lib.cards([BigInt(character)]))[0]).toMatchObject({
+        name: 'Bard', data: { name: 'Bard', description: 'A bard.', first_mes: 'Hi.', alternate_greetings: ['Hello.'] },
+    });
+    expect((await lib.tags.tagIdsFor([BigInt(character)]))[character]).toEqual(['kept']);
+    expect((await lib.tags.useOverrides([BigInt(character)]))[character]).toEqual({ kept: false });
+    expect(await card(session)).toMatchObject({ character, lorebook: { id: String(lore.id), name: 'Lore' } });
+});
+
+test('an image that can’t be read is refused by the user’s name for it', async () => {
+    await act('new-2', 'characterEditor.new', {});
+    const file = path.join(user.directories.root, 'upload-temp');
+    fs.writeFileSync(file, 'not an image');
+    const upload = { path: file, name: 'mine.png', type: 'image/png', size: 12 };
+    const result = await editor.feature.actions['characterEditor.newImage']({ ...context('new-2'), upload }, {});
+    expect(result).toMatchObject({ rejected: expect.stringContaining('mine.png') });
 });

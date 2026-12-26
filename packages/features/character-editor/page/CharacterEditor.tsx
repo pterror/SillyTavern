@@ -1,5 +1,5 @@
 /** @jsxImportSource @st/kit */
-import { createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
+import { createEffect, createSignal, onCleanup } from 'solid-js';
 import {
     Edit,
     Field,
@@ -16,7 +16,7 @@ import {
     undoScopes,
 } from '@st/kit';
 import type { TextEdit, View } from '@st/kit';
-import { useCommands, useTab } from '@st/page/app';
+import { useCommands, useNotices, useTab } from '@st/page/app';
 import type { AppClient } from '@st/page/app';
 import { isText, text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
@@ -25,20 +25,21 @@ import {
     EDITS_VIEW,
     GREETINGS_PART,
     GREETINGS_VIEW,
-    IMAGE_VIEW,
     NEW_CHARACTER,
+    TAB_VIEW,
     TEXT_FIELDS,
     cardVoice,
 } from '../protocol.ts';
 import type {
     CardTextKind,
     CardView,
+    Created,
     EditCanceled,
     EditsView,
     GreetingsView,
-    ImageView,
     Part,
     StepOutcome,
+    TabView,
     TextField,
 } from '../protocol.ts';
 import { fieldWriter } from '@st/page/shared-document';
@@ -50,12 +51,12 @@ import { Greetings } from './Greetings.tsx';
 import { Actions, Header } from './Header.tsx';
 import { NoteDepth, Original, Talkativeness } from './Values.tsx';
 import { WorldLink } from './WorldLink.tsx';
-import { cardCounts } from './counts.ts';
-import type { Counts } from './counts.ts';
-import { NewActions, NewHeader, newWorldActions, setParts } from './NewCharacter.tsx';
-import type { OldPage } from './ports.ts';
+import type { LinkedLorebooks } from './WorldLink.tsx';
+import { NO_COUNTS, cardCounts } from './counts.ts';
+import { NewActions, NewHeader, newLorebooks, setParts } from './NewCharacter.tsx';
+import type { Ports } from './ports.ts';
 
-export type { FieldTab, MadeCharacter, NewCharacterPorts, OldPage } from './ports.ts';
+export type { Ports } from './ports.ts';
 
 // The root's tag input: a stored character's, by id, or a new character's, from tag `ids`, updated via `set`.
 export type TagsComponents = {
@@ -67,9 +68,6 @@ export type TagsComponents = {
         setUses: (uses: Record<string, boolean>) => void;
     }) => View;
 };
-
-// Used for a new character: the server only counts stored cards.
-const NO_COUNTS: Counts = { field: () => null, greeting: () => null, totals: () => null };
 
 type TabSpec = { tab: string; label: Text } & (
     | { field: TextField; kind: Exclude<CardTextKind, 'greeting'>; placeholder: Text; find?: true }
@@ -155,7 +153,7 @@ const PAGE = Math.random().toString(36).slice(2);
 
 // Edits the tab's character, or its new character until created. Text fields are saved as they are typed, so that nothing
 // typed is lost; until the user is done with one, canceling puts back what it was.
-export function CharacterEditor(props: { old: OldPage; tags: TagsComponents }) {
+export function CharacterEditor(props: { ports: Ports; tags: TagsComponents }) {
     const tab = useTab();
     const card = tab.client.view<CardView>(CARD_VIEW);
     const character = () => card()?.card?.character;
@@ -168,13 +166,16 @@ export function CharacterEditor(props: { old: OldPage; tags: TagsComponents }) {
                 </Page>
             }
         >
-            <For each={[character()!]}>{(each) => <Editor character={each} old={props.old} tags={props.tags} />}</For>
+            <For each={[character()!]}>
+                {(each) => <Editor character={each} ports={props.ports} tags={props.tags} />}
+            </For>
         </Show>
     );
 }
 
-function Editor(props: { character: string; old: OldPage; tags: TagsComponents }) {
+function Editor(props: { character: string; ports: Ports; tags: TagsComponents }) {
     const tab = useTab();
+    const notices = useNotices();
     const commands = useCommands();
     const isNew = props.character === NEW_CHARACTER;
     // Pending sends and writes; `create` waits for all of them, since a new character is built from what they stored.
@@ -211,8 +212,13 @@ function Editor(props: { character: string; old: OldPage; tags: TagsComponents }
     const [trouble, setTrouble] = createSignal<Text | null>(null);
     const failed = (why: unknown) => setTrouble(isText(why) ? why : text`Something went wrong.`);
 
-    const fieldTab = props.old.fieldTab();
-    const [shown, setShown] = createSignal(DEFAULT_TAB);
+    const fieldTab = client.view<TabView>(TAB_VIEW);
+    // The field tab chosen here, until the server has it.
+    const [chosenTab, setChosenTab] = createSignal<string | null>(null);
+    const shown = () => {
+        const wanted = chosenTab() ?? fieldTab()?.tab;
+        return TABS.find((each) => each.tab === wanted)?.tab ?? DEFAULT_TAB;
+    };
     // The part changed last; cleared when a tab is chosen, so undo and redo act on its field.
     const [lastPart, setLastPart] = createSignal<Part | 'name' | null>(null);
     // Of the text canceled last, until another is edited: that a change made elsewhere went with it.
@@ -228,7 +234,7 @@ function Editor(props: { character: string; old: OldPage; tags: TagsComponents }
         rename: async (next) => {
             if (isNew) await setParts(client, { name: next });
             else if (next.trim() !== '' && next.trim() !== nameNow())
-                await props.old.actions.rename(props.character, next.trim());
+                await props.ports.actions.rename(props.character, next.trim());
         },
         failed,
     });
@@ -244,22 +250,19 @@ function Editor(props: { character: string; old: OldPage; tags: TagsComponents }
         },
     };
     const scopes = undoScopes<Part>();
-    const show = (value: unknown) => {
-        setShown(TABS.some((each) => each.tab === value) ? (value as string) : DEFAULT_TAB);
-    };
-    onSettled(() => {
-        void fieldTab.refresh().then(() => show(fieldTab.get()));
-        return fieldTab.watch(show);
-    });
-    const choose = (value: string) => {
+    let choices = 0;
+    const choose = async (value: string) => {
+        const choice = ++choices;
         setLastPart(null);
-        show(value);
-        fieldTab.set(value);
+        setChosenTab(value);
+        const result = await client.send('characterEditor.showTab', { tab: value });
+        if (choice === choices) setChosenTab(null);
+        if (!result.ok) failed(text`Not saved: ${result.error as Data}`);
     };
 
     const counts = isNew
         ? NO_COUNTS
-        : cardCounts(props.character, props.old.cardCounts, () => [
+        : cardCounts(props.character, client, () => [
               card()?.card?.name,
               ...TEXT_FIELDS.map((field) => card()?.card?.text[field]),
               greetings()
@@ -323,7 +326,7 @@ function Editor(props: { character: string; old: OldPage; tags: TagsComponents }
     const editing: Editing = {
         character: props.character,
         client,
-        old: props.old,
+        ports: props.ports,
         page: PAGE,
         scopes,
         touched: setLastPart,
@@ -382,28 +385,24 @@ function Editor(props: { character: string; old: OldPage; tags: TagsComponents }
         </UndoScope>
     );
 
-    const image = client.view<ImageView>(IMAGE_VIEW);
-    // Creates the character from the stored state, then opens it in the tab and starts talking with it.
+    // Creates the character, which the tab then edits, and starts with it.
     const create = async () => {
         await settled();
-        const now = card()?.card;
-        const list = greetings()?.greetings;
-        if (!now?.new || !list) return;
-        const defaultAt = list.list.findIndex((each) => each.id === list.defaultId);
-        const character = await props.old.newCharacter.create({
-            name: now.name,
-            fav: now.fav,
-            text: now.text,
-            values: now.values,
-            greetings: list.list.map((each) => each.text),
-            defaultAt: defaultAt < 0 ? null : defaultAt,
-            image: image()?.image ?? null,
-            ...now.new,
-        });
-        if (character === null) return;
-        const opened = await tab.client.send('characterEditor.open', { character });
-        if (!opened.ok) throw text`Not opened: ${opened.error as Data}`;
-        await props.old.newCharacter.talk(character);
+        const result = await tab.client.send('characterEditor.create', {});
+        if (!result.ok) throw text`Not created: ${result.error as Data}`;
+        const { character, missing } = result.outcome as Created;
+        if (missing.tags > 0)
+            notices.show({
+                tone: 'warning',
+                text: text`The character was created without ${missing.tags} of its tags, which are gone.`,
+            });
+        if (missing.lorebooks.length > 0)
+            notices.show({
+                tone: 'warning',
+                text: text`The character was created without these lorebooks, which are gone: ${missing.lorebooks.join(', ') as Data}`,
+            });
+        const why = await props.ports.begin(character);
+        if (why !== null) notices.failed(why);
     };
     const setTags = (ids: string[]) => {
         void client.send('characterEditor.newParts', { tags: ids }).then((result) => {
@@ -415,10 +414,15 @@ function Editor(props: { character: string; old: OldPage; tags: TagsComponents }
             if (!result.ok) failed(text`Tags not saved: ${result.error as Data}`);
         });
     };
-    // Bumped once the picture can be read and after actions that may change it, to draw its thumbnail.
-    const [shot, setShot] = createSignal(0);
-    const changed = () => setShot((n) => n + 1);
-    if (!isNew) onCleanup(props.old.hold(props.character, changed));
+    const lorebooks: LinkedLorebooks = isNew
+        ? newLorebooks(client, () => props.ports.lorebooks())
+        : {
+              all: () => props.ports.lorebooks(),
+              main: () => card()?.card?.lorebook ?? null,
+              others: () => card()?.card?.extraBooks ?? [],
+              linkMain: (lorebook) => props.ports.actions.linkLorebook(props.character, lorebook),
+              linkOthers: (ids) => props.ports.actions.linkLorebooks(props.character, ids),
+          };
     const name = () => card()?.card?.name;
     const [detailsOpen, setDetailsOpen] = createSignal(false);
     const title = () => {
@@ -469,7 +473,7 @@ function Editor(props: { character: string; old: OldPage; tags: TagsComponents }
                 isNew ? (
                     <NewActions editing={editing} can={can} create={create} />
                 ) : (
-                    <Actions editing={editing} can={can} changed={changed} />
+                    <Actions editing={editing} can={can} />
                 )
             }
             status={
@@ -485,15 +489,8 @@ function Editor(props: { character: string; old: OldPage; tags: TagsComponents }
                 </>
             }
         >
-            <Show when={!isNew} fallback={<NewHeader editing={editing} />}>
-                <Header
-                    editing={editing}
-                    totals={counts.totals()}
-                    // Same threshold as the legacy panel (`RA_CountCharTokens` in public/scripts/RossAscends-mods.js).
-                    warnAt={Math.max(props.old.contextSize() / 2, 1024)}
-                    shot={shot()}
-                    changed={changed}
-                />
+            <Show when={!isNew} fallback={<NewHeader editing={editing} lorebook={lorebooks.main()} />}>
+                <Header editing={editing} totals={counts.totals()} lorebook={lorebooks.main()} />
             </Show>
             <Show when={isNew} fallback={<props.tags.of character={props.character} />}>
                 <props.tags.new
@@ -523,12 +520,12 @@ function Editor(props: { character: string; old: OldPage; tags: TagsComponents }
                 </For>
                 <Talkativeness editing={editing} />
             </Section>
-            <WorldLink editing={editing} actions={isNew ? newWorldActions(client, props.old) : props.old.actions} />
+            <WorldLink lorebooks={lorebooks} />
             <Tabs
                 label={text`Fields`}
                 tabs={TABS.map(({ tab: id, label }) => ({ id, label }))}
                 selected={shown()}
-                onSelect={choose}
+                onSelect={(value) => void choose(value)}
                 panel={panel}
             />
         </Page>

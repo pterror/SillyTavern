@@ -4,7 +4,7 @@ import type { FieldWriter } from '@st/page/shared-document';
 import type { Text } from '@st/protocol/text';
 import type { Part } from '../protocol.ts';
 import type { NameEdit } from './name-edit.ts';
-import type { OldPage } from './ports.ts';
+import type { Ports } from './ports.ts';
 
 // What the parts of one editor share. `client`: the tab's, its sends tracked so creating waits for them. `scopes`:
 // the part focus is in, which the page's undo and redo act on; `touched`: `part` changed, which they act on while
@@ -14,7 +14,7 @@ export type Editing = {
     // Its id, or `NEW_CHARACTER`.
     readonly character: string;
     readonly client: AppClient;
-    readonly old: OldPage;
+    readonly ports: Ports;
     readonly page: string;
     readonly scopes: UndoScopes<Part>;
     readonly touched: (part: Part) => void;

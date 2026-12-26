@@ -79,6 +79,7 @@ import { characterDeletion } from './character-deletion.tsx';
 import { characterLists } from './character-list.tsx';
 import { chatCommands, chatOpening, chatPages, chatPorts, quietReply } from './chats.ts';
 import type { OldChats } from './chats.ts';
+import { cardExport } from './card-export.ts';
 import { mountCardStyles } from './card-styles.ts';
 import { copyText } from './copy.ts';
 import { createAppearance, drawingKey } from './appearance.ts';
@@ -91,7 +92,8 @@ import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
 import { PAGE as CHARACTERS_PAGE } from '@st/character-browser/protocol';
 import type { List } from '@st/characters/protocol';
 import { CharacterEditor } from '@st/character-editor/page';
-import type { FieldTab, OldPage as CharacterEditorOldPage } from '@st/character-editor/page';
+import type { Ports as CharacterEditorPorts } from '@st/character-editor/page';
+import { createCardWork } from '@st/characters/page';
 import { PAGE as CHARACTER_EDITOR_PAGE, subjectKey as characterSubject } from '@st/character-editor/protocol';
 import { Help } from '@st/help/page';
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
@@ -105,7 +107,6 @@ import type { Kind as TabKind } from '@st/tabs/protocol';
 import { NameStyleScreen, nameStylesCompat } from '@st/name-styles/page';
 import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
 import { Personas, personasCompat } from '@st/personas/page';
-import type { OldPage as PersonasOldPage } from '@st/personas/page';
 import { PAGE as PERSONAS_PAGE } from '@st/personas/protocol';
 import { Worldbuilding, worldbuildingCompat } from '@st/worldbuilding/page';
 import type { TextPorts } from '@st/worldbuilding/page';
@@ -115,15 +116,7 @@ import type { JSX } from '@solidjs/web';
 
 export type StartOptions = {
     chats: OldChats;
-    tabs: Pick<TabsOldPage, 'shown'> & {
-        // The session's tab was closed.
-        released(session: string): void;
-    };
-    characterEditor: Omit<CharacterEditorOldPage, 'fieldTab' | 'openUsageStats' | 'openHistory' | 'animated'> & {
-        // The field tab setting of the tab whose session is `session`.
-        fieldTab(session: string): FieldTab;
-    };
-    personas: PersonasOldPage;
+    tabs: Pick<TabsOldPage, 'shown'>;
     containers: {
         backgroundLayer: HTMLElement;
         backgroundAnimation: HTMLElement;
@@ -340,9 +333,8 @@ export function start({ session, notices, translation, placeNotices }: Connected
         const shown = await opened.client.send('characterEditor.open', { character });
         if (!shown.ok) return shown.error;
         if (!greeting) return null;
-        const fieldTab = options.characterEditor.fieldTab(opened.session);
-        await fieldTab.refresh();
-        fieldTab.set('greeting');
+        const switched = await opened.client.send('characterEditor.showTab', { tab: 'greeting' });
+        if (!switched.ok) return switched.error;
         const paged = await opened.client.send('characterEditor.showGreeting', { ...greeting, order: Date.now() });
         return paged.ok ? null : paged.error;
     };
@@ -507,6 +499,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
     };
     const swipesHost = document.createElement('div');
     document.body.append(swipesHost);
+    const swipes = swipesCompat(setOpenedList);
     const seenSwipes = createSeen(() => client.version(SWIPES_LIST_VIEW));
     mount(swipesHost, () =>
         toElement(
@@ -556,6 +549,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
         text: entryTexts(textsInWindow),
         failed: notices.failed,
     });
+    const lorebooks = () => worldbuilding.worlds()?.map(({ id, name }) => ({ id, name: name as Data })) ?? [];
     pages[WORLDBUILDING_PAGE.id] = {
         label: t('Worlds'),
         icon: 'worlds',
@@ -580,25 +574,17 @@ export function start({ session, notices, translation, placeNotices }: Connected
             const tab = useTab();
             return toElement(
                 viewOf(Personas, {
-                    old: options.personas,
                     characters: {
-                        rename: options.characterEditor.actions.rename,
-                        duplicate: options.characterEditor.actions.duplicate,
-                        changePicture: options.characterEditor.actions.uploadAvatar,
-                        cropPicture: options.characterEditor.actions.cropAvatar,
-                        linkLorebook: options.characterEditor.actions.linkWorld,
-                        async remove(chosen) {
-                            const why = await deleteCharacters(chosen);
-                            if (why !== null) throw text`Not deleted: ${why as Data}`;
-                        },
+                        ...cardWork,
+                        remove: removeCharacters,
                         listed: listCharacter,
                         edit: (character) => void openCharacterEditor(character),
                     },
                     sortOrder: viewOf(NamedSetting, { setting: 'persona/sort_order' }),
                     levels: [viewOf(ChatTarget, { home: pageWindow.home }), viewOf(PageLevels, {})],
                     thumbnailSize: viewOf(NamedSetting, { setting: 'theme/thumbnail_size' }),
-                    worlds: () => worldbuilding.worlds()?.map((world) => world.name as Data) ?? [],
-                    openWorld: (world) => void worldbuilding.openWorld(world),
+                    worlds: lorebooks,
+                    openWorld: (world) => void worldbuilding.openLorebook(world),
                     openUsageStats: async () => {
                         const opened = await tab.openPage(USAGE_STATS_PAGE.id);
                         if ('error' in opened) return text`Not opened: ${opened.error as Data}`;
@@ -628,9 +614,14 @@ export function start({ session, notices, translation, placeNotices }: Connected
         bySubject: true,
         body: () => {
             const tab = useTab();
-            const old: CharacterEditorOldPage = {
-                ...options.characterEditor,
-                fieldTab: () => options.characterEditor.fieldTab(tab.session()),
+            const ports: CharacterEditorPorts = {
+                actions: { ...cardWork, remove: (character) => removeCharacters([character]) },
+                askCrop: cardWork.askCrop,
+                lorebooks,
+                openLorebook: (book) => void worldbuilding.openLorebook(book),
+                openGreetings: swipes.openGreetings,
+                openNameStyle: nameStyles.open,
+                begin: (character) => characters.run('states.begin', character),
                 animated: backgrounds.animatedThumbnails,
                 openUsageStats: async (character) => {
                     const opened = await tab.openPage(USAGE_STATS_PAGE.id);
@@ -640,7 +631,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
                 },
                 openHistory: (character) => characters.run('character.history', character, { from: tab.id }),
             };
-            return toElement(viewOf(CharacterEditor, { old, tags: { of: CharacterTags, new: DraftTags } }));
+            return toElement(viewOf(CharacterEditor, { ports, tags: { of: CharacterTags, new: DraftTags } }));
         },
     };
 
@@ -707,6 +698,18 @@ export function start({ session, notices, translation, placeNotices }: Connected
             return 'error' in opened ? opened : { session: opened.session };
         },
     });
+    const cardWork = createCardWork({
+        client,
+        notices,
+        ask: askKit,
+        imports: lists.imports,
+        openUrl: (url) => void window.open(url, '_blank', 'noopener'),
+        exportCard: cardExport(session.headers),
+    });
+    const removeCharacters = async (chosen: readonly string[]) => {
+        const why = await deleteCharacters(chosen);
+        if (why !== null) throw text`Not deleted: ${why as Data}`;
+    };
     pages[CHARACTERS_PAGE.id] = { label: t('Characters'), icon: 'characters', body: lists.page };
     const recentHistoryOld = (from: () => string | null): RecentHistoryOldPage => ({
         animatedThumbnails: backgrounds.animatedThumbnails,
@@ -738,7 +741,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
             old: options.chats,
             animated: backgrounds.animatedThumbnails,
             openEntryAt: (book, entry) => void worldbuilding.openEntryAt(book, entry),
-            lorebooks: () => worldbuilding.worlds()?.map((world) => ({ id: world.id, name: world.name as Data })) ?? [],
+            lorebooks,
             editCharacter: (character) => openCharacterEditor(character, { permanent: true }),
             swipes: { old: swipesPorts, seen: seenSwipes },
             unconfirmed,
@@ -810,14 +813,6 @@ export function start({ session, notices, translation, placeNotices }: Connected
         ),
         windowTab,
     );
-    // `pageWindow` that also notifies the old page of each released session.
-    const releasing: typeof pageWindow = {
-        ...pageWindow,
-        release(session) {
-            pageWindow.release(session);
-            options.tabs.released(session);
-        },
-    };
     mountIn(
         tabStrip,
         () => {
@@ -835,7 +830,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
                     pages={Object.fromEntries(
                         Object.entries(pages).map(([id, page]) => [id, () => <InTab page={page.body} />]),
                     )}
-                    window={releasing}
+                    window={pageWindow}
                     openPage={openPage}
                     launcher={(from) => toElement(launcher(from))}
                     chat={() => <InTab page={() => <ChatTab />} />}
@@ -904,18 +899,11 @@ export function start({ session, notices, translation, placeNotices }: Connected
             // `openCharacterEditor`, permanent if `heldOpen(event)`. Resolves to an error message, or null.
             open: (character: string, event?: Event, greeting?: { id: number; hash: number }) =>
                 openCharacterEditor(character, { permanent: heldOpen(event), ...(greeting ? { greeting } : {}) }),
-            // `newCharacter`, permanent if `heldOpen(event)`. Resolves to an error message, or null.
-            create: (event?: Event) => newCharacter({ permanent: heldOpen(event) }),
         },
         characterActions: characters.run,
-        listCharacter,
         personas: personasCompat(client),
         presets,
-        characterLists: {
-            importFromUrls: lists.importFromUrls,
-            replaceFromFile: lists.replaceFromFile,
-            replaceFromUrl: lists.replaceFromUrl,
-        },
+        characterLists: { importFromUrls: lists.importFromUrls },
         textBox(host: HTMLElement, initial: string, placeholder: string, old: TextBoxPorts) {
             const state = createTextBox(initial);
             const dispose = mount(host, () => <TextBox state={state} placeholder={placeholder} old={old} />);
@@ -967,7 +955,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
             );
             return { close, closed };
         },
-        swipes: swipesCompat(setOpenedList),
+        swipes,
         worldbuilding,
         /** For old code's texts, which no page tab draws. */
         texts: {
@@ -980,8 +968,6 @@ export function start({ session, notices, translation, placeNotices }: Connected
             // Shows help topic `name` in the help tab. Resolves to an error message, or null.
             open: (name: string) => showInPage(HELP_PAGE.id, 'help.open', { name }),
         },
-        // Resolves to why nothing was deleted; null if they were, or if the user gave it up.
-        deleteCharacters,
         recentHistory: {
             open: () => {
                 openRecentHistory(tabs.openPage);

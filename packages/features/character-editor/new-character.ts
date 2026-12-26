@@ -75,7 +75,15 @@ export function newCharacterPorts(
     return {
         readCard: async () => {
             const now = get();
-            return { avatar: null, name: now.name, values: now.values as never, fav: now.fav, lorebook: null };
+            return {
+                picture: null,
+                name: now.name,
+                values: now.values as never,
+                fav: now.fav,
+                lorebook: null,
+                extraBooks: [],
+                hasSource: false,
+            };
         },
         edit: async (_who, _character, part, decide) => {
             const now = get();

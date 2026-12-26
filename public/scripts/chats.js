@@ -1,117 +1,9 @@
 import { DOMPurify } from '../lib.js';
 import { openExpandedText } from './text-box-editor.js';
 import { initImageLightbox, onLightboxImageClick } from './image-lightbox.js';
-import { getRequestHeaders } from './request-headers.js';
-import { charactersStore } from './character-store.js';
-import { alwaysAllowsCardStyles } from './power-user.js';
 import { copyText } from './utils.js';
-import { POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
-import { renderTemplateAsync } from './templates.js';
+import { POPUP_TYPE, Popup } from './popup.js';
 import { t } from './i18n.js';
-
-class StylesPreference {
-    /**
-     * @param {string|null} id - The character's
-     */
-    constructor(id) {
-        this.id = id;
-    }
-
-    /**
-     * @returns {boolean} True if preference exists, false otherwise
-     */
-    exists() {
-        if (!this.id) return true;
-        const character = charactersStore.get(this.id);
-        return character?.allow_global_styles != null;
-    }
-
-    /**
-     * @returns {boolean} True if global styles are allowed, false otherwise
-     */
-    get() {
-        if (!this.id) return false;
-        const character = charactersStore.get(this.id);
-        return !!character?.allow_global_styles;
-    }
-
-    /**
-     * @param {boolean} allowed - Whether global styles are allowed
-     */
-    set(allowed) {
-        if (!this.id) return;
-        const character = charactersStore.get(this.id);
-        if (character) {
-            character.allow_global_styles = allowed;
-        }
-        fetch('/api/characters/allow-global-styles', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ character: this.id, allowed }),
-        }).catch(err => console.error('Failed to save global styles preference:', err));
-    }
-}
-
-async function migrateAllowGlobalStylesToDb() {
-    if (localStorage.getItem('AllowGlobalStyles_migrated_to_db') === '1') return;
-
-    const bulk = [];
-    for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key?.startsWith('AllowGlobalStyles-')) {
-            const avatar = key.substring('AllowGlobalStyles-'.length);
-            const allowed = localStorage.getItem(key) === 'true';
-            if (avatar) bulk.push({ avatar, allowed });
-        }
-    }
-
-    if (bulk.length > 0) {
-        try {
-            await fetch('/api/characters/allow-global-styles', {
-                method: 'POST',
-                headers: getRequestHeaders(),
-                body: JSON.stringify({ bulk }),
-            });
-        } catch (err) {
-            console.error('AllowGlobalStyles migration failed:', err);
-            return;
-        }
-    }
-
-    localStorage.setItem('AllowGlobalStyles_migrated_to_db', '1');
-}
-
-
-/**
- * Dialog to choose whether a card's styles apply globally or only to its creator's notes.
- * @param {string} id of a cached character
- */
-export async function openGlobalStylesPreferenceDialog(id) {
-    const preference = new StylesPreference(id);
-    const currentValue = preference.exists() ? preference.get() : alwaysAllowsCardStyles();
-
-    const template = $(await renderTemplateAsync('globalStylesPreference'));
-
-    const allowedRadio = template.find('#global_styles_allowed');
-    const forbiddenRadio = template.find('#global_styles_forbidden');
-
-    allowedRadio.on('change', () => {
-        preference.set(true);
-        allowedRadio.prop('checked', true);
-        forbiddenRadio.prop('checked', false);
-    });
-
-    forbiddenRadio.on('change', () => {
-        preference.set(false);
-        allowedRadio.prop('checked', false);
-        forbiddenRadio.prop('checked', true);
-    });
-
-    const currentPreferenceRadio = currentValue ? allowedRadio : forbiddenRadio;
-    template.find(currentPreferenceRadio).prop('checked', true);
-
-    await callGenericPopup(template, POPUP_TYPE.TEXT, '', { wide: false, large: false });
-}
 
 /** @param {HTMLElement} element */
 function addCopyToCodeBlocks(element) {
@@ -243,8 +135,6 @@ export function addDOMPurifyHooks() {
 }
 
 export function initChatUtilities() {
-    migrateAllowGlobalStylesToDb();
-
     $(document).on('click', '.editor_maximize', async function (e) {
         e.preventDefault();
         e.stopPropagation();

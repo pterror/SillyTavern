@@ -57,6 +57,3 @@ export const inject_ids = {
     CUSTOM_WI_DEPTH_ROLE: (depth, role) => `customDepthWI_${depth}_${role}`,
     CUSTOM_WI_OUTLET: (key) => `customWIOutlet_${key}`,
 };
-
-/** Sent as a card field's value to /api/characters/merge-attributes to delete the field. */
-export const UNSET_VALUE = '__@@UNSET@@__';

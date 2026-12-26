@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { currentTab } from './frontent-test-utils.js';
+import { act, characterEditor, currentTab, editCharacter } from './frontent-test-utils.js';
 
 /**
  * The visible worldbuilding `.page-tab`; matches nothing while another tab is active.
@@ -28,14 +28,14 @@ export async function closeWorlds(page) {
 }
 
 /**
- * world-links.js `worlds()` keyed by name, as `{ id, isGlobal }`.
+ * The page's worlds keyed by name, as `{ id, isGlobal }`.
  * @param {import('@playwright/test').Page} page
  * @returns {Promise<Record<string, { id: string, isGlobal: boolean }>>}
  */
 export async function cachedWorlds(page) {
     return page.evaluate(async () => {
-        const { worlds } = await import('/scripts/world-links.js');
-        return Object.fromEntries((worlds() ?? []).map(world => [world.name, { id: world.id, isGlobal: world.isGlobal }]));
+        const { newUi } = await import('/scripts/new-ui-page.js');
+        return Object.fromEntries((newUi().worldbuilding.worlds() ?? []).map(world => [world.name, { id: world.id, isGlobal: world.isGlobal }]));
     });
 }
 
@@ -63,14 +63,7 @@ export async function makeWorld(page, name, entries = {}, more = {}) {
  * @param {string} name
  */
 export async function useInEveryChat(page, name) {
-    const rejected = await page.evaluate(async (name) => {
-        const { worlds } = await import('/scripts/world-links.js');
-        const { newUi } = await import('/scripts/new-ui-page.js');
-        const world = (worlds() ?? []).find(each => each.name === name);
-        if (!world) return `no world named ${name}`;
-        return newUi().worldbuilding.setGlobal([{ book: world.id, isGlobal: true }]);
-    }, name);
-    expect(rejected).toBeNull();
+    await act(page, 'worldbuilding.setGlobal', { changes: [{ book: (await cachedWorlds(page))[name].id, isGlobal: true }] });
 }
 
 /**
@@ -90,51 +83,28 @@ export async function deleteWorld(page, name) {
 }
 
 /**
- * Opens the named world via world-links.js `openWorld`.
  * @param {import('@playwright/test').Page} page
  * @param {string} name
  */
 export async function openWorld(page, name) {
+    await expect.poll(async () => Object.hasOwn(await cachedWorlds(page), name)).toBe(true);
     // CDP holds an evaluation's returned promise only weakly; rendering the page inside the evaluation can let it be
-    // collected, failing it as if the page had navigated. So openWorld runs in a setTimeout after it settles.
-    await page.evaluate(async (name) => {
-        const { openWorld } = await import('/scripts/world-links.js');
-        setTimeout(() => openWorld(name));
-    }, name);
+    // collected, failing it as if the page had navigated. So the world is opened after the evaluation settles.
+    await page.evaluate(async (id) => {
+        const { newUi } = await import('/scripts/new-ui-page.js');
+        setTimeout(() => newUi().worldbuilding.openLorebook(id));
+    }, (await cachedWorlds(page))[name].id);
     await expect(worldsPane(page).locator('h1.wb-landing-name')).toHaveText(name);
 }
 
 /**
- * @param {import('@playwright/test').Page} page
- * @param {string} name
- * @param {Record<string, unknown>} [more]
- * @returns {Promise<string>} the character's id
- */
-export async function makeCharacter(page, name, more = {}) {
-    return page.evaluate(async ({ name, more }) => {
-        const { getRequestHeaders } = await import('/scripts/request-headers.js');
-        const card = { spec: 'chara_card_v2', spec_version: '2.0', data: { name, extensions: {}, ...more } };
-        const form = new FormData();
-        form.set('ch_name', name);
-        form.set('fav', 'false');
-        form.set('json_data', JSON.stringify(card));
-        const response = await fetch('/api/characters/create', { method: 'POST', headers: getRequestHeaders({ omitContentType: true }), body: form });
-        if (!response.ok) throw new Error(`create failed: ${response.status}`);
-        return (await response.json()).character;
-    }, { name, more });
-}
-
-/**
- * Opens a character's own lorebook.
+ * Opens a character's own lorebook from its editor.
  * @param {import('@playwright/test').Page} page
  * @param {string} character id
  */
 export async function openCharacterBook(page, character) {
-    // In a setTimeout for the reason in openWorld().
-    await page.evaluate(async (character) => {
-        const { openCharacterBook } = await import('/scripts/world-links.js');
-        setTimeout(() => openCharacterBook(character));
-    }, character);
+    await editCharacter(page, character);
+    await characterEditor(page).getByRole('button', { name: 'Open the linked world', exact: true }).click();
     await expect(worldsPane(page)).toBeVisible();
 }
 
@@ -146,14 +116,6 @@ export async function openCharacterBook(page, character) {
  * @returns {Promise<any>}
  */
 export async function storedEntry(page, name, uid) {
-    return page.evaluate(async ({ name, uid }) => {
-        const { getRequestHeaders } = await import('/scripts/request-headers.js');
-        const { worlds } = await import('/scripts/world-links.js');
-        const world = (worlds() ?? []).find(each => each.name === name);
-        if (!world) throw new Error(`no world named ${name}`);
-        const response = await fetch('/api/ui/worldbuilding.exportWorld', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ book: world.id }) });
-        const exported = await response.json();
-        if (!exported.ok) throw new Error(exported.error);
-        return JSON.parse(exported.outcome.json).entries[String(uid)];
-    }, { name, uid });
+    const { json } = await act(page, 'worldbuilding.exportWorld', { book: (await cachedWorlds(page))[name].id });
+    return JSON.parse(json).entries[String(uid)];
 }

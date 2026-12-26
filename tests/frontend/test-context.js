@@ -10,7 +10,6 @@ export function installTestContext() {
     let failure = null;
     const load = async () => {
         const script = await import('/script.js');
-        const characterStore = await import('/scripts/character-store.js');
         const generationParams = await import('/scripts/generation-params.js');
         const requestHeaders = await import('/scripts/request-headers.js');
         const events = await import('/scripts/events.js');
@@ -22,7 +21,6 @@ export function installTestContext() {
         const newUi = await import('/scripts/new-ui.js');
         modules = {
             get newUi() { return newUi.newUi(); },
-            get characters() { return characterStore.characters; },
             get onlineStatus() { return script.online_status; },
             get mainApi() { return generationParams.main_api; },
             viewStore: viewState.viewStore,

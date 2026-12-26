@@ -73,7 +73,7 @@ test('a tab drawn before its open is answered shows what it was opened for, and 
     const compat = createRoot(() =>
         worldbuildingCompat(oldClient, openPage, { failed: () => {}, text: testTextPorts }),
     );
-    const opening = compat.openCharacterBook('42');
+    const opening = compat.openLorebook('42');
     const drawn = drawTab(compat, tab);
     try {
         flushSync();
@@ -82,7 +82,7 @@ test('a tab drawn before its open is answered shows what it was opened for, and 
         await opening;
         flushSync();
         expect(sent.map(({ type }) => type)).toEqual(['worldbuilding.navigate']);
-        expect(sent[0]?.payload).toMatchObject({ to: { kind: 'character', character: '42' } });
+        expect(sent[0]?.payload).toMatchObject({ to: { kind: 'at', book: '42', entry: null } });
         expect(compat.asked(tab)).toBeNull();
     } finally {
         drawn.close();
@@ -117,7 +117,7 @@ test('an open the tabs refuse is told, and shows nothing', async () => {
     const compat = createRoot(() =>
         worldbuildingCompat(oldClient, async () => ({ error: 'No such page' }), { failed, text: testTextPorts }),
     );
-    await compat.openWorld('Coast');
+    await compat.openLorebook('42');
     expect(failed).toHaveBeenCalledWith('No such page');
 });
 

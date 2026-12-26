@@ -1,27 +1,9 @@
 import { test, expect } from './fixtures.js';
-import { chatBox, goToLine, messagesIn, testSetup } from './frontent-test-utils.js';
+import { chatBox, createCharacters, goToLine, messagesIn, testSetup } from './frontent-test-utils.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 
 test.beforeEach(testSetup.awaitST);
-
-/**
- * @param {Page} page
- * @param {string} name
- * @param {Record<string, string>} fields
- * @returns {Promise<string>} its id
- */
-function createCharacter(page, name, fields) {
-    return page.evaluate(async ({ name, fields }) => {
-        const headers = window['stTest'].context().getRequestHeaders({ omitContentType: true });
-        const form = new FormData();
-        form.set('ch_name', name);
-        for (const [key, value] of Object.entries(fields)) form.set(key, value);
-        const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
-        if (!response.ok) throw new Error(`create failed: ${response.status}`);
-        return (await response.json()).character;
-    }, { name, fields });
-}
 
 /**
  * @param {Page} page
@@ -46,8 +28,8 @@ const BO = ['Bo', 'Bo is short, says Bo.', true];
 /** @param {Page} page @param {string} greeting Ann's */
 async function annAndBo(page, greeting) {
     return [
-        await createCharacter(page, 'Ann', { first_mes: greeting, description: 'Ann is tall.', creator_notes: 'Notes about {{char}}.' }),
-        await createCharacter(page, 'Bo', { first_mes: 'Bo here.', description: 'Bo is short, says {{char}}.' }),
+        ...await createCharacters(page, ['Ann'], { greetings: [greeting], fields: { description: 'Ann is tall.', creator_notes: 'Notes about {{char}}.' } }),
+        ...await createCharacters(page, ['Bo'], { greetings: ['Bo here.'], fields: { description: 'Bo is short, says {{char}}.' } }),
     ];
 }
 

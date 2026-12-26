@@ -42,7 +42,6 @@ beforeAll(async () => {
         req.user = user.user;
         next();
     });
-    app.use('/api/worldinfo', (await import('../src/endpoints/worldinfo.js')).router);
     // Loaded by its own tests only, since it needs most of the server.
     app.use('/api/settings', async (req, res, next) => (await import('../src/endpoints/settings.js')).router(req, res, next));
     server = app.listen(0, '127.0.0.1');

@@ -1,6 +1,16 @@
 import { expect, test } from 'vite-plus/test';
-import { CARD_VIEW, EDITS_VIEW, GREETINGS_VIEW, IMAGE_VIEW, greetingKey, greetingOfKey } from './protocol.ts';
-import type { CardValue, CardView, DraftChange, EditsView, Field, GreetingsView, ImageView, Part } from './protocol.ts';
+import { CARD_VIEW, EDITS_VIEW, GREETINGS_VIEW, IMAGE_VIEW, TAB_VIEW, greetingKey, greetingOfKey } from './protocol.ts';
+import type {
+    CardValue,
+    CardView,
+    DraftChange,
+    EditsView,
+    Field,
+    GreetingsView,
+    ImageView,
+    Part,
+    TabView,
+} from './protocol.ts';
 import { TYPING_RUN, characterEditorFeature } from './server.ts';
 import type { Ports, Written } from './server.ts';
 import type { ActionContext, ActionResult, User } from '@st/server-ui';
@@ -49,6 +59,8 @@ function stand() {
     let next = 0;
     const shown = new Map<string, number>();
     const images = new Map<string, string | null>();
+    const created: { made: string; image: string | null }[] = [];
+    const tabs = new Map<string, string>();
     const valueOf = (character: string, field: Part) =>
         cards.get(character)?.values[field] ?? (field === 'talkativeness' ? null : '');
     // External write that records no history.
@@ -66,11 +78,13 @@ function stand() {
                 ]),
             );
             return {
-                avatar: `${card.name}.png`,
+                picture: null,
                 name: card.name,
                 values: values as Record<Field, CardValue>,
                 fav: false,
                 lorebook: null,
+                extraBooks: [],
+                hasSource: false,
             };
         },
         edit: async (who, character, field, decide) => {
@@ -177,6 +191,19 @@ function stand() {
         writeImage: async (_user, session, image) => {
             images.set(session, image);
         },
+        imageOf: async ({ name }) => (name === 'broken.png' ? { refused: 'broken' } : `data:${name}`),
+        create: async (_context, made, given) => {
+            if (made.world === 'broken') return { refused: 'broken' };
+            const id = String(cards.size + 100);
+            cards.set(id, { name: made.name, values: made.values, greetings: [], next: 0 });
+            created.push({ made: made.name, image: given });
+            return { character: id, missing: { tags: 0, lorebooks: [] } };
+        },
+        counts: async (_user, _tab, character) => (cards.has(character) ? { counts: null, contextSize: 8192 } : null),
+        shownTab: async ({ session }) => tabs.get(session) ?? null,
+        showTab: async ({ session }, tab) => {
+            tabs.set(session, tab);
+        },
     };
     const editor = characterEditorFeature(ports);
     const context = (session: string): ActionContext => ({
@@ -187,14 +214,17 @@ function stand() {
         chat: null,
         upload: null,
     });
-    const act = (session: string, type: string, payload: unknown): Promise<ActionResult> =>
-        editor.feature.actions[type]!(context(session), payload);
+    const act = (session: string, type: string, payload: unknown, name?: string): Promise<ActionResult> => {
+        const upload = name === undefined ? null : { path: name, name, type: 'image/png', size: 1 };
+        return editor.feature.actions[type]!({ ...context(session), upload }, payload);
+    };
     const card = async (session: string) => (await editor.feature.views[CARD_VIEW]!(context(session))) as CardView;
     const edits = async (session: string) => (await editor.feature.views[EDITS_VIEW]!(context(session))) as EditsView;
     const greetings = async (session: string) =>
         (await editor.feature.views[GREETINGS_VIEW]!(context(session))) as GreetingsView;
     const image = async (session: string) => (await editor.feature.views[IMAGE_VIEW]!(context(session))) as ImageView;
-    return { editor, cards, history, overwrite, act, card, edits, greetings, image, images };
+    const shownTab = async (session: string) => (await editor.feature.views[TAB_VIEW]!(context(session))) as TabView;
+    return { editor, cards, history, overwrite, act, card, edits, greetings, image, images, created, shownTab };
 }
 
 const rejected = (result: ActionResult) => ('rejected' in result ? result.rejected : null);
@@ -631,8 +661,10 @@ test('a new character’s image is kept apart, and goes with it when the tab ope
     await act('t1', 'characterEditor.new', {});
     expect(await image('t1')).toEqual({ image: null });
     await act('t1', 'characterEditor.newParts', { crop: { x: 0, y: 0, width: 2, height: 3 } });
-    await act('t1', 'characterEditor.newImage', { image: 'data:image/png;base64,AA==' });
-    expect(await image('t1')).toEqual({ image: 'data:image/png;base64,AA==' });
+    await act('t1', 'characterEditor.newImage', {}, 'bard.png');
+    expect(await image('t1')).toEqual({ image: 'data:bard.png' });
+    expect(rejected(await act('t1', 'characterEditor.newImage', {}, 'broken.png'))).toBe('broken');
+    expect(await image('t1')).toEqual({ image: 'data:bard.png' });
     expect((await card('t1')).card?.new?.crop).toBeNull();
 
     await act('t1', 'characterEditor.open', { character: ROGUE });
@@ -640,5 +672,31 @@ test('a new character’s image is kept apart, and goes with it when the tab ope
     expect(await image('t1')).toEqual({ image: null });
     expect((await card('t1')).card).toMatchObject({ character: ROGUE, new: null });
     expect(await editor.feature.subject!(user, 't1')).toMatchObject({ key: `character:${ROGUE}` });
-    expect(rejected(await act('t1', 'characterEditor.newImage', { image: null }))).not.toBeNull();
+    expect(rejected(await act('t1', 'characterEditor.newImage', {}, 'bard.png'))).not.toBeNull();
+    expect(rejected(await act('t1', 'characterEditor.removeNewImage', {}))).not.toBeNull();
+});
+
+test('creating a new character needs a name, makes it with its image, and the tab then edits it', async () => {
+    const { act, card, images, created } = stand();
+    expect(rejected(await act('t1', 'characterEditor.create', {}))).not.toBeNull();
+    await act('t1', 'characterEditor.new', {});
+    expect(rejected(await act('t1', 'characterEditor.create', {}))).toBe('Name is required');
+    await act('t1', 'characterEditor.newParts', { name: 'Bard', world: 'broken' });
+    await act('t1', 'characterEditor.newImage', {}, 'bard.png');
+    expect(rejected(await act('t1', 'characterEditor.create', {}))).toBe('broken');
+    expect((await card('t1')).card).toMatchObject({ character: '', name: 'Bard' });
+    await act('t1', 'characterEditor.newParts', { world: null });
+    const made = outcome(await act('t1', 'characterEditor.create', {}));
+    expect(made).toEqual({ character: '100', missing: { tags: 0, lorebooks: [] } });
+    expect(created).toEqual([{ made: 'Bard', image: 'data:bard.png' }]);
+    expect((await card('t1')).card).toMatchObject({ character: '100', name: 'Bard', new: null });
+    expect(images.get('t1')).toBeNull();
+});
+
+test('the field tab is the tab’s own', async () => {
+    const { act, shownTab } = stand();
+    expect(await shownTab('t1')).toEqual({ tab: null });
+    await act('t1', 'characterEditor.showTab', { tab: 'scenario' });
+    expect(await shownTab('t1')).toEqual({ tab: 'scenario' });
+    expect(await shownTab('t2')).toEqual({ tab: null });
 });

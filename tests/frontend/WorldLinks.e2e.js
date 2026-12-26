@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { createCharacters, createPersona, inPersonasPage, personaCell, storedCharacter, testSetup } from './frontent-test-utils.js';
-import { deleteWorld, makeCharacter, makeWorld, openCharacterBook, worldsPane } from './worlds.js';
+import { deleteWorld, makeWorld, openCharacterBook, storedEntry, worldsPane } from './worlds.js';
 
 /**
  * Renames the open world via its World name button.
@@ -23,7 +23,7 @@ test.describe('world links', () => {
         const before = 'Linked';
         const after = 'Renamed';
         await makeWorld(page, before);
-        const [character] = await createCharacters(page, ['Linker'], { fields: { world: before } });
+        const [character] = await createCharacters(page, ['Linker'], { fields: { extensions: { world: before } } });
         const world = async () => (await storedCharacter(page, character)).data.extensions?.world || null;
         expect(await world()).toBe(before);
         const persona = await createPersona(page, 'Linked persona');
@@ -46,9 +46,9 @@ test.describe('world links', () => {
     });
 
     test('edits an entry of a character\'s own lorebook', async ({ page }) => {
-        const character = await makeCharacter(page, 'Keeper', {
+        const [character] = await createCharacters(page, ['Keeper'], { fields: {
             character_book: { name: 'Keeper book', extensions: {}, entries: [{ id: 0, keys: ['lighthouse'], content: 'The keeper is Ida.', enabled: true, insertion_order: 0, extensions: {} }] },
-        });
+        } });
         await openCharacterBook(page, character);
         const pane = worldsPane(page);
         await expect(pane.locator('h1.wb-landing-name')).toHaveText('Keeper book');
@@ -58,6 +58,6 @@ test.describe('world links', () => {
         await page.keyboard.press('Control+End');
         await page.keyboard.type(' She trims the wick.');
         await page.keyboard.press('Escape');
-        await expect.poll(async () => (await storedCharacter(page, character)).data.character_book?.entries?.[0]?.content).toBe('The keeper is Ida. She trims the wick.');
+        await expect.poll(async () => (await storedEntry(page, 'Keeper book', 0)).content).toBe('The keeper is Ida. She trims the wick.');
     });
 });

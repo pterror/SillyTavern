@@ -123,17 +123,16 @@ test('a ticket opens one connection, and nothing else', async () => {
 });
 
 test('repeated content costs next to nothing with compression, and the connection works without it', async () => {
-    const notice = { tags: Array.from({ length: 300 }, (_, i) => `${i} ${Math.sin(i)}`) };
-    const size = JSON.stringify(notice).length;
+    const content = Array.from({ length: 300 }, (_, i) => `${i} ${Math.sin(i)}`).join('\n');
+    const { book } = await user.store.lib.books.create('Repeated', { entries: { 0: { uid: 0, key: [], content } } });
+    const size = content.length;
     const received = async (/** @type {boolean} */ deflate, /** @type {number} */ n) => {
         const line = await slowLine(server.port);
         const page = pageAt(line.port, { session: session(n), tab: `test-tab-${n}`, deflate });
         await page.connect();
         const times = async (/** @type {number} */ count) => {
             const before = line.bytes;
-            for (let i = 0; i < count; i++) user.store.events.emit('greeting-edited', { card: 1n, edit: notice, base_revision: 1, revision: 2 });
-            const all = page.got.filter(m => m.type === 'greeting-edit').length + count;
-            expect(await page.gets(() => page.got.filter(m => m.type === 'greeting-edit').length === all)).toBe(true);
+            for (let i = 0; i < count; i++) expect((await page.act('worldbuilding.exportWorld', { book: String(book) })).ok).toBe(true);
             return line.bytes - before;
         };
         await times(1);

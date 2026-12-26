@@ -322,7 +322,7 @@ export function Greetings(props: {
                         {(named) => (
                             <Button
                                 label={text`Open all greetings`}
-                                onPress={() => props.editing.old.openGreetings(props.editing.character, named())}
+                                onPress={() => props.editing.ports.openGreetings(props.editing.character, named())}
                             />
                         )}
                     </Show>

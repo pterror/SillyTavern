@@ -19,7 +19,7 @@ const { newSessionKey } = await import('../chat-engine.js');
 const { chatChanges } = await import('../chats-changes.js');
 const { chatReads } = await import('../chats-reads.js');
 const { emptyBin, listBin, restoreFromBin } = await import('../bin.js');
-const { isDamage } = await import('../damaged.js');
+const { damageMessage, isDamage } = await import('../damaged.js');
 const { statementKey } = await import('../held.js');
 const { characterPorts } = await import('../library-ports.js');
 const { SESSION_HEADER } = await import('../request-session.js');
@@ -27,6 +27,7 @@ const { TYPE } = await import('../library-codes.js');
 const { importWorldInfoFromRaw } = await import('./worldinfo.js');
 const { resolveTextCompletionGenerationInput } = await import('../text-completion-generation-input.js');
 const { resolveChatCompletionGenerationInput } = await import('../chat-completion-generation-input.js');
+const { characterActions } = await import('../../tests/character-actions.fixture.js');
 const { listPage } = await import('../../tests/list-page.fixture.js');
 const { convertedUser, writeLibraryCard, namedChat, replyAsked, treeOf } = await import('../../tests/converted-user.fixture.js');
 
@@ -117,6 +118,10 @@ for (const mark of ['bo', 'eve', 'zed']) assert.ok(damageText(user, mark) > 0);
 
 const BO = 'The character "Bo" is damaged and can\'t be read.';
 
+const characters = await characterActions(user);
+/** What the user is told of a change that failed. */
+const toldOf = (/** @type {Promise<unknown>} */ change) => change.then(() => null, error => damageMessage(directories, error, 'Nothing was changed.'));
+
 test('character list gives a damaged character in its place among the others', async () => {
     const listed = await listPage(store.lib, { pageSize: 10, sort: { field: 'name', order: 'asc' } });
     const rows = listed.rows.map(row => row.item);
@@ -136,20 +141,21 @@ test('a card that can\'t be put together is shown as damaged among the others, a
         const wanted = [[ada, 'Ada', false], [ivy, 'Ivy', true]];
         assert.deepEqual(shown(await store.lib.rows([BigInt(ada), ivyId])), wanted);
         assert.deepEqual((await store.lib.cardsWith([adaId, ivyId], ['description'], { shown: true })).map(card => card?.card.data.name ?? null), ['Ada', null]);
-        refused(await post('characters/get', { character: ivy }), 'The character "Ivy" is damaged and can\'t be read.');
+        assert.equal(await toldOf(characters.act('characters.rename', { character: ivy, name: 'Eva', pastMessages: false })), 'The character "Ivy" is damaged and can\'t be read. Nothing was changed.');
         for (const resolve of Object.values(inputs)) await assert.rejects(resolve(await asked({ avatar: 'Ivy.png' })), { id: ivyId, name: 'BrokenCard' });
     } finally {
         logged.mockRestore();
     }
 });
 
-test('a damaged character can\'t be opened, edited, renamed, exported or duplicated', async () => {
-    refused(await post('characters/get', { character: bo }), BO);
-    refused(await post('characters/merge-attributes', { character: bo, data: { creator_notes: 'x' } }), `${BO} It wasn't changed.`);
-    refused(await post('characters/rename', { character: bo, new_name: 'Bob' }), `${BO} It wasn't changed.`);
+test('a damaged character can\'t be edited, renamed, exported or duplicated', async () => {
+    for (const change of [
+        characters.describe(bo, 'x'),
+        characters.act('characters.rename', { character: bo, name: 'Bob', pastMessages: false }),
+        characters.act('characters.duplicate', { character: bo }),
+    ]) assert.equal(await toldOf(change), `${BO} Nothing was changed.`);
     refused(await post('characters/export', { character: bo, format: 'json' }), `${BO} It wasn't exported.`);
     refused(await post('characters/export', { character: bo, format: 'png' }), `${BO} It wasn't exported.`);
-    assert.deepEqual(await post('characters/duplicate', { character: bo }).then(({ status, body }) => ({ status, body })), { status: 409, body: { error: true, message: `${BO} It wasn't duplicated.` } });
 });
 
 test('a damaged character goes to the bin, comes back and is erased', async () => {

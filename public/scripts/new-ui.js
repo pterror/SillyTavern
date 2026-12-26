@@ -1,23 +1,12 @@
 import { start } from '/ui/entry.js';
 import { newUi, newUiStarted, setNewUi } from './new-ui-page.js';
-import { t } from './i18n.js';
 import { connected } from './request-headers.js';
-import { ensureImageFormatSupported } from './utils.js';
-import { countWithConnection } from './tokenizers.js';
-import { getRequestHeaders, uncoverSheld } from '../script.js';
-import { forgetViewSession } from './view-state.js';
-import { characterEditorPage } from './character-editor-page.js';
-
-/** @type {import('/ui/entry.js').StartOptions['tabs']} */
-const tabsOldPage = {
-    shown: uncoverSheld,
-    released: session => forgetViewSession(session),
-};
+import { uncoverSheld } from '../script.js';
 
 /**
- * @param {{ settingsStored: () => Promise<void>, presets:import('/ui/entry.js').StartOptions['presets'] }} options
+ * @param {{ settingsStored: () => Promise<void> }} options
  */
-export function startNewUi({ settingsStored, presets }) {
+export function startNewUi({ settingsStored }) {
     if (newUiStarted()) return newUi();
     const element = (/** @type {string} */ id) => {
         const found = document.getElementById(id);
@@ -25,23 +14,8 @@ export function startNewUi({ settingsStored, presets }) {
         return found;
     };
     const started = start(connected, {
-        presets,
-        tabs: tabsOldPage,
-        characterEditor: characterEditorPage,
+        tabs: { shown: uncoverSheld },
         chats: { settingsStored },
-        personas: {
-            async create(name, image) {
-                const form = new FormData();
-                form.set('ch_name', name);
-                form.set('list', 'personas');
-                // An Upload is a File: only the kit's chooseFiles makes one.
-                if (image) form.set('avatar', await ensureImageFormatSupported(/** @type {any} */ (image)));
-                const response = await fetch('/api/characters/create', { method: 'POST', headers: getRequestHeaders({ omitContentType: true }), body: form });
-                if (!response.ok) return { error: t`The persona was not made.` };
-                return { character: (await response.json()).character };
-            },
-            countTokens: async text => (await countWithConnection([text])).counts[0] ?? null,
-        },
         containers: {
             backgroundLayer: element('bg1'),
             backgroundAnimation: element('background_animation_option'),

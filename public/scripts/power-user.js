@@ -345,11 +345,6 @@ export function auxiliaryField() {
     return String(viewState(AUX_FIELD, 'character_version') || 'character_version');
 }
 
-/** @returns {boolean} `always_allow_custom_css` */
-export function alwaysAllowsCardStyles() {
-    return pageBoolean(ALWAYS_ALLOW_CARD_CSS, false);
-}
-
 /** @returns {boolean} `confirm_message_delete` */
 export function confirmsDelete() {
     return pageBoolean(CONFIRM_DELETE, true);

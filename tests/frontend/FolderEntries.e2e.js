@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { act, createTag, openCharactersPage, setList, storedListSetting, testSetup } from './frontent-test-utils.js';
+import { act, createCharacters, createTag, openCharactersPage, setList, storedListSetting, testSetup } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -10,22 +10,6 @@ async function loadApp(page) {
         eventSource.once(eventTypes.APP_READY, () => { window['__appReady'] = true; });
     });
     await page.waitForFunction(() => window['__appReady'], null, { timeout: 60000 });
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} name
- * @returns {Promise<string>}
- */
-async function createCharacter(page, name) {
-    return page.evaluate(async (name) => {
-        const headers = window['stTest'].context().getRequestHeaders({ omitContentType: true });
-        const form = new FormData();
-        form.append('ch_name', name);
-        const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
-        if (!response.ok) throw new Error(`create -> ${response.status}`);
-        return (await response.json()).character;
-    }, name);
 }
 
 /**
@@ -77,8 +61,8 @@ test.describe('folders', () => {
     });
 
     test('opens a folder, says where the list is, and keeps it after reload', async ({ page }) => {
-        const inside = await createCharacter(page, 'Crate Inside');
-        const outside = await createCharacter(page, 'Crate Outside');
+        const inside = (await createCharacters(page, ['Crate Inside']))[0];
+        const outside = (await createCharacters(page, ['Crate Outside']))[0];
         const folderId = await createTag(page, 'Crate', { folder: 'CLOSED', on: [inside] });
         await narrowTo(page, 'crate-mark', [inside, outside]);
         await expect(location(page)).toHaveText('All characters');
@@ -104,8 +88,8 @@ test.describe('folders', () => {
     });
 
     test('keeps typed search text on Back despite a queued search edit', async ({ page }) => {
-        const inside = await createCharacter(page, 'Pending Inside');
-        const outside = await createCharacter(page, 'Pending Outside');
+        const inside = (await createCharacters(page, ['Pending Inside']))[0];
+        const outside = (await createCharacters(page, ['Pending Outside']))[0];
         const folderId = await createTag(page, 'Pending', { folder: 'CLOSED', on: [inside] });
         await narrowTo(page, 'pending-mark', [inside, outside]);
         await folderEntry(page, folderId).click();
@@ -125,7 +109,7 @@ test.describe('folders', () => {
     });
 
     test('opens a folder by keyboard and leaves it by Backspace or Escape in the list', async ({ page }) => {
-        const inside = await createCharacter(page, 'Locker Inside');
+        const inside = (await createCharacters(page, ['Locker Inside']))[0];
         const folderId = await createTag(page, 'Locker', { folder: 'CLOSED', on: [inside] });
         await narrowTo(page, 'locker-mark', [inside]);
 
@@ -143,7 +127,7 @@ test.describe('folders', () => {
     });
 
     test('a search lists no folders, and finds what closed folders hold', async ({ page }) => {
-        const inside = await createCharacter(page, 'Hush Inside');
+        const inside = (await createCharacters(page, ['Hush Inside']))[0];
         const folderId = await createTag(page, 'Hush Crate', { folder: 'CLOSED', on: [inside] });
         await setSearchTerm(page, 'Hush');
         await expect(row(page, inside)).toBeVisible();
@@ -153,7 +137,7 @@ test.describe('folders', () => {
     });
 
     test('updates folder entries when a tag\'s folder type changes', async ({ page }) => {
-        const inside = await createCharacter(page, 'Later');
+        const inside = (await createCharacters(page, ['Later']))[0];
         const tagId = await createTag(page, 'Later', { folder: 'OPEN', on: [inside] });
         await narrowTo(page, 'later-mark', [inside]);
         await expect(row(page, inside)).toBeVisible();
@@ -173,8 +157,8 @@ test.describe('folders', () => {
     });
 
     test('enters an open folder, whose characters stay listed outside it too', async ({ page }) => {
-        const inside = await createCharacter(page, 'Ledge Inside');
-        const outside = await createCharacter(page, 'Ledge Outside');
+        const inside = (await createCharacters(page, ['Ledge Inside']))[0];
+        const outside = (await createCharacters(page, ['Ledge Outside']))[0];
         const folderId = await createTag(page, 'Ledge', { folder: 'OPEN', on: [inside] });
         await narrowTo(page, 'ledge-mark', [inside, outside]);
 
@@ -194,8 +178,8 @@ test.describe('folders', () => {
 
     test('entering and leaving a folder never moves the list, however long its name', async ({ page }) => {
         const name = `Long ${'shelf '.repeat(30).trim()}`;
-        const inside = await createCharacter(page, 'Long Inside');
-        const outside = await createCharacter(page, 'Long Outside');
+        const inside = (await createCharacters(page, ['Long Inside']))[0];
+        const outside = (await createCharacters(page, ['Long Outside']))[0];
         const folderId = await createTag(page, name, { folder: 'CLOSED', on: [inside] });
         await narrowTo(page, 'long-mark', [inside, outside]);
         const list = page.locator('.characters-page-rows');
@@ -225,7 +209,7 @@ test.describe('folders', () => {
     });
 
     test('adding, removing and clearing folder filters never moves the list', async ({ page }) => {
-        const inside = await createCharacter(page, 'Filter Inside');
+        const inside = (await createCharacters(page, ['Filter Inside']))[0];
         const first = await createTag(page, 'Attic', { folder: 'OPEN', on: [inside] });
         const second = await createTag(page, 'Cellar', { folder: 'OPEN', on: [inside] });
         const list = page.locator('.characters-page-rows');
@@ -256,8 +240,8 @@ test.describe('folders', () => {
     });
 
     test('renders folders as tiles', async ({ page }) => {
-        const inside = await createCharacter(page, 'Tile Inside');
-        const outside = await createCharacter(page, 'Tile Outside');
+        const inside = (await createCharacters(page, ['Tile Inside']))[0];
+        const outside = (await createCharacters(page, ['Tile Outside']))[0];
         const folderId = await createTag(page, 'Tile', { folder: 'CLOSED', on: [inside] });
         await setList(page, { grid: true });
         await narrowTo(page, 'tile-mark', [inside, outside]);
@@ -272,8 +256,8 @@ test.describe('folders', () => {
     });
 
     test('lists an open folder as a view in the picker Folders section', async ({ page }) => {
-        const inside = await createCharacter(page, 'OpenView In');
-        const outside = await createCharacter(page, 'OpenView Out');
+        const inside = (await createCharacters(page, ['OpenView In']))[0];
+        const outside = (await createCharacters(page, ['OpenView Out']))[0];
         const folderId = await createTag(page, 'Shelf', { folder: 'OPEN', on: [inside] });
         await setSearchTerm(page, '');
 

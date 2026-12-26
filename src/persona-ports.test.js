@@ -48,7 +48,7 @@ test('personas backed up are restored elsewhere once, with what they state', asy
 test('a persona made is changed in what is given, and keeps the rest', async () => {
     const as1 = as(user, 'u');
     const context = /** @type {any} */ ({ user: as1, session: 's' });
-    const made = await ports.make(as1, 'Cleo');
+    const made = String(await ports.make(as1, 'Cleo', null));
     assert.equal(await ports.change(context, made, { title: 'the cat' }), true);
     assert.equal(await ports.change(context, made, { description: 'Cleo, a cat' }), true);
     assert.equal(await ports.change(context, made, { name: 'Cleopatra' }), true);

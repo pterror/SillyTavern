@@ -55,6 +55,15 @@ export const actions = {
     'characters.removePicture': v.object({ character: id }),
     // Null: the whole picture.
     'characters.crop': v.object({ character: id, crop: v.nullable(crop) }),
+    // Its main lorebook; null: none.
+    'characters.lorebook': v.object({ character: id, lorebook: v.nullable(id) }),
+    // The lorebooks it links to beside the main one: these.
+    'characters.lorebooks': v.object({ character: id, lorebooks: v.array(id) }),
+    // Whether the styles in its creator's notes apply to the whole app, or only to the notes.
+    'characters.globalStyles': v.object({ character: id, allowed: v.boolean() }),
+    // Without `swap`, nothing is done if its description names {{char}} or {{user}}. With it, a copy is put there which
+    // has them swapped; false: the character itself. The outcome is `PutInPersonas`.
+    'characters.putInPersonas': v.object({ character: id, swap: v.optional(v.boolean()) }),
     // The upload is a card, which becomes a character with the card's tags and `tags`, or replaces the card of `over`.
     // The outcome is `Imported`.
     'characters.import': v.object({ over: v.optional(id), tags }),
@@ -76,6 +85,8 @@ export const actions = {
 export const queries = {
     // `Linked`: what could go along with the characters.
     'characters.linked': v.object({ characters }),
+    // `Details`.
+    'characters.details': v.object({ character: id }),
 } satisfies ActionSchemas;
 
 // `messages`: the states but the starts. `atLeast`: there may be more of both; `moreBytes`: than `bytes`.
@@ -98,6 +109,13 @@ export type Linked = {
 export type Deleted = { done: boolean; linked: Linked | null; name: Data | null };
 
 export type Duplicated = { character: string };
+
+// `source`: the page it was downloaded from; null if that isn't known. `globalStyles`: as it is or, if nobody chose, as
+// the settings say. `picture`: the whole one's URL, null without one; `crop`: what is shown of it, null for all.
+export type Details = { source: string | null; globalStyles: boolean; picture: string | null; crop: Crop | null };
+
+// 'asks': not put there, as its description names {{char}} or {{user}} (`name`: the character's). 'already': it was there.
+export type PutInPersonas = { done: 'put' | 'already' } | { done: 'asks'; name: Data };
 
 // `duplicate`: that file was imported before, as this character. `droppedGreetings`: that were in the card twice.
 export type NewCharacter = { character: string; name: Data; tagged: boolean };

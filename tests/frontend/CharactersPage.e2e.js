@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { createTag, fromTabMenu, setList, storedListSetting, testSetup, windowTabs } from './frontent-test-utils.js';
+import { act, createCharacters, createTag, fromTabMenu, setList, storedListSetting, testSetup, windowTabs } from './frontent-test-utils.js';
 
 /** @param {import('@playwright/test').Page} page */
 async function loadApp(page) {
@@ -10,40 +10,6 @@ async function loadApp(page) {
         eventSource.once(eventTypes.APP_READY, () => { window['__appReady'] = true; });
     });
     await page.waitForFunction(() => window['__appReady'], null, { timeout: 60000 });
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string} path
- * @param {object} body
- */
-async function api(page, path, body) {
-    return page.evaluate(async ({ path, body }) => {
-        const headers = window['stTest'].context().getRequestHeaders();
-        const response = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body) });
-        if (!response.ok) throw new Error(`${path} -> ${response.status}`);
-        return response.text();
-    }, { path, body });
-}
-
-/**
- * @param {import('@playwright/test').Page} page
- * @param {string[]} names
- * @returns {Promise<string[]>} their ids
- */
-async function createCharacters(page, names) {
-    return page.evaluate(async (names) => {
-        const headers = window['stTest'].context().getRequestHeaders({ omitContentType: true });
-        const ids = [];
-        for (const name of names) {
-            const form = new FormData();
-            form.append('ch_name', name);
-            const response = await fetch('/api/characters/create', { method: 'POST', headers, body: form });
-            if (!response.ok) throw new Error(`create -> ${response.status}`);
-            ids.push((await response.json()).character);
-        }
-        return ids;
-    }, names);
 }
 
 /**
@@ -231,21 +197,13 @@ test.describe('Characters page', () => {
         await expect(tab.locator('[id$="-bulkSelectedCount"]')).toContainText('2');
         await tab.getByRole('button', { name: 'Actions for selected characters', exact: true }).click();
         await page.getByRole('menuitem', { name: 'Favorite', exact: true }).click();
-        for (const avatar of avatars) {
-            await expect.poll(() => page.evaluate(async (avatar) => {
-                const headers = window['stTest'].context().getRequestHeaders();
-                const response = await fetch('/api/characters/get', { method: 'POST', headers, body: JSON.stringify({ character: avatar }) });
-                const fav = (await response.json()).fav;
-                return fav === true || fav === 'true';
-            }, avatar)).toBe(true);
-            await expect(row(tab, avatar)).toHaveClass(/is_fav/);
-        }
+        for (const avatar of avatars) await expect(row(tab, avatar)).toHaveClass(/is_fav/);
         await expect(tab.locator('[id$="-bulkEditButton"]')).toHaveAttribute('aria-pressed', 'false');
     });
 
     test('.characters-page-favs follows search', async ({ page }) => {
         const [alpha, beta] = await createCharacters(page, ['Starred Alpha', 'Starred Beta']);
-        for (const id of [alpha, beta]) await api(page, '/api/characters/fav', { id, fav: true });
+        for (const id of [alpha, beta]) await act(page, 'characters.favorite', { character: id, favorite: true });
         await openFromRail(page);
         const favs = shown(page).locator('.characters-page-favs');
         await expect(favs.locator(`[data-avatar="${alpha}"]`)).toBeVisible();

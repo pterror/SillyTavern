@@ -6,6 +6,7 @@ import {
     Button,
     Dialog,
     Field,
+    Form,
     Inline,
     Note,
     NumberField,
@@ -34,14 +35,26 @@ import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import type { Upload } from '@st/protocol/upload';
 import { FROM_MESSAGE, IN_USE_VIEW, VIEW } from '../protocol.ts';
-import type { actions, Backup, InUseView, Persona, PersonasView, Position, Restored, Role } from '../protocol.ts';
+import type {
+    actions,
+    Backup,
+    InUseView,
+    Lorebook,
+    Made,
+    Persona,
+    PersonasView,
+    Position,
+    Restored,
+    Role,
+    Tokens,
+} from '../protocol.ts';
 
 type Actions = typeof actions;
 
 /**
- * What can be done with any character, as its own page does it: each runs its own dialogs and reports its own failures.
- * `character` is always an id. `listed`: puts it in these lists and takes it out of the others; resolves to why not, or
- * null.
+ * What can be done with any character, as its own page does it: each asks what it has to, and rejects with why it
+ * failed, a Text. `character` and `lorebook` are always ids. `listed`: puts it in these lists and takes it out of the
+ * others; resolves to why not, or null.
  */
 export type CharacterPorts = {
     rename(character: string, name: string): Promise<void>;
@@ -49,32 +62,22 @@ export type CharacterPorts = {
     remove(characters: readonly string[]): Promise<void>;
     changePicture(character: string): Promise<void>;
     cropPicture(character: string): Promise<void>;
-    linkLorebook(character: string, name: string | null): Promise<void>;
+    linkLorebook(character: string, lorebook: string | null): Promise<void>;
     listed(character: string, lists: ('characters' | 'personas')[]): Promise<string | null>;
     edit(character: string): void;
 };
 
 /**
- * Services from the rest of the app. `create`: makes a character in the Personas list. `countTokens`:
- * the text's token count with the connection's tokenizer, or null if it can't be counted.
- */
-export type OldPage = {
-    create(name: string, image: Upload | null): Promise<{ character: string } | { error: string }>;
-    countTokens(text: string): Promise<number | null>;
-};
-
-/**
  * `levels`: the level range's controls; `thumbnailSize`, `sortOrder`: those settings' controls. `worlds`: the user's
- * lorebook names; `openWorld` opens one in the Worlds page. `openUsageStats`: opens the user's usage stats; resolves to
+ * lorebooks; `openWorld` opens one in the Worlds page. `openUsageStats`: opens the user's usage stats; resolves to
  * why it didn't, or null. All given by the composition root.
  */
 export type PersonasProps = {
-    old: OldPage;
     characters: CharacterPorts;
     levels: Child;
     thumbnailSize: Child;
     sortOrder: Child;
-    worlds: () => readonly Data[];
+    worlds: () => readonly Lorebook[];
     openWorld: (world: string) => void;
     openUsageStats: () => Promise<Text | null>;
 };
@@ -92,7 +95,7 @@ const ROLE_OPTIONS = [
     { value: 'assistant', label: text`Assistant` },
 ] as const satisfies readonly (SelectOption & { value: Role })[];
 
-// The lorebook picker's option for none; no lorebook is named ''.
+// The lorebook picker's option for none; no lorebook has this id.
 const NO_WORLD = '';
 
 // Settles once it is done; a refusal rejects with why, for the control to show.
@@ -165,12 +168,11 @@ export function Personas(props: PersonasProps) {
     const create = (image: Upload | null) =>
         ask((answer) => (
             <NameDialog
-                onDone={async (name) => {
-                    if (name !== null) {
-                        const made = await props.old.create(name, image);
-                        if ('error' in made) throw text`${made.error as Data}`;
-                        open(made.character);
-                    }
+                onCancel={answer}
+                onSave={async (name) => {
+                    const made = await client.send('personas.create', { name }, image ?? undefined);
+                    if (!made.ok) throw text`The persona was not made: ${made.error as Data}`;
+                    open((made.outcome as Made).character);
                     answer();
                 }}
             />
@@ -288,7 +290,12 @@ export function Personas(props: PersonasProps) {
                                     onChange={(change) =>
                                         send('personas.change', { character: persona().character, ...change })
                                     }
-                                    countTokens={(counted) => props.old.countTokens(counted)}
+                                    countTokens={async () => {
+                                        const counted = await client.send('personas.tokens', {
+                                            character: persona().character,
+                                        });
+                                        return counted.ok ? (counted.outcome as Tokens).count : null;
+                                    }}
                                     characters={props.characters}
                                     worlds={props.worlds}
                                     openWorld={props.openWorld}
@@ -359,18 +366,19 @@ function Editor(props: {
     isPlayed: boolean;
     onUse: () => Promise<unknown>;
     onChange: (change: Omit<Payload<Actions, 'personas.change'>, 'character'>) => Promise<unknown>;
-    countTokens: OldPage['countTokens'];
+    // Of its description; null if they weren't counted.
+    countTokens: () => Promise<number | null>;
     characters: CharacterPorts;
-    worlds: () => readonly Data[];
+    worlds: () => readonly Lorebook[];
     openWorld: (world: string) => void;
 }) {
     const persona = () => props.persona;
     const [tokens, setTokens] = createSignal<number | null>(null);
     createEffect(
         () => persona().description,
-        (description) => {
+        () => {
             let current = true;
-            void props.countTokens(description).then((count) => {
+            void props.countTokens().then((count) => {
                 if (current) setTokens(count);
             });
             return () => {
@@ -380,10 +388,10 @@ function Editor(props: {
     );
     const worldOptions = () => {
         const linked = persona().lorebook;
-        const names = props.worlds();
-        const named = (name: Data) => ({ id: name, label: text`${name}` });
-        const unlisted = linked === NO_WORLD || names.includes(linked) ? [] : [named(linked)];
-        return [{ id: NO_WORLD, label: text`None` }, ...unlisted, ...names.map(named)];
+        const all = props.worlds();
+        const optionOf = ({ id, name }: Lorebook) => ({ id, label: text`${name}` });
+        const unlisted = linked === null || all.some(({ id }) => id === linked.id) ? [] : [linked];
+        return [{ id: NO_WORLD, label: text`None` }, ...unlisted.map(optionOf), ...all.map(optionOf)];
     };
     return (
         <Stack>
@@ -476,52 +484,49 @@ function Editor(props: {
             <Row>
                 <Field label={text`Persona Lore`}>
                     <Picker
-                        value={persona().lorebook}
+                        value={persona().lorebook?.id ?? NO_WORLD}
                         options={worldOptions()}
-                        onChange={(name) =>
-                            props.characters.linkLorebook(persona().character, name === NO_WORLD ? null : name)
+                        onChange={(id) =>
+                            props.characters.linkLorebook(persona().character, id === NO_WORLD ? null : id)
                         }
                     />
                 </Field>
-                <Show when={persona().lorebook !== NO_WORLD}>
-                    <Button
-                        label={text`Open the persona’s world`}
-                        icon="world"
-                        iconOnly
-                        onPress={() => props.openWorld(persona().lorebook)}
-                    />
+                <Show when={persona().lorebook}>
+                    {(linked) => (
+                        <Button
+                            label={text`Open the persona’s world`}
+                            icon="world"
+                            iconOnly
+                            onPress={() => props.openWorld(linked().id)}
+                        />
+                    )}
                 </Show>
             </Row>
         </Stack>
     );
 }
 
-function NameDialog(props: { onDone: (name: string | null) => Promise<void> }) {
+function NameDialog(props: { onSave: (name: string) => Promise<void>; onCancel: () => void }) {
     const [name, setName] = createSignal('');
+    const save = async () => {
+        if (name().trim() === '') throw text`Give it a name.`;
+        await props.onSave(name().trim());
+    };
     return (
-        <Dialog
-            title={text`New persona`}
-            onClose={() => void props.onDone(null)}
-            actions={[
-                <Button
-                    label={text`Save`}
-                    icon="save"
-                    tone="primary"
-                    onPress={() => {
-                        if (name().trim() === '') throw text`Give it a name.`;
-                        return props.onDone(name().trim());
+        <Dialog title={text`New persona`} onClose={props.onCancel}>
+            <Form
+                submitLabel={text`Save`}
+                onSubmit={save}
+                actions={<Button label={text`Cancel`} onPress={props.onCancel} />}
+            >
+                <TextField
+                    label={text`Name`}
+                    value={name()}
+                    onChange={(typed) => {
+                        setName(typed);
                     }}
-                />,
-                <Button label={text`Cancel`} onPress={() => props.onDone(null)} />,
-            ]}
-        >
-            <TextField
-                label={text`Name`}
-                value={name()}
-                onChange={(typed) => {
-                    setName(typed);
-                }}
-            />
+                />
+            </Form>
         </Dialog>
     );
 }
