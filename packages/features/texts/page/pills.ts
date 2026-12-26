@@ -7,7 +7,7 @@ import type { NameMacro, Named } from './names.ts';
 const DESCRIPTIONS: Readonly<Record<NameMacro, Text>> = {
     user: text`Your current Persona username.`,
     char: text`The character's name.`,
-    group: text`Comma-separated list of group member names (including muted) or the character name in solo chats.`,
+    group: text`Comma-separated list of group member names (including muted) or the character name outside a group.`,
 };
 
 /** In characters. */

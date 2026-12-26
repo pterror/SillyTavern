@@ -467,7 +467,7 @@ test('a point holds values, notes and lorebooks from there on, and says where ea
     await t.act('chats.hold', { history, unset: [`lorebook:${book}`] });
     assert.deepEqual(await held(second, 'lorebook:'), []);
     await assert.rejects(t.act('chats.hold', { history, set: { [`present:${cat}`]: { order: 0 } } }), /joining and leaving/);
-    await assert.rejects(t.act('chats.hold', { history, set: { 'lorebook:999999': true } }), /lorebook is gone/);
+    await assert.rejects(t.act('chats.hold', { history, set: { 'lorebook:999999': true } }), /world is gone/);
 });
 
 test('a start with a note or unsent text is listed, and is where going to the character leads', async () => {

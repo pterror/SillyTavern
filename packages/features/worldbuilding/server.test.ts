@@ -2840,7 +2840,7 @@ test("opens a character's main lorebook", async () => {
             navigation({ kind: 'character', character: '43' }, { overview: currentWorld }),
         ),
     ).toEqual({
-        rejected: 'This character has no lorebook.',
+        rejected: 'This character has no world.',
     });
 });
 

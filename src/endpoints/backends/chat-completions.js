@@ -2928,7 +2928,7 @@ async function handOffToolCalls({ chat, clientToolNames, stealthToolNames, leafN
     if (isSwipe) {
         const replaced = await chats.messageOf(chat.tree, leafNodeId);
         if (!replaced) {
-            return { ok: false, status: 500, message: 'Failed to persist the tool invocation results onto the chat.' };
+            return { ok: false, status: 500, message: 'Failed to persist the tool invocation results onto the history.' };
         }
         after = replaced.parent === null ? null : (await chats.externalIds([replaced.parent]))[0];
     }
@@ -2937,7 +2937,7 @@ async function handOffToolCalls({ chat, clientToolNames, stealthToolNames, leafN
     });
     if (!appendResult.ok || !appendResult.node_ids?.length) {
         console.error('Failed to persist tool invocation turn:', appendResult.reason);
-        return { ok: false, status: 500, message: 'Failed to persist the tool invocation results onto the chat.' };
+        return { ok: false, status: 500, message: 'Failed to persist the tool invocation results onto the history.' };
     }
     const toolTurnNodeId = appendResult.node_ids[appendResult.node_ids.length - 1];
     return {
@@ -2993,7 +2993,7 @@ async function resolvePendingToolResults(chat, nodeId, toolResults) {
     });
     if (editResult.rejected.length) {
         console.error('Failed to persist tool_result:', editResult.rejected[0].reason);
-        return { ok: false, status: 500, message: 'Failed to persist the submitted tool result onto the chat.' };
+        return { ok: false, status: 500, message: 'Failed to persist the submitted tool result onto the history.' };
     }
     return { ok: true };
 }

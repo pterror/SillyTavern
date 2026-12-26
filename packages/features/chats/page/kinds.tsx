@@ -47,7 +47,7 @@ const POSITIONS = [
     { value: 'chat', label: text`At Depth` },
     { value: 'before', label: text`Before Main Prompt / Story String` },
     { value: 'after', label: text`After Main Prompt / Story String` },
-    { value: 'none', label: text`Lorebook Scanning Only` },
+    { value: 'none', label: text`World Scanning Only` },
 ];
 const ROLES = [
     { value: 'system', label: text`System` },
@@ -111,7 +111,7 @@ function NoteControls(props: ControlProps): View {
                 <Field label={text`Insertion Frequency`}>
                     <NumberField value={note().every} min={1} onChange={(value) => set({ every: value })} />
                 </Field>
-                <Field label={text`Include in Lorebook Scanning`}>
+                <Field label={text`Include in World Scanning`}>
                     <Switch value={note().scan} onChange={(value) => set({ scan: value })} />
                 </Field>
                 <Field label={text`Enabled`}>
@@ -172,7 +172,7 @@ function PresentControls(props: ControlProps): View {
 }
 
 const lorebookTitle = ({ value, name }: Told): Text =>
-    value === undefined ? text`Lorebook removed: ${name}` : text`Lorebook: ${name}`;
+    value === undefined ? text`World removed: ${name}` : text`World: ${name}`;
 
 const timedTitle = ({ key, value, name }: Told): Text => {
     if (key.startsWith(`${TIMED}cooldown:`))

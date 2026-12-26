@@ -511,7 +511,7 @@ const NOTHING_TO_UNDO = 'Nothing to undo.';
 // Set id of entries deleted before delete sets existed; not undoable as one set.
 const EARLIER_SET = '0';
 const NO_ENTRY_OPEN = 'No entry open.';
-const NO_CHARACTER_BOOK = 'This character has no lorebook.';
+const NO_CHARACTER_BOOK = 'This character has no world.';
 const NO_FILTER = 'Nothing to search for.';
 const RESULTS_STALE = 'Results are out of date.';
 const MENTIONS_STALE = 'Mentions are out of date.';

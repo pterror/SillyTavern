@@ -27,7 +27,7 @@ const NO_ANSWER = 'The service didn’t answer the status check.';
 const KAYRA_TIER_CONTEXT = Object.freeze(/** @type {Record<number, number>} */ ({ 1: 4096, 2: 8192, 3: 8192 }));
 const UNCHECKED = 'This service has no status check: the key is saved, but only a test message shows that it works.';
 const NO_LIST = 'The service didn’t send its model list.';
-const PROXIED = 'Requests go through the reverse proxy. A proxy you don’t run yourself can read your chats.';
+const PROXIED = 'Requests go through the reverse proxy. A proxy you don’t run yourself can read your messages.';
 
 /**
  * @param {unknown} list

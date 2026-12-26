@@ -211,7 +211,7 @@ export function characterWork({ jobsChanged, userNameOf }) {
         const lib = await libOf(user);
         const ids = books.map(BigInt);
         const names = await lib.bookNames(ids);
-        if (ids.some(id => names.get(id) === null)) return { refused: 'That lorebook is gone.' };
+        if (ids.some(id => names.get(id) === null)) return { refused: 'That world is gone.' };
         return link(lib, ids);
     };
 

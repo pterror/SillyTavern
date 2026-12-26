@@ -211,7 +211,7 @@ export const swipesPorts = {
     },
     async move(context, nodeId, insertAt) {
         const chat = await tabChat(context);
-        if (!chat) return { ok: false, reason: 'No chat is open.' };
+        if (!chat) return { ok: false, reason: 'No history is open.' };
         const moved = await chat.store.chats.placeMessage({ tree: chat.tree, node_id: nodeId, insertAt, actor: chat.session.actor() });
         return moved.ok ? { ok: true } : { ok: false, reason: refusedFor(moved.reason).refused };
     },

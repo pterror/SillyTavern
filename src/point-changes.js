@@ -39,7 +39,7 @@ export async function heldAsked(lib, set, unset = []) {
         } else if (value === true) {
             const id = key.slice(LOREBOOK.length);
             const [book] = /^\d+$/.test(id) ? await lib.entities([BigInt(id)], { fields: [], lists: [] }) : [];
-            if (book?.type !== TYPE.book || book.binned) return { refused: 'That lorebook is gone.' };
+            if (book?.type !== TYPE.book || book.binned) return { refused: 'That world is gone.' };
             kept[lorebookKey(id)] = lorebookValue(id);
         } else {
             gone.push(key);

@@ -481,7 +481,7 @@ export class Round extends EventEmitter {
         try {
             const { present, speakers, nobody } = await reading(async () => {
                 const chat = await chatContext(request, body.history);
-                if (!chat) throw new NotInLibrary('Chat not found.');
+                if (!chat) throw new NotInLibrary('History not found.');
                 const { lib } = chat.store;
                 const point = await pointOfReply(chat, { nodeId: textOr(body.node_id) });
                 const present = await presentAt(lib, point, { speaker: idIn(body.speaker) });

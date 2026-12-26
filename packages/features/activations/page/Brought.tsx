@@ -24,8 +24,8 @@ export function Brought(props: {
     onCleanup(() => void props.client.send('activations.select', { messages: [], replies: [] }));
     return (
         <Row>
-            <Show when={view()?.entries.length} fallback={<Note text={text`No lorebook entries.`} />}>
-                <Note text={text`Lorebook entries:`} />
+            <Show when={view()?.entries.length} fallback={<Note text={text`No world entries.`} />}>
+                <Note text={text`World entries:`} />
                 <For each={view()!.entries}>
                     {(entry) => (
                         <Button

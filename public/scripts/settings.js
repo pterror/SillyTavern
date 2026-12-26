@@ -583,15 +583,15 @@ export const CHAT_GROUP_NUDGE_PROMPT = setting('chat/group_nudge_prompt', {
     control: prompt(),
     tags: ['prompts', 'utility-prompts'],
     mode: 'chat',
-    help: text`Sent last in a group chat to pick who replies.`,
+    help: text`Sent last in a group to pick who replies.`,
     default: '[Write the next reply only as {{char}}.]',
 });
 export const CHAT_NEW_GROUP_CHAT_PROMPT = setting('chat/new_group_chat_prompt', {
-    label: text`New Group Chat`,
+    label: text`Group Start`,
     control: prompt(),
     tags: ['prompts', 'utility-prompts'],
     mode: 'chat',
-    help: text`Starts the chat history of a group chat.`,
+    help: text`Starts the messages of a group.`,
     default: '[Start a new group chat. Group members: {{group}}]',
 });
 export const CHAT_CONTINUE_NUDGE_PROMPT = setting('chat/continue_nudge_prompt', {
@@ -1440,7 +1440,7 @@ export const WORLD_INFO_CHARACTER_STRATEGY = setting('world_info/character_strat
         option('global_first', text`Global Lore First`),
     ]),
     tags: ['lorebooks', 'lorebook-budget'],
-    help: text`Chat and persona lorebooks always come first.`,
+    help: text`Worlds of the history and the persona always come first.`,
     default: 'character_first',
 });
 export const WORLD_INFO_OVERFLOW_ALERT = setting('world_info/overflow_alert', {
@@ -2050,7 +2050,7 @@ export const INSTRUCT_USER_ALIGNMENT_MESSAGE = setting('instruct/user_alignment_
     label: text`User Filler Message`,
     control: prompt(),
     tags: ['formatting', 'instruct'],
-    help: text`Sent first if the chat starts with the character, for models that need the user to start.`,
+    help: text`Sent first if the character has the first message, for models that need the user to start.`,
     default: '',
 });
 export const INSTRUCT_STOP_SEQUENCE = setting('instruct/stop_sequence', {
@@ -2131,7 +2131,7 @@ export const CONTEXT_EXAMPLE_SEPARATOR = setting('context/example_separator', {
     default: '***',
 });
 export const CONTEXT_CHAT_START = setting('context/chat_start', {
-    label: text`Chat Start`,
+    label: text`Messages Start`,
     control: prompt(),
     tags: ['formatting', 'context-template'],
     default: '***',
@@ -2267,7 +2267,7 @@ export const THEME_BLUR_TINT_COLOR = setting('theme/blur_tint_color', {
 });
 export const THEME_CHAT_TINT_COLOR = setting('theme/chat_tint_color', {
     token: '--SmartThemeChatTintColor',
-    label: text`Chat`,
+    label: text`Messages Background`,
     control: color(),
     tags: ['appearance', 'colors'],
     default: 'rgba(23, 23, 23, 1)',
@@ -2382,7 +2382,7 @@ export const THEME_DRAWER_BAR_POSITION_MOBILE = setting('theme/drawer_bar_positi
 export const THEME_CHAT_WIDTH = setting('theme/chat_width_max', {
     token: '--st-chat-width',
     tokenUnit: 'ch',
-    label: text`Chat width`,
+    label: text`Message width`,
     control: number(20, 500),
     tags: ['appearance', 'layout'],
     unit: text`characters`,
@@ -2549,7 +2549,7 @@ export const FORBID_EXTERNAL_MEDIA = setting('forbid_external_media', {
     default: true,
 });
 export const FORBID_LINKED_LOREBOOKS = setting('forbid_linked_lorebooks', {
-    label: text`Ignore Character-Linked Lorebooks`,
+    label: text`Ignore Character-Linked Worlds`,
     control: toggle(),
     tags: ['lorebooks'],
     default: true,

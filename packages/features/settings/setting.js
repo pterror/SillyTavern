@@ -38,9 +38,9 @@ export const TAGS = Object.freeze({
     // Formatting page: templates that lay out the prompt and read the reply.
     formatting: text`Formatting`,
     // Lorebooks page: which books are active and how entries activate.
-    lorebooks: text`Lorebooks`,
+    lorebooks: text`Worlds`,
     // Chat page: sending, editing and reading messages.
-    chat: text`Chat`,
+    chat: text`Messages`,
     // Appearance page: colors, layout and custom CSS.
     appearance: text`Appearance`,
     // Characters page: the character list and tags.

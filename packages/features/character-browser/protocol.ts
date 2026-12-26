@@ -58,8 +58,8 @@ export const SORTS = [
     { value: 'create_date:asc', label: 'Oldest' },
     { value: 'fav:desc', label: 'Favorites' },
     { value: 'date_last_chat:desc', label: 'Recent' },
-    { value: 'chat_size:desc', label: 'Most chats' },
-    { value: 'chat_size:asc', label: 'Least chats' },
+    { value: 'chat_size:desc', label: 'Largest history' },
+    { value: 'chat_size:asc', label: 'Smallest history' },
     { value: 'data_size:desc', label: 'Most tokens' },
     { value: 'data_size:asc', label: 'Least tokens' },
     { value: 'name:random', label: 'Random' },
@@ -81,8 +81,8 @@ export const FIELDS: { value: string; label: string; aliases: string[] }[] = [
 
 export const RANGES: { field: string; label: string; unit: 'date' | 'kb' | 'count' }[] = [
     { field: 'create_date', label: 'Created', unit: 'date' },
-    { field: 'date_last_chat', label: 'Last chat', unit: 'date' },
-    { field: 'chat_size', label: 'Chat history size', unit: 'kb' },
+    { field: 'date_last_chat', label: 'Last message', unit: 'date' },
+    { field: 'chat_size', label: 'History size', unit: 'kb' },
     { field: 'data_size', label: 'Card length', unit: 'count' },
 ];
 

@@ -29,7 +29,7 @@ const book = String(bookId);
 const [pier, quay, dune] = (await lib.ids(TYPE.place, [0, 1, 2].map(uid => `${book}:${uid}`))).map(String);
 assert.equal(damageText(user, 'quay'), 1);
 
-const DAMAGED = 'The lorebook entry "Quay" in "Coast" is damaged and can\'t be read. It wasn\'t changed.';
+const DAMAGED = 'The world entry "Quay" in "Coast" is damaged and can\'t be read. It wasn\'t changed.';
 
 /** @param {Promise<unknown>} change */
 async function refused(change) {

@@ -386,7 +386,7 @@ function places(
     );
     return [
         {
-            label: text`In the chat`,
+            label: text`In a message`,
             value: (
                 <Inline>
                     {text`Then we go to ${piece(<KeyHighlight>{linked}</KeyHighlight>)}. She still has my ${piece(

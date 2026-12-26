@@ -15,8 +15,8 @@ const KIND_LABELS: Record<Kind, Text> = {
     character: text`Character`,
     history: text`History`,
     line: text`Messages`,
-    lorebook: text`Lorebook`,
-    entry: text`Lorebook entry`,
+    lorebook: text`World`,
+    entry: text`World entry`,
 };
 
 const counted = (kind: Kind, count: number): Text => {
@@ -29,9 +29,9 @@ const counted = (kind: Kind, count: number): Text => {
         case 'line':
             return one ? text`${count} branch` : text`${count} branches`;
         case 'lorebook':
-            return one ? text`${count} lorebook` : text`${count} lorebooks`;
+            return one ? text`${count} world` : text`${count} worlds`;
         case 'entry':
-            return one ? text`${count} lorebook entry` : text`${count} lorebook entries`;
+            return one ? text`${count} world entry` : text`${count} world entries`;
     }
 };
 

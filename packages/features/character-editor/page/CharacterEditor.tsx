@@ -125,14 +125,14 @@ const TABS: TabSpec[] = [
         label: text`Character's Note`,
         field: 'depth_prompt',
         kind: 'literal',
-        placeholder: text`(Text to be inserted in-chat @ designated depth and role)`,
+        placeholder: text`(Text to be inserted at the designated depth and role)`,
     },
     {
         tab: 'exampleMessages',
         label: text`Example Messages`,
         field: 'mes_example',
         kind: 'literal',
-        placeholder: text`(Examples of chat dialog. Begin each example with <START> on a new line.)`,
+        placeholder: text`(Examples of dialog. Begin each example with <START> on a new line.)`,
         find: true,
     },
 ];
@@ -403,7 +403,7 @@ function Editor(props: { character: string; ports: Ports; tags: TagsComponents }
         if (missing.lorebooks.length > 0)
             notices.show({
                 tone: 'warning',
-                text: text`These lorebooks no longer exist and were not linked: ${missing.lorebooks.join(', ') as Data}`,
+                text: text`These worlds no longer exist and were not linked: ${missing.lorebooks.join(', ') as Data}`,
             });
         const why = await props.ports.begin(character);
         if (why !== null) notices.failed(why);

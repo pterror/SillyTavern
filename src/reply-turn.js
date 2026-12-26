@@ -134,7 +134,7 @@ async function chatAsked(request, response) {
     const { body } = request;
     const chat = await chatContext(request, body.history);
     if (!chat) {
-        response.status(404).send({ error: { message: `Chat not found: ${body.history}` } });
+        response.status(404).send({ error: { message: `History not found: ${body.history}` } });
         return null;
     }
     try {
@@ -157,7 +157,7 @@ export async function storeAsked(request, response) {
     const { body } = request;
     if (typeof body.message?.text !== 'string' || UNSTORED.has(body.type)) return true;
     if (body.node_id === undefined) {
-        response.status(400).send({ error: { message: 'node_id is required (null for the start of the chat)' } });
+        response.status(400).send({ error: { message: 'node_id is required (null for the start of the history)' } });
         return false;
     }
     const asked = await chatAsked(request, response);
@@ -193,9 +193,9 @@ export async function openReplyTurn(request, response) {
  * @returns {string | null}
  */
 export function anchorOf(input, { nodeId, isContinue, isSwipe, messages }) {
-    if (nodeId === undefined) throw new Error('node_id is required (null for the start of the chat)');
+    if (nodeId === undefined) throw new Error('node_id is required (null for the start of the history)');
     if (nodeId !== null && input.resolvedNodeId == null) throw new Error(`Chat node not found: ${nodeId}`);
-    if ((isContinue || isSwipe) && messages === 0) throw new Error('Cannot continue/swipe an empty chat.');
+    if ((isContinue || isSwipe) && messages === 0) throw new Error('Cannot continue/swipe an empty history.');
     return nodeId ?? input.resolvedNodeId ?? null;
 }
 

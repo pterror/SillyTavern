@@ -233,14 +233,14 @@ const backgroundPorts = {
         },
         async write(context, list) {
             const chat = await tabChat(context);
-            if (!chat) throw new Error('No chat is open');
+            if (!chat) throw new Error('No history is open');
             const written = await changePoint(chat, { how: 'own' }, () => ({ set: { [LIST_KEY]: list } }));
             if ('refused' in written) throw new Error(`cannot write the chat's backgrounds: ${written.refused}`);
             await showTabsChat(context);
         },
         async saveImage(context, upload) {
             const chat = await tabChat(context);
-            if (!chat) throw new Error('No chat is open');
+            if (!chat) throw new Error('No history is open');
             const directories = directoriesOf(context.user);
             const { people } = await presentAt(chat.store.lib, await pointOfTab(chat));
             const folder = sanitize(people.length === 1 ? people[0].name : '') || 'chat';
@@ -622,7 +622,7 @@ const activationsPorts = {
         }
         const described = ref => descriptions.get(ref?.entry) ?? {
             label: { thing: null, text: 'An unavailable entry' },
-            world: { thing: null, text: 'A lorebook' },
+            world: { thing: null, text: 'A world' },
             start: '',
             open: null,
         };

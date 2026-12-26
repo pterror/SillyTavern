@@ -84,7 +84,7 @@ test("shows the user's stats the view names", () => {
     expect(heading(stand.host)).toBe('User Stats');
     expect(facts(stand.host)).toEqual([
         ['Chatting Since', 'Never'],
-        ['Chat Time', '1 day, 1 hour, 1 minute, 1 second (+2 replies without generation time)'],
+        ['Generation Time', '1 day, 1 hour, 1 minute, 1 second (+2 replies without generation time)'],
         ['User Messages', '4'],
         ['Character Messages', '3'],
         ['User Words', '40'],

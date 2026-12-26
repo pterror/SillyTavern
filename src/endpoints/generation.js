@@ -63,7 +63,7 @@ async function targetOf(request, { needsChat = true } = {}) {
     const { history, node_id: nodeId } = request.body;
     const speaker = idIn(request.body.speaker);
     const chat = await chatContext(request, history);
-    if (!chat && (needsChat || history !== undefined)) throw new NoTarget(404, 'Chat not found.');
+    if (!chat && (needsChat || history !== undefined)) throw new NoTarget(404, 'History not found.');
     const point = chat ? await pointOfReply(chat, { nodeId }) : undefined;
     const context = chat && speaker === null
         ? await chatSettings(chat, point)

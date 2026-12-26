@@ -97,8 +97,8 @@ export function DeletionQuestion(props: {
                             <Checkbox
                                 label={
                                     book.others
-                                        ? text`The lorebook ${book.name}, which something else uses too`
-                                        : text`The lorebook ${book.name}`
+                                        ? text`The world ${book.name}, which something else uses too`
+                                        : text`The world ${book.name}`
                                 }
                                 value={lorebooks().includes(book.id)}
                                 onChange={(on) =>

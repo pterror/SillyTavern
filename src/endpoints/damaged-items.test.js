@@ -280,5 +280,5 @@ test('a prompt that sends a damaged lorebook entry is refused and names it', asy
     } }));
     await writeCharacter('Dee.png', 'Dee', { world: 'Coast' });
     assert.ok(damageText(user, 'quay') > 0);
-    await assert.rejects(promptAt(await historyOf({ avatar: 'Dee.png' }), null), { message: 'The lorebook entry "Quay" in "Coast" is damaged and can\'t be read. The prompt wasn\'t sent.' });
+    await assert.rejects(promptAt(await historyOf({ avatar: 'Dee.png' }), null), { message: 'The world entry "Quay" in "Coast" is damaged and can\'t be read. The prompt wasn\'t sent.' });
 });

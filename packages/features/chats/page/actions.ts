@@ -512,8 +512,8 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     }),
     ...fromHere({
         id: 'lorebook',
-        label: text`Add Lorebook`,
-        name: text`Add Lorebook`,
+        label: text`Add World`,
+        name: text`Add World`,
         icon: 'world',
         run: (page, at) => page.open({ is: 'adding', at, what: 'lorebook' }),
     }),

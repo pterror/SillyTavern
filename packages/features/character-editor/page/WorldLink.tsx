@@ -42,14 +42,14 @@ export function WorldLink(props: { lorebooks: LinkedLorebooks }) {
     };
     return (
         <Section title={title()} collapsible open={open()} onOpenChange={setOpen}>
-            <Field label={text`Primary Lorebook`}>
+            <Field label={text`Primary World`}>
                 <Picker
                     value={main()?.id ?? NONE}
                     options={mainOptions()}
                     onChange={(id) => props.lorebooks.linkMain(id === NONE ? null : id)}
                 />
             </Field>
-            <Field label={text`Additional Lorebooks`}>
+            <Field label={text`Additional Worlds`}>
                 <Picker
                     multiple
                     value={others().map(({ id }) => id)}

@@ -58,8 +58,8 @@ export const isDamage = error => error instanceof DamagedItem || error instanceo
 
 /** @type {Map<number | null, string>} */
 const KINDS = new Map([
-    [TYPE.character, 'character'], [TYPE.book, 'lorebook'],
-    [TYPE.entry, 'lorebook entry'], [TYPE.place, 'lorebook entry'], [TYPE.tag, 'tag'], [TYPE.history, 'history'],
+    [TYPE.character, 'character'], [TYPE.book, 'world'],
+    [TYPE.entry, 'world entry'], [TYPE.place, 'world entry'], [TYPE.tag, 'tag'], [TYPE.history, 'history'],
 ]);
 
 /**
@@ -84,7 +84,7 @@ export async function readableOf(store, id) {
  */
 async function refusalFor(store, { kind, id }) {
     if (kind === 'message') return new DamagedRefusal('This message');
-    if (kind === 'session') return new DamagedRefusal('This chat\'s position');
+    if (kind === 'session') return new DamagedRefusal('This history\'s position');
     const { type, key, name } = await readableOf(store, id);
     const noun = KINDS.get(type) ?? 'saved item';
     if (type === TYPE.entry) {

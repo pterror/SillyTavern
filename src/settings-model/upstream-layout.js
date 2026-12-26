@@ -205,7 +205,7 @@ export function messagesOfLayout(given) {
         if (section.format !== undefined && !isLore) lost.push(`${nameOf(section)}: the text around it`);
         if (isLore && isOn(layout, section)) {
             const format = section.format ?? PLAIN;
-            if (wiFormat !== undefined && wiFormat !== format) lost.push(`${nameOf(section)}: the text around it, other than for the lorebook entries before it`);
+            if (wiFormat !== undefined && wiFormat !== format) lost.push(`${nameOf(section)}: the text around it, other than for the world entries before it`);
             else wiFormat = format;
         }
         const identifier = ID_OF_PLACE[id] ?? id;

@@ -504,6 +504,6 @@ test('says what the prompt layout in use never sends', () => {
     const shown = (view: SettingsView) => mount('prompts', view).host.textContent;
     const said = shown(viewOfSettings({ withoutPlace: ['world_info_before'] }));
     expect(said).toContain('Disabled prompts');
-    expect(said).toContain('Lorebooks (before)');
+    expect(said).toContain('Worlds (before)');
     expect(shown(viewOfSettings())).not.toContain('Disabled prompts');
 });

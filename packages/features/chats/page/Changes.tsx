@@ -169,9 +169,9 @@ export function Adding(props: {
         }
         case 'lorebook':
             return (
-                <Dialog title={text`Add Lorebook`} onClose={props.onClose}>
+                <Dialog title={text`Add World`} onClose={props.onClose}>
                     <Stack>
-                        <For each={unusedBooks()} fallback={<Note text={text`No other lorebooks.`} />}>
+                        <For each={unusedBooks()} fallback={<Note text={text`No other worlds.`} />}>
                             {({ id, name }) => (
                                 <Button
                                     label={text`${name}`}

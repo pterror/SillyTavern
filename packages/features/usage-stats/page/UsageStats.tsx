@@ -45,7 +45,7 @@ function Report(props: { report: Stats }): View {
             <Facts
                 facts={[
                     { label: isAll() ? text`Chatting Since` : text`First Interaction`, value: since() },
-                    { label: text`Chat Time`, value: time() },
+                    { label: text`Generation Time`, value: time() },
                     { label: text`User Messages`, value: text`${counts().userMessages}` },
                     { label: text`Character Messages`, value: text`${counts().characterMessages}` },
                     { label: text`User Words`, value: text`${counts().userWords}` },

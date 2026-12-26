@@ -18,7 +18,7 @@ export const REGEX_PRESET = setting('regex/preset', {
     tags: ['regex'],
 });
 export const WORLD_INFO_BOOKS = setting('world_info/books', {
-    label: text`Active lorebooks`,
+    label: text`Active Worlds`,
     control: pick('lorebooks', { many: true }),
     tags: ['lorebooks'],
 });

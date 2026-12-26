@@ -8,11 +8,13 @@ The words the pages use, so that one thing has one name everywhere. The data mod
   sentence: "Add Character", never "Add somebody from here on".
 - **Where upstream has the control, its label is the default**, in upstream's own spelling and case ("Swipe left",
   "Bypass status check", "Ban EOS Token"). `public/locales/` is keyed by upstream's English text.
-- **A new name is written the way upstream names things**, in Title Case: "Add Lorebook", "Delete From Here".
+- **A new name is written the way upstream names things**, in Title Case: "Add World", "Delete From Here".
 - **Something one reads** (a notice, question, help text, placeholder) is a sentence, and a short one: "Message
   deleted.", never an account of what happened and what follows from it.
-- **There is no chat** (`data.md`), so no label says there is one. Upstream's "chat" for the messages is "messages" or
-  "history" here. It stays only in names of formats and services: Chat Completion, Chat Start, New Group Chat.
+- **There is no chat** (`data.md`), so no text says there is one, upstream's labels included. The words are history,
+  line, branch, message and group: "Messages Start" (upstream: "Chat Start"), "Group Start" (upstream: "New Group
+  Chat"), the settings page "Messages", "Message width". "Chat" stays only where it is somebody else's name: Chat
+  Completion, chat models, Pygmalion.chat, a chat file of upstream or another program.
 
 ## Words
 
@@ -27,8 +29,8 @@ The words the pages use, so that one thing has one name everywhere. The data mod
 | character | anyone who can be present, a persona included | somebody, people |
 | Add / Remove / Mute / Unmute Character | who is present from a message on | "have somebody leave" |
 | persona | a character in Personas; "Add to Personas", "Remove from Personas" | "put in", "take out" |
-| lorebook | a world as characters, messages and settings use it; "Add Lorebook", "Primary Lorebook" | book |
-| world | the same thing on the Worlds page (`worldbuilding.md`: the UI says "World") | |
+| world | a collection of entries and characters (`worldbuilding.md`), wherever it shows: "Primary World", "Add World", "World Scanning", "world entries", the settings page "Worlds" | lorebook, book, World Info |
+| lorebook | only the file format a world is imported from or exported to, and another site's thing: "Chub Lorebook (Direct Link or ID)", "Imported a lorebook" | a world |
 | Author’s Note | text inserted into the prompt from a message on | note |
 | override | what a message sets in place of a character's or a setting's value: "Scenario Override", "Add Override" | "set something" |
 | In Effect | the list of what is set at a message | "what applies here" |
@@ -49,4 +51,4 @@ The words the pages use, so that one thing has one name everywhere. The data mod
 
 Setting labels are upstream's: Context Size, Max Response Length, Streaming, Multiple swipes per generation, Logit
 Bias, CFG Scale, Custom Stopping Strings, Start Reply With, Post-History Instructions, Instruct and Context template
-fields (User Message Prefix, Story String Suffix, Chat Start, Example Separator), and the samplers' names.
+fields (User Message Prefix, Story String Suffix, Example Separator), and the samplers' names.

@@ -503,7 +503,7 @@ test.describe('character editor page', () => {
         await expect(assignedTag(editor(page), 'outlaw')).toHaveCount(0);
 
         await button(editor(page), 'World: none').click();
-        const primary = editor(page).getByRole('combobox', { name: 'Primary Lorebook', exact: true });
+        const primary = editor(page).getByRole('combobox', { name: 'Primary World', exact: true });
         await primary.fill('Eldoria');
         await page.locator(`[id="${await primary.getAttribute('aria-controls')}"]`).getByRole('option', { name: 'Eldoria', exact: true }).click();
         await expect.poll(async () => (await storedCharacter(page, avatar)).data.extensions.world).toBe('Eldoria');
