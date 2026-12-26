@@ -143,10 +143,11 @@ message and at the text box are lists of command ids, held in one place, so choo
 | `chat.send` | sends the unsent text and asks for a reply; without text, asks for a reply |
 | `chat.stop` | stops the replies in this line |
 | `chat.regenerate`, `chat.continue` | another reply in place of the last one; more of the last one |
-| `chat.swipeLeft`, `chat.swipeRight` | moves between the versions at that place; past the last one of a reply, asks for another |
+| `chat.swipeLeft`, `chat.swipeRight` | moves between the versions at that place; past the last one of a reply, asks for another, at any reply: the line then ends at the new one, and the old one keeps what follows it |
 | `message.edit`, `message.acceptEdit`, `message.dropEdit` | starts an edit; is done with it; cancels it |
 | `chat.undo` | does what the Undo shown offers |
-| `message.delete` | deletes a message, with Undo |
+| `message.delete`, `message.deleteOne` | cuts one message out, with Undo; the first is its name at the end of the line, where nothing follows |
+| `message.deleteFrom` | deletes a message and what follows it on the line, as one change, with Undo |
 | `message.select` | selects or unselects a message |
 | `message.versions` | lists every version of a message, the greetings among those of the first |
 | `message.attach`, `chat.attach` | attaches files to a message; to the next one |
