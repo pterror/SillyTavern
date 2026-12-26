@@ -1,4 +1,4 @@
-import { createRoot, createStore, flush } from 'solid-js';
+import { createEffect, createRoot, createStore, flush } from 'solid-js';
 import type { AppClient } from '@st/page/app';
 import type { Data } from '@st/protocol/text';
 import { expect, test } from 'vite-plus/test';
@@ -131,4 +131,34 @@ test('another chat of the tab shows nothing', () => {
         draft.box = { history: '1', owner: { root: true }, text: 'typed', files: [], includes: 'p/1' };
     });
     expect(shown.unsent()).toMatchObject({ history: '1', owner: { root: true }, text: 'typed', includes: 'p/1' });
+});
+
+test('what is said beside the messages wakes only those it is said of', () => {
+    const { shown, set, ids } = line();
+    set((draft) => {
+        const { a, b, c, d } = draft.all as Record<'a' | 'b' | 'c' | 'd', KeptMessage>;
+        const blocks = [{ messages: [a, b] }];
+        draft.now = view({ blocks, end: [c, d], notes: { blocks: [{ tokens: [1, 2] }], end: { tokens: [3, null] } } });
+    });
+    const heard: string[] = [];
+    const dispose = createRoot((end) => {
+        for (const message of shown.messages())
+            createEffect(
+                () => `${message.message} ${shown.tokens(message)} ${shown.links(message).length}`,
+                (told) => void heard.push(told),
+            );
+        return end;
+    });
+    flush();
+    heard.length = 0;
+    set((draft) => {
+        draft.now!.notes.end.tokens[1] = 4;
+    });
+    expect(heard.splice(0)).toEqual(['d 4 0']);
+    set((draft) => {
+        draft.now!.end.push(draft.all['e']!);
+        draft.now!.notes.end.tokens.push(5);
+    });
+    expect([ids(), heard.splice(0)]).toEqual([['a', 'b', 'c', 'd', 'e'], []]);
+    dispose();
 });
