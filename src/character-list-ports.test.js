@@ -8,6 +8,7 @@ import { charactersFeature } from '@st/characters/server';
 import { emptyUser, writeLibraryCard } from '../tests/converted-user.fixture.js';
 import { characterListPorts } from './character-list-ports.js';
 import { openSettingsDocument } from './settings-document.js';
+import { settingsDocumentOf } from './settings-documents.js';
 import { characterPorts } from './library-ports.js';
 import { characterWork } from './character-work.js';
 import { listsOf } from './library-engine.js';
@@ -209,4 +210,48 @@ test('characters go in Personas, swapped in a copy if their description names th
     const done = await job();
     assert.deepEqual([done.failures, done.state, done.already], [[], 'done', 0]);
     assert.deepEqual(await listsNow(), [['characters', 'personas'], ['characters']]);
+});
+
+test('a character’s picture is replaced, cropped and removed', async () => {
+    const id = String(await writeLibraryCard(user, 'Pic.png', JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Pic', description: 'kept', extensions: {} } }), PNG));
+    const read = async () => /** @type {any} */ ((await lib.rows([BigInt(id)]))[0]?.item);
+    const pictureOf = async () => {
+        const { rows } = await view('characterList.rows', tab);
+        return rows.map((/** @type {any} */ row) => row.read?.() ?? row).find((/** @type {any} */ row) => row.name === 'Pic').picture;
+    };
+    const tab = contextOf('picture');
+    await change({ what: 'size', size: 100 }, tab);
+    const before = await pictureOf();
+    const file = path.join(user.directories.root, 'picture');
+    fs.copyFileSync(path.join(import.meta.dirname, '../public/img/user-default.png'), file);
+    const crop = { x: 0, y: 0, width: 20, height: 30 };
+    await act('characters.picture', { character: id, crop }, { ...context, upload: { path: file, name: 'p.png', type: 'image/png', size: 1 } });
+    const changed = await pictureOf();
+    assert.notDeepEqual(changed, before);
+    assert.deepEqual([(await read()).name, (await read()).data.extensions.avatar_crop], ['Pic', crop]);
+    await act('characters.crop', { character: id, crop: null });
+    assert.equal((await read()).data.extensions.avatar_crop, undefined);
+    await act('characters.removePicture', { character: id });
+    assert.notDeepEqual(await pictureOf(), changed);
+    assert.equal(typeof (await act('characters.picture', { character: id, crop: null })).rejected, 'string');
+    assert.equal(typeof (await act('characters.crop', { character: '99999', crop: null })).rejected, 'string');
+});
+
+test('rows show the creator or the version, and their tags in the order chosen', async () => {
+    const tab = contextOf('shown');
+    const set = (/** @type {string} */ name, /** @type {string} */ value) => /** @type {any} */ (settingsDocumentOf(user.directories)).state([], name, value, { level: 'user', session: null, device: undefined, character: null, point: null, actor: { user: 'u', session: null } });
+    const tagsOfBea = async () => {
+        const { rows, tags } = await view('characterList.rows', tab);
+        const named = new Map(tags.map((/** @type {any} */ kept) => kept.read?.() ?? kept).map((/** @type {any} */ tag) => [tag.thing, tag.name]));
+        return rows.map((/** @type {any} */ row) => row.read?.() ?? row).find((/** @type {any} */ row) => row.name === 'Bea').tags.map((/** @type {string} */ thing) => named.get(thing));
+    };
+    await lib.tags.create({ id: 'aaa', name: 'aaa' });
+    await lib.tags.assign(BigInt(ids.Bea), 'aaa');
+    await change({ what: 'size', size: 100 }, tab);
+    assert.equal((await view('characterList.rows', tab)).auxiliary, 'version');
+    assert.deepEqual(await tagsOfBea(), ['calm', 'loud', 'aaa']);
+    await set('aux_field', 'creator');
+    await set('tag_sort_mode', 'alphabetical');
+    assert.equal((await view('characterList.rows', tab)).auxiliary, 'creator');
+    assert.deepEqual(await tagsOfBea(), ['aaa', 'calm', 'loud']);
 });
