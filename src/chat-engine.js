@@ -273,6 +273,30 @@ function editedStart(now, edited, greetings) {
     return next;
 }
 
+/**
+ * A first message as one that doesn't stand in its greeting's place (`editedStart`).
+ * @param {Record<string, any>} content
+ * @returns {Record<string, any>}
+ */
+function besideGreeting(content) {
+    if (content.extra?.greeting_edited === undefined) return content;
+    const extra = { ...content.extra };
+    delete extra.greeting_edited;
+    return { ...content, extra };
+}
+
+/**
+ * @param {{ field: number | string, json: string }[]} values a stored message's
+ * @param {Record<string, any>} content the message, with some of `extra` left out
+ * @returns {{ field: number | string, json: string }[]} those of `content`
+ */
+function extraValues(values, content) {
+    const left = encodeMessage(content, 0, null).values;
+    const order = left.get(META.extraOrder);
+    const kept = values.filter(({ field }) => field !== META.extraOrder && (typeof field !== 'string' || left.has(field)));
+    return order === undefined ? kept : [...kept, { field: META.extraOrder, json: order }];
+}
+
 /** Page form of a message that can't be read. */
 const damagedMessage = () => ({ damaged: true, speaker: 'unknown', name: '', is_user: false, is_system: false, mes: '', extra: {} });
 
@@ -1203,7 +1227,22 @@ export class ChatEngine {
      * @param {{ offset?: number, limit?: number }} [p.range]
      */
     async firstMessageSwipes({ tree, actor, range = {} }) {
-        const { user, session } = await this.knownActorIds(actor);
+        const { head, index } = await this.openingShown(tree, await this.knownActorIds(actor));
+        const swipeListHead = { has_saved_chats: head.stored > 0, total: head.total, stored: head.stored, default_index: index };
+        const width = Number.isInteger(range.limit) ? /** @type {number} */ (range.limit) : 11;
+        const from = Number.isInteger(range.offset) ? Math.max(0, /** @type {number} */ (range.offset)) : Math.max(0, index - Math.floor(width / 2));
+        const to = Math.min(head.total, from + width);
+        const page = to > from ? (await this.openings(tree, { from, limit: to - from })).entries : [];
+        return { ...swipeListHead, offset: from, swipes: await this.openingSwipes(tree, page) };
+    }
+
+    /**
+     * Which of a history's openings a tab shows.
+     * @param {bigint} tree
+     * @param {{ user: bigint | null, session: bigint | null }} who
+     * @returns {Promise<{ head: Openings, index: number }>}
+     */
+    async openingShown(tree, { user, session }) {
         const lands = await this.store.chatQuery('landing', { tree, ...(session === null ? {} : { session }), ...(user === null ? {} : { user }) });
         const landingNode = lands === null ? undefined : (await this.store.chatQuery('path', { tree, at: lands }))[0];
         const chosen = lands === null ? await this.cardChoice(tree, { session, user }) : null;
@@ -1217,13 +1256,7 @@ export class ChatEngine {
             if (fallback !== null) start = (await this.openings(tree, { greeting: fallback })).greeting;
             if (start !== null) defaultIndex = start.index;
         }
-        if (defaultIndex < 0) defaultIndex = 0;
-        const swipeListHead = { has_saved_chats: head.stored > 0, total: head.total, stored: head.stored, default_index: defaultIndex };
-        const width = Number.isInteger(range.limit) ? /** @type {number} */ (range.limit) : 11;
-        const from = Number.isInteger(range.offset) ? Math.max(0, /** @type {number} */ (range.offset)) : Math.max(0, defaultIndex - Math.floor(width / 2));
-        const to = Math.min(head.total, from + width);
-        const page = to > from ? (await this.openings(tree, { from, limit: to - from })).entries : [];
-        return { ...swipeListHead, offset: from, swipes: await this.openingSwipes(tree, page) };
+        return { head, index: Math.max(0, defaultIndex) };
     }
 
     /**
@@ -1745,6 +1778,26 @@ export class ChatEngine {
         const group = openingGroup(content);
         if (group === 0n && !moving) return [];
         return [{ kind: 'messagePlace', message: id, first: false, group, user, ...(session === null ? {} : { session }) }];
+    }
+
+    /**
+     * As `rootPlacement`, for one that only a tab's line goes through: the last of a greeting's openings can stand in for
+     * the greeting at the start, where every tab would get it, so this one goes before it.
+     * @param {bigint} tree
+     * @param {bigint} id
+     * @param {Record<string, any>} content
+     * @param {bigint} user
+     * @param {bigint | null} session
+     * @returns {Promise<object[]>}
+     */
+    async besidePlacement(tree, id, content, user, session) {
+        const group = openingGroup(content);
+        const { last } = group === 0n ? { last: null } : await this.store.chatQuery('rootGroup', { tree, group });
+        if (last === null) return this.rootPlacement(id, content, user, session, false);
+        const before = await this.siblingBefore(tree, last, null);
+        const [place] = before === null ? [] : await this.store.chatQuery('ranks', { ids: [before] });
+        const where = place && BigInt(place.group) === group ? { first: false, after: before } : { first: true };
+        return [{ kind: 'messagePlace', message: id, ...where, group, user, ...(session === null ? {} : { session }) }];
     }
 
     /**
@@ -2312,7 +2365,7 @@ export class ChatEngine {
     /**
      * @param {bigint} tree
      * @param {bigint} id
-     * @param {bigint} parent of `id`
+     * @param {bigint | null} parent of `id`; null: the start
      * @returns {Promise<bigint | null>} what `id` comes after among the messages under `parent`
      */
     async siblingBefore(tree, id, parent) {
@@ -2362,6 +2415,23 @@ export class ChatEngine {
         const [now] = await this.store.chatQuery('sessions', { ids: [session] });
         if (!now || now.tree !== tree) return null;
         return now.at === null ? [] : this.store.chatQuery('path', { tree, at: now.at });
+    }
+
+    /**
+     * The messages a tab shows as its line. A tab at a start isn't at any, but shows the message that stands there for a
+     * greeting, as every other tab at that start does.
+     * @param {bigint} tree
+     * @param {{ user: bigint, session: bigint | null }} who
+     * @returns {Promise<{ path: bigint[], isAt: boolean } | null>} `isAt`: whether the tab is at its end; null if the tab is
+     *   in another history
+     */
+    async shownPath(tree, who) {
+        const path = await this.currentPath(tree, who.session);
+        if (path === null) return null;
+        if (path.length) return { path, isAt: true };
+        const { index } = await this.openingShown(tree, who);
+        const [shown] = (await this.openings(tree, { from: index, limit: 1 })).entries;
+        return shown && 'node' in shown ? { path: [shown.node], isAt: false } : { path, isAt: true };
     }
 
     /**
@@ -2449,10 +2519,11 @@ export class ChatEngine {
      */
     cutFromPath(p) {
         return this.edit(p, async (who) => {
-            const range = await this.cutRange(p, who.session);
+            const range = await this.cutRange(p, who);
             if ('ok' in range) return range;
-            const { path, fi, li } = range;
-            return this.apart(p.tree, { path, from: fi, to: li + 1 }, [], who);
+            const { path, isAt, fi, li } = range;
+            if (!isAt) return { ok: false, reason: 'shown at the start' };
+            return this.apart(p.tree, { path, isAt, from: fi, to: li + 1 }, [], who);
         });
     }
 
@@ -2463,12 +2534,13 @@ export class ChatEngine {
      */
     cutEnd({ tree, actor, node_id, isKept }) {
         return this.edit({ tree, actor }, async (who) => {
-            const at = node_id === null ? null : await this.onLine(tree, node_id, who.session);
+            const at = node_id === null ? null : await this.onLine(tree, node_id, who);
             if (at && 'ok' in at) return at;
+            if (at && !at.isAt) return isKept ? { roots: [] } : { ok: false, reason: 'shown at the start' };
             const path = at ? at.path : await this.currentPath(tree, who.session);
             if (!path) return { ok: false, reason: 'not on the path' };
             const from = at ? at.index + (isKept ? 1 : 0) : 0;
-            return from === path.length ? { roots: [] } : this.apart(tree, { path, from, to: path.length }, [], who);
+            return from === path.length ? { roots: [] } : this.apart(tree, { path, isAt: true, from, to: path.length }, [], who);
         });
     }
 
@@ -2476,21 +2548,21 @@ export class ChatEngine {
      * Puts `instead` in the place of a part of the tab's line, for that line alone: what follows moves if only this line
      * has it, else it is copied.
      * @param {bigint} tree
-     * @param {{ path: bigint[], from: number, to: number }} part of `path`, from index `from` to before `to`; where they are
-     *   equal, `instead` goes in between
+     * @param {{ path: bigint[], isAt: boolean, from: number, to: number }} part of `path` (`shownPath`), from index `from` to
+     *   before `to`; where they are equal, `instead` goes in between. Something is put instead if not `isAt`
      * @param {{ of?: bigint, put: (placing: Placement, under: bigint | null) => Promise<bigint> }[]} instead messages to put,
      *   each under the one before. `of`: the message of `path` it stands for. Without any, what only this line had of the
      *   part goes to the recycle bin; otherwise it stays.
      * @param {{ user: bigint, session: bigint | null }} who
      * @returns {Promise<EditPlan>}
      */
-    async apart(tree, { path, from, to }, instead, { user, session }) {
+    async apart(tree, { path, isAt, from, to }, instead, { user, session }) {
         const end = path.length - 1;
         const stored = await this.stored(path);
         const replies = (/** @type {number} */ i) => stored.get(path[i]).replies;
         // The first message that moves; those before it are copied.
         let k = end + 1;
-        if (to <= end && replies(end) === 0) {
+        if (isAt && to <= end && replies(end) === 0) {
             k = end;
             while (k > to && replies(k - 1) === 1) k--;
         }
@@ -2590,13 +2662,16 @@ export class ChatEngine {
      * @returns {Promise<bigint>} the copy, or the message like it that is there
      */
     async addCopy(placing, s, under, user, { changes = [], author = AUTHOR.user, described = '' } = {}) {
-        const [content] = await this.decoded([s]);
+        const [stored] = await this.decoded([s]);
+        // In another history, it can be the only opening.
+        const content = under === null && s.owner === placing.tree ? besideGreeting(stored) : stored;
         const probe = contentProbe(content, changes, s.id);
         probe.values.push({ field: META.described, json: described });
         const [key] = await this.identityKeys([probe]);
         const { id } = await placing.add(under, key, async () => {
             const id = this.next.message++;
-            placing.records.push(...(await this.copyRecords(s, id, placing.tree, under, user)));
+            const values = content === stored ? s.values : extraValues(s.values, content);
+            placing.records.push(...(await this.copyRecords({ ...s, values }, id, placing.tree, under, user)));
             this.keyNew(placing.records, id);
             if (described !== '')
                 placing.records.push({ kind: 'jsonValue', message: id, field: META.described, json: described });
@@ -2608,7 +2683,7 @@ export class ChatEngine {
                     author,
                 ),
             );
-            if (under === null) placing.records.push(...this.rootPlacement(id, content, user, null, false));
+            if (under === null) placing.records.push(...(await this.besidePlacement(placing.tree, id, content, user, null)));
             return id;
         });
         return id;
@@ -2640,15 +2715,16 @@ export class ChatEngine {
      * Where in the tab's line a message is.
      * @param {bigint} tree
      * @param {string} node_id
-     * @param {bigint | null} session
-     * @returns {Promise<{ path: bigint[], index: number, stored: any } | { ok: false, reason: string }>}
+     * @param {{ user: bigint, session: bigint | null }} who
+     * @returns {Promise<{ path: bigint[], isAt: boolean, index: number, stored: any } | { ok: false, reason: string }>}
+     *   `isAt`: as for `shownPath`
      */
-    async onLine(tree, node_id, session) {
+    async onLine(tree, node_id, who) {
         const stored = await this.messageOf(tree, node_id);
         if (!stored) return { ok: false, reason: 'unknown node' };
-        const path = await this.currentPath(tree, session);
-        const index = path ? path.indexOf(stored.id) : -1;
-        return !path || index < 0 ? { ok: false, reason: 'not on the path' } : { path, index, stored };
+        const shown = await this.shownPath(tree, who);
+        const index = shown ? shown.path.indexOf(stored.id) : -1;
+        return !shown || index < 0 ? { ok: false, reason: 'not on the path' } : { ...shown, index, stored };
     }
 
     /**
@@ -2688,9 +2764,9 @@ export class ChatEngine {
      */
     changeApart({ tree, actor, node_id, author, described, change }) {
         return this.edit({ tree, actor }, async (who) => {
-            const at = await this.onLine(tree, node_id, who.session);
+            const at = await this.onLine(tree, node_id, who);
             if ('ok' in at) return at;
-            const { path, index, stored } = at;
+            const { path, isAt, index, stored } = at;
             const held = await this.stateMap(tree, stored.id);
             const changes = producedChanges(await change(new Map(held)), held);
             const kept =
@@ -2698,7 +2774,7 @@ export class ChatEngine {
             if (!changes.length && (described ?? kept) === kept) return { roots: [] };
             return this.apart(
                 tree,
-                { path, from: index, to: index + 1 },
+                { path, isAt, from: index, to: index + 1 },
                 [
                     {
                         of: stored.id,
@@ -2725,10 +2801,11 @@ export class ChatEngine {
             const asked = new Map();
             /** @type {bigint[]} */
             let path = [];
+            let isAt = true;
             for (const edit of edits) {
-                const at = await this.onLine(tree, edit.node_id, who.session);
+                const at = await this.onLine(tree, edit.node_id, who);
                 if ('ok' in at) return at;
-                path = at.path;
+                ({ path, isAt } = at);
                 asked.set(at.index, edit);
             }
             const from = Math.min(...asked.keys());
@@ -2749,7 +2826,7 @@ export class ChatEngine {
                 const [now] = await this.decoded([s]);
                 const patched = patchedContent(now, edit);
                 if (patched === null) return { ok: false, reason: 'no content' };
-                const next = await authoredContent(now, i === 0 && asStart ? asStart(patched) : patched, writer);
+                const next = await authoredContent(now, i === 0 && asStart ? besideGreeting(asStart(patched)) : patched, writer);
                 if (now.mes && !next.mes) return { ok: false, reason: 'refused to blank stored text' };
                 const isChanged = JSON.stringify(patched) !== JSON.stringify(storedForm(now));
                 instead.push({
@@ -2761,7 +2838,7 @@ export class ChatEngine {
                     },
                 });
             }
-            const plan = await this.apart(tree, { path, from, to }, instead, who);
+            const plan = await this.apart(tree, { path, isAt, from, to }, instead, who);
             return isUntold ? { ok: false, reason: 'the same message' } : plan;
         });
     }
@@ -2788,7 +2865,7 @@ export class ChatEngine {
                 sendKey: null,
             });
             records.push(...(await this.heldRecords(s.id, id, user)));
-            const group = under === null ? this.rootPlacement(id, content, user, session, false) : [];
+            const group = under === null ? await this.besidePlacement(placing.tree, id, content, user, session) : [];
             const place = { kind: 'messagePlace', message: id, first: false, from: s.id, user, ...(session === null ? {} : { session }) };
             records.push(...(group.length ? group : [place]));
             return id;
@@ -2802,14 +2879,14 @@ export class ChatEngine {
      */
     insertApart({ tree, actor, before, content: given, sendKey = null, writer = null }) {
         return this.edit({ tree, actor }, async (who) => {
-            const at = await this.onLine(tree, before, who.session);
+            const at = await this.onLine(tree, before, who);
             if ('ok' in at) return at;
-            const { path, index } = at;
+            const { path, isAt, index } = at;
             const above = index === 0 ? null : path[index - 1];
             const content = await this.contentToStore(above, given, above === null ? ChatEngine.treeGreetings(await this.cardGreetings(tree)) : [], writer);
             return this.apart(
                 tree,
-                { path, from: index, to: index },
+                { path, isAt, from: index, to: index },
                 [
                     {
                         put: async (placing, under) =>
@@ -2974,7 +3051,7 @@ export class ChatEngine {
      */
     cutEverywhere(p) {
         return this.edit(p, async ({ user, session }) => {
-            const range = await this.cutRange(p, session);
+            const range = await this.cutRange(p, { user, session });
             if ('ok' in range) return range;
             const { path, fi, li } = range;
             const before = fi > 0 ? path[fi - 1] : null;
@@ -3007,18 +3084,18 @@ export class ChatEngine {
 
     /**
      * @param {EditRequest & { first: string, last: string }} p
-     * @param {bigint | null} session
-     * @returns {Promise<{ path: bigint[], fi: number, li: number } | { ok: false, reason: string }>}
+     * @param {{ user: bigint, session: bigint | null }} who
+     * @returns {Promise<{ path: bigint[], isAt: boolean, fi: number, li: number } | { ok: false, reason: string }>}
      */
-    async cutRange(p, session) {
-        if (session === null) throw new Error('cutRange requires a session');
+    async cutRange(p, who) {
+        if (who.session === null) throw new Error('cutRange requires a session');
         const [a, b] = await Promise.all([this.messageOf(p.tree, p.first), this.messageOf(p.tree, p.last)]);
         if (!a || !b) return { ok: false, reason: 'unknown node' };
-        const path = await this.currentPath(p.tree, session);
-        const fi = path ? path.indexOf(a.id) : -1;
-        const li = path ? path.indexOf(b.id) : -1;
-        if (!path || fi < 0 || li < fi) return { ok: false, reason: 'not on the path' };
-        return { path, fi, li };
+        const shown = await this.shownPath(p.tree, who);
+        const fi = shown ? shown.path.indexOf(a.id) : -1;
+        const li = shown ? shown.path.indexOf(b.id) : -1;
+        if (!shown || fi < 0 || li < fi) return { ok: false, reason: 'not on the path' };
+        return { ...shown, fi, li };
     }
 
     /**

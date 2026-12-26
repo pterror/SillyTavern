@@ -16,6 +16,7 @@ const SAID = Object.freeze({
     'unknown bookmark': 'That bookmark is gone.',
     'not adjacent': 'Something else is between these messages now.',
     'not on the path': 'That isn’t in the line this tab shows.',
+    'shown at the start': 'A start always shows one of its greetings. Show another one, or delete this one from all lines.',
     'no sibling': 'There is nothing beside it.',
     'no such greeting': 'That greeting is gone.',
     'no content': 'There is nothing to save.',

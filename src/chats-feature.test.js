@@ -149,6 +149,52 @@ test('an edited greeting takes the place of the card\'s there, whether or not so
     assert.deepEqual([(await shown()).text, (await shown()).count], ['Gil once more.', 2]);
 });
 
+test('a change to a greeting for one line alone leaves the greeting the others start with', async () => {
+    const eve = await character('Eve', ['Eve here.']);
+    const [first, t] = [tab(), tab()];
+    await first.act('chats.start', only(eve));
+    const { history } = first;
+    const [{ greeting }] = (await first.line()).messages;
+    const { greeting: message } = await first.act('messages.add', { history, after: null, greeting, messages: [{ text: 'Hi.' }] });
+    /** What a tab that starts there gets. */
+    const started = async () => {
+        const other = tab();
+        await other.act('chats.start', only(eve));
+        const [shown] = (await other.line()).messages;
+        return [shown.message, shown.text];
+    };
+    const again = () => t.act('chats.start', only(eve));
+    const beside = { history, how: 'beside' };
+
+    for (const [what, change, says] of /** @type {const} */ ([
+        ['its text', () => t.act('messages.edit', { ...beside, edits: [{ message, text: 'Eve, here.' }] }), ['Eve, here.']],
+        ['who says it', () => t.act('messages.speaker', { ...beside, messages: [message], speaker: ann }), ['Eve here.']],
+        ['what it holds', () => t.act('chats.hold', { ...beside, at: message, set: { scenario: 'A train' } }), ['Eve here.']],
+        ['a message before it', () => t.act('messages.add', { ...beside, after: null, before: message, messages: [{ text: 'Once.' }] }), ['Once.', 'Eve here.']],
+    ])) {
+        await again();
+        assert.equal((await change()).done, true, what);
+        assert.deepEqual(await t.texts(), says, what);
+        assert.notEqual((await t.line()).messages[0].message, message, what);
+        assert.deepEqual(await started(), [message, 'Eve here.'], what);
+        assert.deepEqual(await first.texts(), ['Eve here.', 'Hi.'], what);
+    }
+    await again();
+    await assert.rejects(t.act('messages.delete', { ...beside, message, what: 'range' }), /always shows one/);
+    await assert.rejects(t.act('messages.delete', { ...beside, message, what: 'swipe' }), /always shows one/);
+    assert.deepEqual(await started(), [message, 'Eve here.']);
+
+    await t.act('messages.edit', { history, how: 'inPlace', edits: [{ message, text: 'Eve again.' }] });
+    await t.act('messages.edit', { ...beside, edits: [{ message, text: 'Eve alone.' }] });
+    assert.deepEqual([await t.texts(), await started()], [['Eve alone.'], [message, 'Eve again.']], 'one that was edited in place');
+    await again();
+    await t.act('chats.hold', { ...beside, at: message, set: { scenario: 'A boat' } });
+    assert.deepEqual([await t.texts(), await started()], [['Eve again.'], [message, 'Eve again.']], 'a copy of one');
+    await again();
+    await t.act('messages.delete', { history, message, last: message, how: 'inPlace', what: 'range' });
+    assert.deepEqual(await first.texts(), ['Hi.'], 'deleted from every line');
+});
+
 test('files wait where they were attached, in every tab, until they are sent or taken off', async () => {
     const [t, other] = [tab(), tab()];
     await t.act('chats.start', only(await character('Hal')));
