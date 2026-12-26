@@ -136,6 +136,7 @@ export function chatPorts(options: {
     lorebooks: ChatPorts['lorebooks'];
     /** Resolves to the failure, or null. */
     editCharacter: (character: string) => Promise<string | null>;
+    mediaAllowed: ChatPorts['mediaAllowed'];
     swipes: { old: Pick<SwipesOldPage, 'confirmRemove' | 'copy'>; seen: SeenLists };
     unconfirmed: ChatPorts['unconfirmed'];
     isTabOpen: ChatPorts['isTabOpen'];
@@ -196,6 +197,7 @@ export function chatPorts(options: {
         },
         characters: characterFinder,
         lorebooks: options.lorebooks,
+        mediaAllowed: options.mediaAllowed,
         async editCharacter(character) {
             const failure = await options.editCharacter(character);
             if (failure !== null) throw said(failure);

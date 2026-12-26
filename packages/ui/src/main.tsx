@@ -736,13 +736,15 @@ export function start({ session, notices, translation, placeNotices }: Connected
     const drawnChats = chatPages(activeTab);
     const unconfirmed = openUnconfirmed(localStorageOrNull(), session.account);
     const ChatTab = () => {
-        const { id } = useTab();
+        const { id, client: tabClient } = useTab();
+        const mediaShowing = appearance.textsIn(tabClient);
         const ports = chatPorts({
             old: options.chats,
             animated: backgrounds.animatedThumbnails,
             openEntryAt: (book, entry) => void worldbuilding.openEntryAt(book, entry),
             lorebooks,
             editCharacter: (character) => openCharacterEditor(character, { permanent: true }),
+            mediaAllowed: mediaShowing.mediaAllowed,
             swipes: { old: swipesPorts, seen: seenSwipes },
             unconfirmed,
             isTabOpen: (tab) => tabs.view()?.tabs.some((each) => each.id === tab) === true,

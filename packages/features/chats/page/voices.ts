@@ -32,6 +32,8 @@ export function chatVoices(line: ChatLine, place: string, loadsOutside: (message
     };
     const drawn = (of: TextVoice): Voice => voice({ place, ...of });
     return {
+        /** The avatars of who is present at the message, its speaker included. */
+        presentAt: (message: Message) => presentWith(line.speaker(message.speaker)?.avatar),
         message: (message: Message, reads: 'message' | 'reasoning' = 'message') =>
             drawn({
                 reads,

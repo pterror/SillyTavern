@@ -112,6 +112,7 @@ function mount(
         }),
         characters: () => async () => [{ id: '8', name: data('Oren') }],
         lorebooks: () => [],
+        mediaAllowed: () => false,
         editCharacter: async (character) => void did.push(['editCharacter', character]),
         settingLabel: (setting) => (setting === 'temp' ? text`Temperature` : null),
         undoDelete: (_client, history, deleted) => answer('undoDelete', { history, deleted }),
@@ -508,7 +509,7 @@ test('a picture of another site is fetched only when asked for, or where the lin
     const line = { ...LINE, end: [message('a', 'Look.', { extra: { media } }), ...LINE.end.slice(1)] };
     const { article, did } = mount(line);
     expect(article(0).querySelector('img[src*="pictures.test"]')).toBeNull();
-    use(article(0), 'Show pictures from other sites from here on');
+    use(article(0), 'Allow external media from here on');
     await vi.waitFor(() =>
         expect(did).toEqual([['chats.hold', { history: '1', at: 'a', set: { outsideMedia: true } }]]),
     );

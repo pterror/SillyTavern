@@ -296,7 +296,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         icon: 'previous',
         keys: ['ArrowLeft'],
         keysIn: isInEmptyBox,
-        applies: (_page, row) => row?.message != null && row.reply?.error !== null && row.message.index > 0,
+        applies: (_page, row) => row?.message != null && row.reply?.error !== null && row.message.count > 1,
         run: (page, row) => show(page, row!.message!, 'before'),
     },
     {
@@ -541,15 +541,14 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     }),
     onMessage({
         id: 'message.showOutside',
-        label: text`Show pictures from other sites from here on`,
+        label: text`Allow external media from here on`,
         icon: 'image',
-        applies: (page, message) => hasOutside(message) && !page.changes.loadsOutside(message),
+        applies: (page, message) =>
+            hasOutside(message) &&
+            !page.changes.loadsOutside(message) &&
+            !page.ports.mediaAllowed(page.voices.presentAt(message)),
         run: (page, { message }) =>
-            page.changes.set(
-                { at: message, key: OUTSIDE_MEDIA },
-                true,
-                text`Pictures from other sites show from there on.`,
-            ),
+            page.changes.set({ at: message, key: OUTSIDE_MEDIA }, true, text`External media is allowed from there on.`),
     }),
     onStored({
         id: 'message.prompt',

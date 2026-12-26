@@ -113,6 +113,8 @@ export type ChatPorts = {
     /** Finds characters, the most fitting first. Call it as what offers them is drawn. */
     readonly characters: (client: AppClient) => (query: string) => Promise<readonly Named[]>;
     readonly lorebooks: () => readonly Named[];
+    /** Whether the settings already let media from other sites load with these avatars present. */
+    readonly mediaAllowed: (present: readonly string[]) => boolean;
     /** Opens the character's page. Rejects with a Text. */
     readonly editCharacter: (character: string) => Promise<void>;
     /** What a setting is called; null for one that isn't known. */
