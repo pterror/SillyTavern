@@ -29,8 +29,9 @@ export function fieldWriter(options: {
     cancel?(payload: DocumentCancel): Promise<ActionResult>;
     canceled?(outcome: unknown): void;
     finish?(edit: string): void;
-    undo(): void;
-    redo(): void;
+    // Left out: only the editor knows what was typed before.
+    undo?(): void;
+    redo?(): void;
     edited?(): void;
     held?(held: Held): void;
     track?(run: Promise<void>): void;
@@ -180,8 +181,8 @@ export function fieldWriter(options: {
             options.edited?.();
             schedule();
         },
-        undo: () => options.undo(),
-        redo: () => options.redo(),
+        undo: options.undo?.bind(options),
+        redo: options.redo?.bind(options),
         failure,
     };
 

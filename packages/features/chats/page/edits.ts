@@ -74,8 +74,6 @@ export function messageEdits(options: {
                 return text === undefined ? null : { text, includes: line.editIncludes(key) };
             },
             send: (payload) => client.send('messages.draftEdit', { ...ofKey(key), ...payload }),
-            undo: () => {},
-            redo: () => {},
             track: (run) => {
                 made.saving = run;
                 options.track?.(run);

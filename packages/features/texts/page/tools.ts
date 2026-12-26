@@ -88,7 +88,7 @@ export type ToolOptions = {
     /** Resolves to the address of the stored image; null when it couldn't be stored, which is said. */
     storeImage: (file: File) => Promise<string | null>;
     /** Where the document keeps its own history. */
-    history?: { undo: () => void; redo: () => void } | undefined;
+    history: { undo?: (() => void) | undefined; redo?: (() => void) | undefined };
 };
 
 /** The tools an editor has, by id. */
@@ -139,8 +139,8 @@ export function editorTools(options: ToolOptions): ReadonlyMap<string, Tool> {
         tool('selectMatches', 'fa-highlighter', selectSelectionMatches),
         tool('selectNextOccurrence', 'fa-i-cursor', selectNextOccurrence),
         tool('gotoLine', 'fa-hashtag', gotoLine),
-        tool('undo', 'fa-rotate-left', history === undefined ? undo : always(history.undo)),
-        tool('redo', 'fa-rotate-right', history === undefined ? redo : always(history.redo)),
+        tool('undo', 'fa-rotate-left', history.undo === undefined ? undo : always(history.undo)),
+        tool('redo', 'fa-rotate-right', history.redo === undefined ? redo : always(history.redo)),
         tool('selectAll', 'fa-object-group', selectAll),
         tool('pasteMode', 'fa-paste', paste.cycle, { isEnabled: paste.hasChoice }),
     ];

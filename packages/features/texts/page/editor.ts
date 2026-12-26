@@ -48,8 +48,8 @@ export type EditorOptions = {
     readonly text: TextEditorOptions['text'];
     /** Called after each edit made in the editor. */
     readonly edited: () => void;
-    /** Undoes and redoes instead of the editor. */
-    readonly history?: { undo: () => void; redo: () => void } | undefined;
+    /** Undoes and redoes instead of the editor, where it can. */
+    readonly history?: { undo?: (() => void) | undefined; redo?: (() => void) | undefined } | undefined;
     /** Whether Tab indents instead of moving on. */
     readonly tab?: boolean | undefined;
     readonly overlays?: readonly Overlay[] | undefined;
@@ -175,7 +175,7 @@ export function createEditors({
             canFind: options.find,
             togglePresets: search.togglePresets,
             storeImage,
-            history: options.history,
+            history: options.history ?? {},
         });
         const extensions: Extension[] = [
             authorship,
