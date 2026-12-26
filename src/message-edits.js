@@ -71,7 +71,6 @@ export async function draftEdit(chat, { of, text, changes }) {
  * @returns {Promise<Written>}
  */
 async function storeEdited(chat, greeting, text) {
-    if (text === '') return refusedFor('refused to blank stored text');
     chat.pendingFirstMessage = { messages: [greeting], record: () => {} };
     const edited = { ...greeting, mes: text, extra: { ...greeting.extra, greeting_edited: true } };
     const stored = await appendUnderStart(chat, { contents: [], firstMessage: edited, writer: await chat.writer() });
@@ -93,6 +92,7 @@ export function finishEdit(chat, { of, how }) {
         if (!shown) return { refused: NO_MESSAGE };
         const { message, content } = shown;
         const text = mergeApart(edit.from, String(content.mes ?? ''), edit.text) ?? edit.text;
+        if (text === '' && content.mes !== '') return refusedFor('refused to blank stored text');
         const done = text === content.mes ? DONE
             : message === null ? await storeEdited(chat, content, text)
                 : await editMessages(chat, { history: String(chat.tree), edits: [{ message, text }], how });

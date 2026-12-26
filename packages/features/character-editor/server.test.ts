@@ -231,7 +231,7 @@ test('a tab opens a character: its card, its subject keyed by its id, gone once 
         text: { description: 'A rogue.', personality: '' },
         values: { talkativeness: null },
     });
-    expect(await edits('t1')).toEqual({ includes: {}, undo: [], redo: [] });
+    expect(await edits('t1')).toEqual({ includes: {}, undo: [], redo: [], typedName: null });
     expect(await editor.feature.subject!(user, 't1')).toEqual({ name: 'Rogue', key: `character:${ROGUE}` });
     cards.get(ROGUE)!.name = 'Thief';
     expect(await editor.feature.subject!(user, 't1')).toMatchObject({ name: 'Thief' });
@@ -247,7 +247,12 @@ test('a write over the stored text is stored with history, and names the edit it
     expect(outcome(result)).toEqual({ stored: 'A sly rogue.' });
     expect((await card('t1')).card?.text.description).toBe('A sly rogue.');
     expect(history.map((each) => [each.value, each.session])).toEqual([['A sly rogue.', 't1']]);
-    expect(await edits('t1')).toEqual({ includes: { description: 'e1' }, undo: ['description'], redo: [] });
+    expect(await edits('t1')).toEqual({
+        includes: { description: 'e1' },
+        undo: ['description'],
+        redo: [],
+        typedName: null,
+    });
     expect(rejected(await act('t1', 'characterEditor.write', { ...typed('x', 'y', 'e2'), text: 'z' }))).not.toBeNull();
 });
 
@@ -293,6 +298,26 @@ test('typing is one undo step per run; undo and redo lay the step over what othe
     expect(rejected(await act('t1', 'characterEditor.undo', { field: 'description' }))).not.toBeNull();
     expect((await edits('t1')).undo).toEqual(['description']);
     expect((await card('t1')).card?.text.description).toBe('A grey rogue. Quick.');
+});
+
+test('canceling an edit keeps what another tab wrote apart from it, and says when it couldn’t', async () => {
+    const { act, card } = withRogue();
+    const text = async () => (await card('t1')).card?.text.description;
+    await act('t1', 'characterEditor.open', { character: ROGUE });
+    await act('t2', 'characterEditor.open', { character: ROGUE });
+    await act('t1', 'characterEditor.write', { ...typed('A rogue.', 'A sly rogue.', 'a1'), edit: 'a' });
+    await act('t2', 'characterEditor.write', typed('A sly rogue.', 'A sly rogue. Quick.', 'b1'));
+    const apart = await act('t1', 'characterEditor.cancel', { field: 'description', edit: 'a', change: 'a1' });
+    expect(outcome(apart)).toEqual({ overwrote: false, removed: false });
+    expect(await text()).toBe('A rogue. Quick.');
+
+    await act('t1', 'characterEditor.write', { ...typed('A rogue. Quick.', 'A thief. Quick.', 'a2'), edit: 'c' });
+    await act('t2', 'characterEditor.write', typed('A thief. Quick.', 'A bandit. Quick.', 'b2'));
+    const same = await act('t1', 'characterEditor.cancel', { field: 'description', edit: 'c', change: 'a2' });
+    expect(outcome(same)).toEqual({ overwrote: true, removed: false });
+    expect(await text()).toBe('A rogue. Quick.');
+    await act('t1', 'characterEditor.undo', { field: 'description' });
+    expect(await text()).toBe('A bandit. Quick.');
 });
 
 test('writes apart in time, or with another write between, are steps of their own', async () => {
@@ -552,6 +577,7 @@ test('a new character is the tab’s own: written, undone and redone as a stored
         includes: { description: 'e2' },
         undo: ['talkativeness', 'description'],
         redo: [],
+        typedName: null,
     });
     expect(history).toEqual([]);
 

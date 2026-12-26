@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import type { ActionSchemas } from '@st/protocol';
-import { documentWrite } from '@st/protocol/documents';
+import { documentCancel, documentWrite } from '@st/protocol/documents';
 import { voice } from '@st/protocol/voice';
 import type { Voice } from '@st/protocol/voice';
 import type { Data } from '@st/protocol/text';
@@ -157,9 +157,13 @@ export const actions = {
     // Adds a greeting to the list's `addsTo` card (`AddOutcome`); `change`: the page's id for its first edit, which
     // `EditsView.includes` then reports for the new greeting.
     'swipes.add': v.object({ character, text: v.string(), change: v.pipe(v.string(), v.minLength(1)) }),
-    // Undoes or redoes the tab's newest write to the greeting's text, merged over later edits.
-    'swipes.undo': v.object({ character, id }),
-    'swipes.redo': v.object({ character, id }),
+    // Undoes or redoes the tab's newest write to the greeting's text, merged over later edits. `edit`: the editing of it
+    // going on (`documentWrite`), which canceling takes back with this in it.
+    'swipes.undo': v.object({ character, id, edit: v.optional(v.string()) }),
+    // Takes back an editing of the greeting's text (`documentCancel`, `CancelOutcome`), and ends one.
+    'swipes.cancel': v.object({ character, id, ...documentCancel }),
+    'swipes.finish': v.object({ character, id, edit: v.string() }),
+    'swipes.redo': v.object({ character, id, edit: v.optional(v.string()) }),
     'swipes.move': v.object({
         nodeId: v.pipe(v.string(), v.minLength(1)),
         side: v.picklist(['before', 'after']),

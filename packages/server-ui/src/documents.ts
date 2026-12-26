@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import type { DocumentWrite, DraftChange, WriteOutcome } from '@st/protocol/documents';
+import type { CancelOutcome, DocumentCancel, DocumentWrite, DraftChange, WriteOutcome } from '@st/protocol/documents';
 
 // The server side of shared documents (`@st/protocol/documents`): writes of a part's text merged with what others
 // wrote, and undo and redo per part over the store's history, kept per tab. A feature names its parts and gives the
@@ -39,16 +39,32 @@ export const textStepOf = <F extends v.GenericSchema<unknown, string>>(field: F)
     v.object({ field, from: v.string(), to: v.string(), at: v.number(), before: v.optional(value) });
 export type TextStep = { field: string; from: string; to: string; at: number; before?: Value | undefined };
 
+// The editing of a part going on. `from`: the part as it would be without it: as it was when the editing began, with what
+// others changed since; null: the editing added the part. `at`: the part after the tab's last write to it, so what differs
+// from it is others'. `overwrote`: `from` lacks something others changed, because the editing had changed the same text.
+export const openEdit = v.object({
+    id: v.string(),
+    from: v.nullable(v.string()),
+    at: v.string(),
+    overwrote: v.boolean(),
+});
+export type OpenEdit = v.InferOutput<typeof openEdit>;
+
 // A tab's history: its undo and redo steps (text steps, and any of the feature's own `S`), and per part the newest
-// page edit id the stored text contains.
+// page edit id the stored text contains, and the editing going on.
 export type History<S extends { field: string }> = {
     undo: (S | TextStep)[];
     redo: (S | TextStep)[];
     includes: Record<string, string>;
+    edits?: Record<string, OpenEdit> | undefined;
 };
 
 export type WriteResult = { rejected: 'missing' | 'gone' | 'malformed' } | { outcome: WriteOutcome };
 export type SetResult = { rejected: 'missing' | 'gone' } | { stored: Value } | { stale: Value };
+export type CancelResult =
+    | { rejected: 'missing' | 'gone' }
+    | { refused: { blank: true } | { same: number } }
+    | { outcome: CancelOutcome };
 export type ReverseReason = 'missing' | 'gone' | 'nothing' | 'history' | 'blank' | 'same' | 'changed';
 export type ReverseResult = { rejected: ReverseReason; dropped: boolean } | { done: true };
 
@@ -109,6 +125,21 @@ export function sharedDocuments<S extends { field: string }>(options: {
         return { ...now, undo: kept([...now.undo, made]), redo };
     };
 
+    // The editing `id` of the part, given what the part is now.
+    const editNow = (known: OpenEdit | undefined, id: string, now: string): OpenEdit => {
+        if (known?.id !== id) return { id, from: now, at: now, overwrote: false };
+        if (known.at === now) return known;
+        const from = known.from === null ? null : options.mergeApart(known.at, known.from, now);
+        return from === null ? { ...known, at: now, overwrote: true } : { ...known, at: now, from };
+    };
+    const editAt = (session: string, part: string) => options.read(session)?.edits?.[part];
+    const withEdit = (now: History<S>, part: string, edit: OpenEdit | null, after: Value): History<S> =>
+        edit === null ? now : { ...now, edits: { ...now.edits, [part]: { ...edit, at: String(after ?? '') } } };
+    const withoutEdit = (now: History<S>, part: string): History<S> => {
+        const { [part]: _over, ...edits } = now.edits ?? {};
+        return { ...now, edits };
+    };
+
     // Writes a text part by the write protocol. Call in the session's lane.
     const write = async (
         session: string,
@@ -116,11 +147,13 @@ export function sharedDocuments<S extends { field: string }>(options: {
         part: string,
         payload: DocumentWrite,
     ): Promise<WriteResult> => {
-        const { text, changes, change } = payload;
+        const { text, changes, change, edit: id } = payload;
         const base = options.baseOf(text, changes);
         if (base === null) return { rejected: 'malformed' };
+        const before: { edit: OpenEdit | null } = { edit: null };
         const done = await ports.edit(part, (current) => {
             const now = String(current ?? '');
+            if (id !== undefined) before.edit = editNow(editAt(session, part), id, now);
             if (base === now) return { value: text };
             const merged = options.mergeApart(base, now, text);
             return merged === null ? { refused: now } : { value: merged };
@@ -129,10 +162,47 @@ export function sharedDocuments<S extends { field: string }>(options: {
         if ('blank' in done || 'same' in done) return { outcome: done };
         if ('refused' in done) return { outcome: { stale: String(done.refused ?? '') } };
         options.update(session, (now) => {
-            const next = written(now, part, done, true);
+            const next = withEdit(written(now, part, done, true), part, before.edit, done.value);
             return { ...next, includes: { ...next.includes, [part]: change } };
         });
         return { outcome: { stored: String(done.value ?? '') } };
+    };
+
+    // Takes back what an editing did to a text part, as an undo step of its own; not for one that added the part. Call in
+    // the session's lane.
+    const cancel = async (
+        session: string,
+        ports: DocumentPorts,
+        part: string,
+        { edit: id, change }: DocumentCancel,
+    ): Promise<CancelResult> => {
+        const known = editAt(session, part);
+        const included = (now: History<S>): History<S> =>
+            change === undefined ? now : { ...now, includes: { ...now.includes, [part]: change } };
+        if (known?.id !== id) {
+            options.update(session, included);
+            return { outcome: { overwrote: false } };
+        }
+        const at = { edit: known };
+        const done = await ports.edit(part, (current) => {
+            at.edit = editNow(known, id, String(current ?? ''));
+            return { value: at.edit.from };
+        });
+        if (done === 'missing' || done === 'gone') return { rejected: done };
+        if ('blank' in done || 'same' in done) return { refused: done };
+        if ('refused' in done) return { rejected: 'gone' };
+        options.update(session, (now) => {
+            const next = written(now, part, done, false);
+            const top = next.undo.at(-1);
+            // What is typed next isn't of its typing run.
+            const undo = next === now || top === undefined ? next.undo : [...next.undo.slice(0, -1), { ...top, at: 0 }];
+            return included(withoutEdit({ ...next, undo }, part));
+        });
+        return { outcome: { overwrote: at.edit.overwrote } };
+    };
+    // Forgets what an editing began from: the user finished it.
+    const finish = (session: string, part: string, id: string) => {
+        if (editAt(session, part)?.id === id) options.update(session, (now) => withoutEdit(now, part));
     };
 
     // Sets a value part from a control that showed `base`; refused unless the part is still `base`. Call in the
@@ -155,13 +225,14 @@ export function sharedDocuments<S extends { field: string }>(options: {
     };
 
     // Applies the inverse of the newest text step on `part` in `from` over the part's current value, and pushes the
-    // re-inverse onto the other stack. `dropped`: the step was taken off, as it can never be reversed now. Call in
-    // the session's lane.
+    // re-inverse onto the other stack. `dropped`: the step was taken off, as it can never be reversed now. `id`: the
+    // editing it is part of. Call in the session's lane.
     const reverse = async (
         session: string,
         ports: DocumentPorts,
         part: string,
         from: 'undo' | 'redo',
+        id?: string,
     ): Promise<ReverseResult> => {
         const steps = options.read(session)?.[from] ?? [];
         const at = steps.findLastIndex((each) => each.field === part);
@@ -175,7 +246,9 @@ export function sharedDocuments<S extends { field: string }>(options: {
         }
         const before = taken.before === undefined ? around.before : taken.before;
         const { after } = around;
+        const earlier: { edit: OpenEdit | null } = { edit: null };
         const done = await ports.edit(part, (current) => {
+            if (id !== undefined) earlier.edit = editNow(editAt(session, part), id, String(current ?? ''));
             if (options.isText(part)) {
                 const merged = options.mergeApart(String(after ?? ''), String(current ?? ''), String(before ?? ''));
                 return merged === null ? { refused: current } : { value: merged };
@@ -204,7 +277,7 @@ export function sharedDocuments<S extends { field: string }>(options: {
                       },
                   ];
         options.update(session, (now) => {
-            const left = without(now);
+            const left = withEdit(without(now), part, earlier.edit, done.value);
             return { ...left, [other]: kept([...left[other], ...back]) };
         });
         return { done: true };
@@ -213,5 +286,5 @@ export function sharedDocuments<S extends { field: string }>(options: {
     // Distinct parts with steps in `steps`, the next to reverse first.
     const newestFirst = (steps: { field: string }[]) => [...new Set(steps.toReversed().map((each) => each.field))];
 
-    return { inLane, kept, redoWithout, stepped, write, set, reverse, newestFirst };
+    return { inLane, kept, redoWithout, stepped, write, cancel, finish, set, reverse, newestFirst };
 }

@@ -46,7 +46,7 @@ function mount(
     const [cardView, setCardView] = createSignal<CardView>({ card });
     const [counted, setCounted] = createSignal<number[] | null>(null);
     const asked: (() => void)[] = [];
-    const [edits, setEdits] = createSignal<EditsView>({ includes: {}, undo: [], redo: [] });
+    const [edits, setEdits] = createSignal<EditsView>({ includes: {}, undo: [], redo: [], typedName: null });
     const [greetings] = createSignal<GreetingsView>({
         greetings: {
             character: '7',
@@ -199,7 +199,7 @@ test('Undo acts on the field last focused', async () => {
     const { host, sent, setEdits } = mount();
     await vi.waitFor(() => theOne(host, 'textbox', 'Description'));
     theOne(host, 'textbox', 'Description').dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-    setEdits({ includes: {}, undo: ['description'], redo: [] });
+    setEdits({ includes: {}, undo: ['description'], redo: [], typedName: null });
     flush();
     const undo = theOne(host, 'button', 'Undo') as HTMLButtonElement;
     await vi.waitFor(() => expect(undo.disabled).toBe(false));
@@ -218,7 +218,7 @@ test('Undo while a field is still being written is sent once the writes are answ
     type('A');
     await vi.waitFor(() => expect(types()).toEqual(['characterEditor.write']));
     type('A bard.');
-    setEdits({ includes: {}, undo: ['description'], redo: [] });
+    setEdits({ includes: {}, undo: ['description'], redo: [], typedName: null });
     flush();
     const undo = theOne(host, 'button', 'Undo') as HTMLButtonElement;
     await vi.waitFor(() => expect(undo.disabled).toBe(false));

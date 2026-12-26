@@ -1,8 +1,9 @@
 import * as v from 'valibot';
 import { defineFeature, entity, sessionState } from '@st/server-ui';
 import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-ui';
-import { sharedDocuments, textStepOf } from '@st/server-ui/documents';
+import { openEdit, sharedDocuments, textStepOf } from '@st/server-ui/documents';
 import type { DocumentPorts, ReverseReason, RuleRefusal, Written } from '@st/server-ui/documents';
+import type { DocumentCancel, DocumentWrite } from '@st/protocol/documents';
 import type { Data } from '@st/protocol/text';
 import {
     CARD_VIEW,
@@ -24,6 +25,7 @@ import type {
     CardValue,
     CardView,
     DraftChange,
+    EditCanceled,
     EditsView,
     Greeting,
     GreetingOp,
@@ -152,6 +154,9 @@ const editorState = v.object({
     undo: v.array(step),
     redo: v.array(step),
     includes: v.record(textPart, v.string()),
+    // Missing in what was stored before editing could be canceled, as is `typedName`.
+    edits: v.optional(v.record(textPart, openEdit)),
+    typedName: v.optional(v.nullable(v.string())),
 });
 type EditorState = v.InferOutput<typeof editorState>;
 
@@ -256,6 +261,7 @@ export function characterEditorFeature(ports: Ports) {
             includes: (now?.includes ?? {}) as EditsView['includes'],
             undo: documents.newestFirst(now?.undo ?? []) as Part[],
             redo: documents.newestFirst(now?.redo ?? []) as Part[],
+            typedName: now?.typedName ?? null,
         };
     };
 
@@ -286,11 +292,7 @@ export function characterEditorFeature(ports: Ports) {
     });
 
     // Writes a text field or greeting text by the write protocol (`characterEditor.write`).
-    const write = (
-        context: ActionContext,
-        field: Part,
-        payload: { text: string; changes: DraftChange[]; change: string },
-    ) =>
+    const write = (context: ActionContext, field: Part, payload: DocumentWrite) =>
         inLane(context.session, async (): Promise<ActionResult> => {
             const open = opened(context.session);
             if (!open) return { rejected: NOTHING_OPEN, changed: [] };
@@ -356,7 +358,11 @@ export function characterEditorFeature(ports: Ports) {
                     (g) => g.id === added.id,
                 )?.hash;
                 if (hash !== undefined)
-                    await edited.ports.changeGreetings(context, edited.character, { op: 'default', id: added.id, hash });
+                    await edited.ports.changeGreetings(context, edited.character, {
+                        op: 'default',
+                        id: added.id,
+                        hash,
+                    });
             }
             return { done: { kind: 'added', id: added.id }, show: added.id };
         }
@@ -449,14 +455,73 @@ export function characterEditorFeature(ports: Ports) {
         };
     };
 
+    // Deletes, moves, or sets the default greeting; a delete or move is a step of the greeting list.
+    const changeList = async (
+        context: ActionContext,
+        open: { character: string; ports: CharacterPorts },
+        op: GreetingOp,
+    ): Promise<GreetingChanged> => {
+        const read =
+            op.op === 'delete' || op.op === 'move'
+                ? await open.ports.readGreetings(context.user, open.character)
+                : null;
+        const done = await open.ports.changeGreetings(context, open.character, op);
+        const place = read && placeOf(read.list, op.id);
+        if (!done.ok || !read || !place || place.at < 0) return done;
+        const change: ListChange =
+            op.op === 'move'
+                ? { kind: 'moved', id: op.id, prev: place.prev, next: place.next }
+                : {
+                      kind: 'deleted',
+                      id: op.id,
+                      text: read.list[place.at]!.text,
+                      position: place.at,
+                      wasDefault: read.defaultId === op.id,
+                  };
+        update(context.session, (now) => listStepped(now, change));
+        return done;
+    };
+
+    // Takes back the editing `payload.edit` of a field or greeting (`characterEditor.cancel`).
+    const cancel = (context: ActionContext, field: Part, payload: DocumentCancel) =>
+        inLane(context.session, async (): Promise<ActionResult> => {
+            const open = opened(context.session);
+            if (!open) return { rejected: NOTHING_OPEN, changed: [] };
+            const views = [CARD_VIEW, GREETINGS_VIEW];
+            const answered = (outcome: EditCanceled): ActionResult => ({
+                changed: [EDITS_VIEW, ...ownState(open, views)],
+                own: [...views, EDITS_VIEW],
+                outcome,
+            });
+            const edit = open.now.edits?.[field];
+            const id = greetingOfKey(field);
+            if (id !== null && edit?.id === payload.edit && edit.from === null) {
+                const read = await open.ports.readGreetings(context.user, open.character);
+                const greeting = read?.list.find((each) => each.id === id);
+                // Deleted elsewhere already.
+                if (!greeting) return answered({ overwrote: false, removed: true });
+                const deleted = await changeList(context, open, { op: 'delete', id, hash: greeting.hash });
+                if (!deleted.ok) return { rejected: deleted.reason, changed: [], own: [GREETINGS_VIEW] };
+                documents.finish(context.session, field, payload.edit);
+                return answered({ overwrote: greeting.text !== edit.at, removed: true });
+            }
+            const done = await documents.cancel(context.session, partsOf(context, open), field, payload);
+            if ('outcome' in done) return answered({ ...done.outcome, removed: false });
+            if ('refused' in done)
+                return { rejected: 'blank' in done.refused ? WOULD_BLANK : WOULD_DUPLICATE, changed: [] };
+            return done.rejected === 'missing'
+                ? { rejected: GONE, changed: [CARD_VIEW] }
+                : { rejected: GREETING_GONE, changed: [GREETINGS_VIEW] };
+        });
+
     // Applies the inverse of the newest `field` step in `from` over the part's current value, and pushes the
     // re-inverse onto the other stack.
-    const reverse = (context: ActionContext, field: Part, from: 'undo' | 'redo') =>
+    const reverse = (context: ActionContext, field: Part, from: 'undo' | 'redo', edit?: string) =>
         inLane(context.session, async (): Promise<ActionResult> => {
             if (field === GREETINGS_PART) return reverseListStep(context, from);
             const open = opened(context.session);
             if (!open) return { rejected: NOTHING_OPEN, changed: [] };
-            const done = await documents.reverse(context.session, partsOf(context, open), field, from);
+            const done = await documents.reverse(context.session, partsOf(context, open), field, from, edit);
             if ('rejected' in done) {
                 const { rejected, dropped } = done;
                 if (rejected === 'nothing')
@@ -495,6 +560,9 @@ export function characterEditorFeature(ports: Ports) {
             'characterEditor.set': 'steps',
             'characterEditor.undo': 'steps',
             'characterEditor.redo': 'steps',
+            'characterEditor.cancel': 'steps',
+            'characterEditor.finish': 'steps',
+            'characterEditor.typeName': 'steps',
             'characterEditor.greetingWrite': 'steps',
             'characterEditor.greetingAdd': 'steps',
             'characterEditor.greeting': 'steps',
@@ -541,10 +609,21 @@ export function characterEditorFeature(ports: Ports) {
                 }),
             'characterEditor.write': (context, { field, ...payload }) => write(context, field, payload),
             'characterEditor.set': set,
-            'characterEditor.undo': (context, { field }) => reverse(context, field as Part, 'undo'),
-            'characterEditor.redo': (context, { field }) => reverse(context, field as Part, 'redo'),
+            'characterEditor.undo': (context, { field, edit }) => reverse(context, field as Part, 'undo', edit),
+            'characterEditor.redo': (context, { field, edit }) => reverse(context, field as Part, 'redo', edit),
+            'characterEditor.cancel': (context, { field, ...payload }) => cancel(context, field as Part, payload),
+            'characterEditor.finish': (context, { field, edit }) =>
+                inLane(context.session, async (): Promise<ActionResult> => {
+                    documents.finish(context.session, field, edit);
+                    return { changed: [] };
+                }),
+            'characterEditor.typeName': (context, { name }) =>
+                inLane(context.session, async (): Promise<ActionResult> => {
+                    update(context.session, (now) => ({ ...now, typedName: name }));
+                    return { changed: [EDITS_VIEW] };
+                }),
             'characterEditor.greetingWrite': (context, { id, ...payload }) => write(context, greetingKey(id), payload),
-            'characterEditor.greetingAdd': (context, { text, change }) =>
+            'characterEditor.greetingAdd': (context, { text, change, edit }) =>
                 inLane(context.session, async (): Promise<ActionResult> => {
                     const open = opened(context.session);
                     if (!open) return { rejected: NOTHING_OPEN, changed: [] };
@@ -557,8 +636,13 @@ export function characterEditorFeature(ports: Ports) {
                     if (added.id === undefined) return { rejected: GREETING_GONE, changed: [] };
                     const id = added.id;
                     update(context.session, (now) => {
-                        const includes = { ...now.includes, [greetingKey(id)]: change };
-                        return listStepped({ ...now, includes }, { kind: 'added', id });
+                        const key = greetingKey(id);
+                        const includes = { ...now.includes, [key]: change };
+                        const edits =
+                            edit === undefined
+                                ? now.edits
+                                : { ...now.edits, [key]: { id: edit, from: null, at: text, overwrote: false } };
+                        return listStepped({ ...now, includes, edits }, { kind: 'added', id });
                     });
                     const outcome: GreetingOutcome = { stored: text, id };
                     return {
@@ -571,27 +655,12 @@ export function characterEditorFeature(ports: Ports) {
                 inLane(context.session, async (): Promise<ActionResult> => {
                     const open = opened(context.session);
                     if (!open) return { rejected: NOTHING_OPEN, changed: [] };
-                    const read =
-                        op.op === 'delete' || op.op === 'move'
-                            ? await open.ports.readGreetings(context.user, open.character)
-                            : null;
-                    const done = await open.ports.changeGreetings(context, open.character, op);
+                    const done = await changeList(context, open, op);
                     if (!done.ok) return { rejected: done.reason, changed: [], own: [GREETINGS_VIEW] };
-                    const ownChanged = ownState(open, [GREETINGS_VIEW]);
-                    const place = read && placeOf(read.list, op.id);
-                    if (!read || !place || place.at < 0) return { changed: ownChanged, own: [GREETINGS_VIEW] };
-                    const change: ListChange =
-                        op.op === 'move'
-                            ? { kind: 'moved', id: op.id, prev: place.prev, next: place.next }
-                            : {
-                                  kind: 'deleted',
-                                  id: op.id,
-                                  text: read.list[place.at]!.text,
-                                  position: place.at,
-                                  wasDefault: read.defaultId === op.id,
-                              };
-                    update(context.session, (now) => listStepped(now, change));
-                    return { changed: [EDITS_VIEW, ...ownChanged], own: [GREETINGS_VIEW, EDITS_VIEW] };
+                    return {
+                        changed: [EDITS_VIEW, ...ownState(open, [GREETINGS_VIEW])],
+                        own: [GREETINGS_VIEW, EDITS_VIEW],
+                    };
                 }),
             // In the tab's lane so `ports.showGreeting` sees the tab's latest move before storing this one.
             'characterEditor.showGreeting': (context, { id, hash, order }) =>

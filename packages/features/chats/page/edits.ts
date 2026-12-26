@@ -3,10 +3,12 @@ import type { TextDocument } from '@st/kit';
 import type { ActionResult, AppClient } from '@st/page/app';
 import { fieldWriter } from '@st/page/shared-document';
 import type { FieldWriter } from '@st/page/shared-document';
+import { text } from '@st/protocol/text';
+import type { Text } from '@st/protocol/text';
 import { editKey } from '../protocol.ts';
 import type { Changed, Message, Reached } from '../protocol.ts';
 import type { ChatLine } from './line.ts';
-import type { Way } from './questions.ts';
+import type { StateQuestions, Way } from './questions.ts';
 
 type Editing = { readonly writer: FieldWriter; saving: Promise<void> };
 
@@ -18,8 +20,8 @@ function greetingOf({ greeting, speaker, extra }: Message): Reached | null {
 }
 
 /**
- * Edits of messages in place. What is typed is kept on the server as the message's unfinished edit from the first
- * change on, whether or not its editor is open.
+ * Edits of messages in place. The message changes once the edit is finished; what is typed is kept on the server meanwhile,
+ * as the message's unfinished edit. A message with one always shows its editor, so nothing typed is ever out of sight.
  */
 export function messageEdits(options: {
     client: AppClient;
@@ -27,9 +29,12 @@ export function messageEdits(options: {
     /** Prefix for this page's edit ids (`fieldWriter`'s `page`). */
     page: string;
     track?: (run: Promise<void>) => void;
+    done: (answer: Promise<ActionResult>) => Promise<unknown>;
+    offerUndo: (about: Text, run: () => Promise<unknown>) => () => void;
+    questions: StateQuestions;
 }) {
-    const { client, line } = options;
-    // The edits with an open editor, by the offset its caret starts at.
+    const { client, line, done, questions } = options;
+    // Those begun here, by the offset the caret starts at.
     const [opened, setOpened] = createSignal<ReadonlyMap<string, number>>(new Map());
     const all = new Map<string, Editing>();
     const reached = new Map<string, Reached>();
@@ -91,45 +96,93 @@ export function messageEdits(options: {
         return editing.writer.document.failure?.() ?? null;
     };
 
+    // Changes the message to the edit's text; the editor stays open if that wasn't done. Rejects with a Text while the
+    // newest typing isn't saved.
+    const send = async (key: string, way: Way): Promise<ActionResult> => {
+        const failure = await saved(key);
+        if (failure !== null) throw failure;
+        const answer: ActionResult =
+            untrack(() => line.edit(key)) === undefined
+                ? { ok: true }
+                : await client.send('messages.finishEdit', { ...ofKey(key), ...way });
+        const isMade = answer.ok && (answer.outcome as Changed | undefined)?.done !== false;
+        if (isMade) close(key);
+        return answer;
+    };
+    const finishing = new Map<string, Promise<boolean>>();
+    const finish = (message: Message): Promise<boolean> => {
+        const key = keyOf(message);
+        const known = finishing.get(key);
+        if (known) return known;
+        const run = questions
+            .change({ at: message.message, send: (way) => send(key, way) })
+            .finally(() => finishing.delete(key));
+        finishing.set(key, run);
+        // The tab's closing waits for it.
+        options.track?.(
+            run.then(
+                () => undefined,
+                () => undefined,
+            ),
+        );
+        return run;
+    };
+    // By key, what withdraws the offer to go on with an edit canceled: over a newer one it would undo that.
+    const offers = new Map<string, () => void>();
+    // Goes on with an edit that was canceled, over what the message says now.
+    const editAgain = async (key: string, typed: string) => {
+        const now = textOf(key) ?? '';
+        const changes = [{ from: 0, to: now.length, insert: typed, deleted: now }];
+        // An id no editor of the page gave.
+        const change = `again-${options.page}-${Date.now()}`;
+        // Before its text comes, which would open an editor without focus.
+        setOpened((all) => new Map(all).set(key, now.length));
+        try {
+            await done(client.send('messages.draftEdit', { ...ofKey(key), text: typed, changes, change }));
+        } catch (error) {
+            close(key);
+            throw error;
+        }
+    };
+
     return {
         keyOf,
-        isOpen: (message: Message) => opened().has(keyOf(message)),
-        /** The text of its unfinished edit. */
-        unfinished: (message: Message) => line.edit(keyOf(message)),
-        caretOf: (key: string) => untrack(opened).get(key) ?? 0,
+        isOpen: (message: Message) => opened().has(keyOf(message)) || line.edit(keyOf(message)) !== undefined,
+        /** Where the caret goes as its editor is drawn; undefined for an edit not begun here, which takes no focus. */
+        caretOf: (key: string) => untrack(opened).get(key),
         document: (key: string): TextDocument => editingOf(key).writer.document,
         /** Opens an editor on the message, its caret at `caret` or the end. */
         open(message: Message, caret?: number) {
             const key = keyOf(message);
             const at = caret ?? (line.edit(key) ?? message.text).length;
+            offers.get(key)?.();
             setOpened((now) => new Map(now).set(key, at));
         },
-        /** Closes the editor; the edit stays unfinished. */
-        close(message: Message) {
-            close(keyOf(message));
-        },
         /**
-         * Changes the message to the edit's text; the editor stays open if that wasn't done. Rejects with a Text while
-         * the newest typing isn't saved.
+         * Changes the message to what was typed. The editor stays open while the user is asked which lines it is for, and if
+         * it can't be done, which rejects with a Text. Resolves to false once the user is asked.
          */
-        async finish(message: Message, way: Way): Promise<ActionResult> {
-            const key = keyOf(message);
-            const failure = await saved(key);
-            if (failure !== null) throw failure;
-            const answer: ActionResult =
-                line.edit(key) === undefined
-                    ? { ok: true }
-                    : await client.send('messages.finishEdit', { ...ofKey(key), ...way });
-            const isMade = answer.ok && (answer.outcome as Changed | undefined)?.done !== false;
-            if (isMade) close(key);
-            return answer;
+        finish,
+        /** As `finish`, for a user who went on elsewhere in the page. */
+        async finishLeft(message: Message, pressed: PromiseLike<void>) {
+            if (questions.at(message.message) !== null) return;
+            await pressed;
+            if (questions.at(message.message) === null) await finish(message);
         },
-        async drop(message: Message): Promise<ActionResult> {
+        /** Leaves the message as it is, with an Undo that goes on with the edit. */
+        async cancel(message: Message) {
             const key = keyOf(message);
             await saved(key);
-            close(key);
+            const typed = untrack(() => line.edit(key));
+            questions.drop(message.message);
+            await done(client.send('messages.dropEdit', ofKey(key)));
             all.delete(key);
-            return client.send('messages.dropEdit', ofKey(key));
+            close(key);
+            if (typed !== undefined)
+                offers.set(
+                    key,
+                    options.offerUndo(text`The edit was canceled.`, () => editAgain(key, typed)),
+                );
         },
     };
 }

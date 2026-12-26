@@ -330,6 +330,7 @@ export function start(options: StartOptions) {
     const kit = kitOf(commands, options.t, lang === '' ? 'en' : lang, {
         userText: options.userText,
         userTextEditor: options.userTextEditor,
+        editKeys: focusActions.attach,
         date: (at) => options.recentHistory.date(at),
         iconsOnly: () => tokens.value('--st-icons-only') === '1',
     });

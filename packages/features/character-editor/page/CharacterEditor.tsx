@@ -1,6 +1,7 @@
 /** @jsxImportSource @st/kit */
 import { createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
 import {
+    Edit,
     Field,
     For,
     Note,
@@ -14,7 +15,7 @@ import {
     UserTextEditor,
     undoScopes,
 } from '@st/kit';
-import type { View } from '@st/kit';
+import type { TextEdit, View } from '@st/kit';
 import { useCommands, useTab } from '@st/page/app';
 import type { AppClient } from '@st/page/app';
 import { isText, text } from '@st/protocol/text';
@@ -32,6 +33,7 @@ import {
 import type {
     CardTextKind,
     CardView,
+    EditCanceled,
     EditsView,
     GreetingsView,
     ImageView,
@@ -43,13 +45,14 @@ import { fieldWriter } from '@st/page/shared-document';
 import type { FieldWriter } from '@st/page/shared-document';
 
 import type { Editing } from './editing.ts';
+import { nameEdit } from './name-edit.ts';
 import { Greetings } from './Greetings.tsx';
 import { Actions, Header } from './Header.tsx';
 import { NoteDepth, Original, Talkativeness } from './Values.tsx';
 import { WorldLink } from './WorldLink.tsx';
 import { cardCounts } from './counts.ts';
 import type { Counts } from './counts.ts';
-import { NewActions, NewHeader, newWorldActions } from './NewCharacter.tsx';
+import { NewActions, NewHeader, newWorldActions, setParts } from './NewCharacter.tsx';
 import type { OldPage } from './ports.ts';
 
 export type { FieldTab, MadeCharacter, NewCharacterPorts, OldPage } from './ports.ts';
@@ -150,7 +153,8 @@ const DETAIL_FIELDS: { field: TextField; label: Text; placeholder: Text }[] = [
 // Prefix for this page's edit ids (`fieldWriter`'s `page`).
 const PAGE = Math.random().toString(36).slice(2);
 
-// Edits the tab's character, or its new character until created; text fields save as they are typed.
+// Edits the tab's character, or its new character until created. Text fields are saved as they are typed, so that nothing
+// typed is lost; until the user is done with one, canceling puts back what it was.
 export function CharacterEditor(props: { old: OldPage; tags: TagsComponents }) {
     const tab = useTab();
     const card = tab.client.view<CardView>(CARD_VIEW);
@@ -210,7 +214,35 @@ function Editor(props: { character: string; old: OldPage; tags: TagsComponents }
     const fieldTab = props.old.fieldTab();
     const [shown, setShown] = createSignal(DEFAULT_TAB);
     // The part changed last; cleared when a tab is chosen, so undo and redo act on its field.
-    const [lastPart, setLastPart] = createSignal<Part | null>(null);
+    const [lastPart, setLastPart] = createSignal<Part | 'name' | null>(null);
+    // Of the text canceled last, until another is edited: that a change made elsewhere went with it.
+    const [overwrote, setOverwrote] = createSignal(false);
+    const canceled = (outcome: unknown) => {
+        setOverwrote((outcome as EditCanceled | undefined)?.overwrote === true);
+    };
+    const writers = new Map<Part, FieldWriter>();
+    const nameNow = () => card()?.card?.name ?? '';
+    const naming = nameEdit({
+        client,
+        name: nameNow,
+        rename: async (next) => {
+            if (isNew) await setParts(client, { name: next });
+            else if (next.trim() !== '' && next.trim() !== nameNow())
+                await props.old.actions.rename(props.character, next.trim());
+        },
+        failed,
+    });
+    const nameEditing: TextEdit = {
+        ...naming.edit,
+        begin() {
+            setLastPart(null);
+            naming.edit.begin();
+        },
+        cancel(how) {
+            setLastPart('name');
+            return naming.edit.cancel(how);
+        },
+    };
     const scopes = undoScopes<Part>();
     const show = (value: unknown) => {
         setShown(TABS.some((each) => each.tab === value) ? (value as string) : DEFAULT_TAB);
@@ -237,16 +269,22 @@ function Editor(props: { character: string; old: OldPage; tags: TagsComponents }
 
     // Undo and redo act on one part, as a text field's own undo does: the one focus is in, else the one changed last,
     // else the shown tab's field.
-    const part = (): Part | null =>
+    const part = (): Part | 'name' | null =>
         scopes.focused() ?? lastPart() ?? TABS.find((each) => each.tab === shown())?.field ?? null;
     // Greeting for the pager to show after a greeting list undo or redo.
     const [reveal, setReveal] = createSignal<number | null>(null);
     // Nothing happens when the part has nothing to undo or redo, as with a text field's own undo.
     const step = async (which: 'undo' | 'redo') => {
         const field = part();
+        setOverwrote(false);
+        if (field === 'name') {
+            if (which === 'undo') naming.restore();
+            return;
+        }
         await Promise.allSettled([...writes]);
         if (field === null || !(edits()?.[which] ?? []).includes(field)) return;
-        const result = await client.send(`characterEditor.${which}`, { field });
+        const edit = writers.get(field)?.undoneIn() ?? null;
+        const result = await client.send(`characterEditor.${which}`, { field, ...(edit === null ? {} : { edit }) });
         if (!result.ok) throw text`Not done: ${result.error as Data}`;
         if (field === GREETINGS_PART) {
             const outcome = result.outcome as StepOutcome;
@@ -257,6 +295,7 @@ function Editor(props: { character: string; old: OldPage; tags: TagsComponents }
     const redo = () => step('redo');
     const can = (which: 'undo' | 'redo') => {
         const field = part();
+        if (field === 'name') return which === 'undo' && naming.canRestore();
         return field !== null && (edits()?.[which] ?? []).includes(field);
     };
     // The editors take these keys themselves; these cover the page's other parts (the greeting pager, the values).
@@ -288,6 +327,9 @@ function Editor(props: { character: string; old: OldPage; tags: TagsComponents }
         page: PAGE,
         scopes,
         touched: setLastPart,
+        name: { ...naming, edit: nameEditing },
+        writers,
+        canceled,
         undo: () => void undo().catch(failed),
         redo: () => void redo().catch(failed),
         track,
@@ -295,7 +337,6 @@ function Editor(props: { character: string; old: OldPage; tags: TagsComponents }
         failed,
     };
 
-    const writers = new Map<TextField, FieldWriter>();
     for (const field of TEXT_FIELDS) {
         const writer = fieldWriter({
             page: PAGE,
@@ -304,6 +345,9 @@ function Editor(props: { character: string; old: OldPage; tags: TagsComponents }
                 return now ? { text: now.text[field], includes: edits()?.includes[field] } : null;
             },
             send: (payload) => client.send('characterEditor.write', { field, ...payload }),
+            cancel: (payload) => client.send('characterEditor.cancel', { field, ...payload }),
+            canceled,
+            finish: (edit) => void client.send('characterEditor.finish', { field, edit }),
             undo: editing.undo,
             redo: editing.redo,
             edited: () => setLastPart(field),
@@ -326,13 +370,15 @@ function Editor(props: { character: string; old: OldPage; tags: TagsComponents }
         find?: boolean;
     }) => (
         <UndoScope of={scopes} part={each.field}>
-            <UserTextEditor
-                label={each.label}
-                placeholder={each.placeholder}
-                document={writers.get(each.field)!.document}
-                voice={cardVoice(props.character, each.kind)}
-                find={each.find === true}
-            />
+            <Edit of={writers.get(each.field)!.editing}>
+                <UserTextEditor
+                    label={each.label}
+                    placeholder={each.placeholder}
+                    document={writers.get(each.field)!.document}
+                    voice={cardVoice(props.character, each.kind)}
+                    find={each.find === true}
+                />
+            </Edit>
         </UndoScope>
     );
 
@@ -426,7 +472,18 @@ function Editor(props: { character: string; old: OldPage; tags: TagsComponents }
                     <Actions editing={editing} can={can} changed={changed} />
                 )
             }
-            status={<Show when={trouble()}>{(why) => <Status tone="error" text={why()} />}</Show>}
+            status={
+                <>
+                    <Show when={trouble()}>{(why) => <Status tone="error" text={why()} />}</Show>
+                    <Show when={overwrote()}>
+                        <Status
+                            tone="warning"
+                            text={text`Another window had changed the same words, and canceling took that back too. Undo brings it back.`}
+                            action={{ label: text`Undo`, onPress: undo }}
+                        />
+                    </Show>
+                </>
+            }
         >
             <Show when={!isNew} fallback={<NewHeader editing={editing} />}>
                 <Header

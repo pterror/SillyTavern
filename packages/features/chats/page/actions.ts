@@ -186,34 +186,31 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     // The order is that of the actions a key shared by several is offered to.
     onMessage({
         id: 'message.acceptEdit',
-        label: text`Save`,
-        name: text`Save the message edit`,
+        label: text`Done`,
+        name: text`Finish the message edit`,
         icon: 'check',
-        keys: ['$mod+Enter'],
-        keysIn: (_page, place) => place === 'edit',
         applies: (page, message) => page.edits.isOpen(message),
-        run: (page, message) =>
-            page.questions.change({ at: message.message, send: (way) => page.edits.finish(message, way) }),
-    }),
-    onMessage({
-        id: 'message.leaveEdit',
-        label: text`Close`,
-        name: text`Close the message edit`,
-        icon: 'close',
-        keys: ['Escape'],
-        keysIn: (_page, place) => place === 'edit',
-        applies: (page, message) => page.edits.isOpen(message),
-        run: (page, message) => page.edits.close(message),
+        run: (page, message) => page.edits.finish(message),
     }),
     onMessage({
         id: 'message.dropEdit',
-        label: text`Discard`,
-        name: text`Discard the message edit`,
-        icon: 'undo',
-        tone: 'danger',
-        applies: (page, message) => page.edits.isOpen(message) || page.edits.unfinished(message) !== undefined,
-        run: (page, message) => done(page.edits.drop(message)),
+        label: text`Cancel`,
+        name: text`Cancel the message edit`,
+        icon: 'close',
+        applies: (page, message) => page.edits.isOpen(message),
+        run: (page, message) => page.edits.cancel(message),
     }),
+    {
+        id: 'chat.undo',
+        about: 'chat',
+        label: text`Undo`,
+        name: text`Undo what was just done to the messages`,
+        icon: 'undo',
+        keys: ['$mod+z'],
+        keysIn: isInEmptyBox,
+        applies: (page) => page.undo() !== null,
+        run: (page) => page.undo()?.run(),
+    },
     {
         id: 'chat.send',
         about: 'chat',
@@ -646,20 +643,16 @@ const rowFor = (page: ChatPage, { about }: ChatAction): Row | null => (about ===
 export const appliesHere = (page: ChatPage, action: ChatAction): boolean => action.applies(page, rowFor(page, action));
 
 /** Runs `action` where `appliesHere` says it can be; what goes wrong shows at the message, or for the chat. */
-export function runHere(page: ChatPage, action: ChatAction, place: Place = 'page'): void {
+export function runHere(page: ChatPage, action: ChatAction): void {
     const row = rowFor(page, action);
-    page.attempt(row?.key ?? null, async () => {
-        await action.run(page, row);
-        // The editor the keyboard was in has closed.
-        if (place === 'edit') page.boxFocus.focus();
-    });
+    page.attempt(row?.key ?? null, () => action.run(page, row));
 }
 
 /** Runs `action` for its key with the keyboard at `place`; false when the key isn't the action's there. */
 export function runByKey(page: ChatPage, action: ChatAction, place: Place): boolean {
     const isKeyed = action.keysIn?.(page, place) ?? place === 'page';
     if (!isKeyed || !appliesHere(page, action)) return false;
-    runHere(page, action, place);
+    runHere(page, action);
     return true;
 }
 
@@ -681,7 +674,6 @@ export const PLACED = {
         'message.prompt',
         'message.hide',
         'message.unhide',
-        'message.dropEdit',
         'message.deleteFrom',
     ],
     outside: ['message.showOutside'],
@@ -689,7 +681,6 @@ export const PLACED = {
     versionBefore: ['chat.swipeLeft'],
     versionAfter: ['chat.swipeRight'],
     running: ['chat.stop'],
-    edit: ['message.acceptEdit', 'message.leaveEdit', 'message.dropEdit'],
     box: ['chat.stop', 'chat.send'],
     boxMenu: [
         'chat.sendTo',

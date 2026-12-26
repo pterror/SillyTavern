@@ -1,5 +1,5 @@
 /** @jsxImportSource @st/kit */
-import { Avatar, Button, Field, Row, Show, Stack, TextField, ToggleButton } from '@st/kit';
+import { Avatar, Button, Row, Show, Stack, ToggleButton } from '@st/kit';
 import type { AppClient } from '@st/page/app';
 import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
@@ -7,6 +7,7 @@ import { CARD_VIEW, IMAGE_VIEW } from '../protocol.ts';
 import type { CardView, ImageView, NewParts } from '../protocol.ts';
 import type { Editing } from './editing.ts';
 import { UndoRedo } from './Header.tsx';
+import { NameField } from './NameField.tsx';
 import type { OldPage } from './ports.ts';
 import { worldOf } from './WorldLink.tsx';
 import type { WorldActions } from './WorldLink.tsx';
@@ -14,7 +15,7 @@ import type { WorldActions } from './WorldLink.tsx';
 type Parts = Partial<{ name: string; fav: boolean; world: string | null } & NewParts>;
 
 // Sets parts of the tab's new character; rejects with why it was refused.
-const setParts = async (client: AppClient, parts: Parts) => {
+export const setParts = async (client: AppClient, parts: Parts) => {
     const result = await client.send('characterEditor.newParts', parts);
     if (!result.ok) throw text`Not saved: ${result.error as Data}`;
 };
@@ -75,13 +76,7 @@ export function NewHeader(props: { editing: Editing }) {
                 animated={props.editing.old.animated()}
             />
             <Stack>
-                <Field label={text`Name`}>
-                    <TextField
-                        value={now()?.name ?? ''}
-                        placeholder={text`Name this character`}
-                        onChange={(name) => setParts(props.editing.client, { name })}
-                    />
-                </Field>
+                <NameField name={props.editing.name} placeholder={text`Name this character`} />
                 <Row>
                     <ToggleButton
                         label={text`Favorite`}

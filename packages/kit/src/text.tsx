@@ -23,10 +23,20 @@ export type Kit = {
     readonly userText?: ((host: HTMLElement, voice: Voice | undefined) => UserTextReader) | undefined;
     /** Draws an editor of a shared document into `host`, as chat edits a message; without it, a plain text area. */
     readonly userTextEditor?: ((host: HTMLElement, editing: UserTextEditing) => UserTextEditorDrawn) | undefined;
+    /**
+     * Binds the user's keys for finishing and canceling a field (`focus.confirm`, `focus.cancel`) while focus is in
+     * `element`; returns what unbinds them. A handler returns false to leave the key alone.
+     */
+    readonly editKeys?: ((element: HTMLElement, keys: EditKeys) => () => void) | undefined;
     /** A date as the user's date format words it (a message's date); without it, the locale's medium date and time. */
     readonly date?: ((at: number | string) => string) | undefined;
     /** The user's icons-only setting: each tab shows its icon or picture alone, its label as its tooltip. */
     readonly iconsOnly?: (() => boolean) | undefined;
+};
+
+export type EditKeys = {
+    readonly confirm: (event: Event) => boolean | void;
+    readonly cancel: (event: Event) => boolean | void;
 };
 
 /**

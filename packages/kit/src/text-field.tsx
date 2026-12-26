@@ -25,6 +25,7 @@ export function TextField(props: TextFieldProps): JSX.Element {
     let field: HTMLSpanElement | undefined;
     focusesBy(props.focus, () => field?.querySelector('input')?.focus());
     const commit = () => {
+        if (props.onType !== undefined) return;
         own.send(draft(), (typed) => {
             const until = props.onChange(typed);
             if (kind() === 'secret')
@@ -38,7 +39,10 @@ export function TextField(props: TextFieldProps): JSX.Element {
         });
     };
     const edit = (next: string) => {
-        if (kind() === 'search') own.send(next, props.onChange);
+        if (props.onType !== undefined) {
+            own.set(next);
+            props.onType(next);
+        } else if (kind() === 'search') own.send(next, props.onChange);
         else own.set(next);
     };
     return (

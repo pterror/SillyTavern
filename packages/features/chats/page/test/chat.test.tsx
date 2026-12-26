@@ -198,7 +198,9 @@ test('shows the messages in order, with what can be done at each', () => {
 });
 
 test('every action on a message has a control at the message', () => {
-    const { reply, versionBefore, versionAfter, message: buttonsOf, messageMenu, edit, outside } = PLACED;
+    const { reply, versionBefore, versionAfter, message: buttonsOf, messageMenu, outside } = PLACED;
+    // The editor's own buttons.
+    const edit = ['message.acceptEdit', 'message.dropEdit'];
     const placed: string[] = [
         ...reply,
         ...versionBefore,
@@ -304,19 +306,20 @@ test('a reply that failed says why, until it is dismissed', async () => {
     await vi.waitFor(() => expect(did).toContainEqual(['dismiss', 'r1']));
 });
 
-test('closing an edit keeps it and says so at the message; discarding it is its own action', async () => {
-    const { did, article, page } = mount(LINE, { edits: { b: 'What then?' } });
-    expect(article(1).textContent).toContain('This message has an unfinished edit.');
-    use(article(1), 'Go on editing');
-    await vi.waitFor(() => expect(buttons(article(1))).toEqual(['Save', 'Close', 'Discard']));
-    use(article(1), 'Close');
-    await vi.waitFor(() => expect(article(1).textContent).toContain('This message has an unfinished edit.'));
-    expect(did.filter(([type]) => type.startsWith('messages.'))).toEqual([]);
-
-    page().edits.open(page().rows()[1]!.message!, 0);
-    flush();
-    use(article(1), 'Discard');
+test('an edit begun before a reload is still open; canceling it leaves the message, with Undo', async () => {
+    const { did, article, host } = mount(LINE, { edits: { b: 'What then?' } });
+    expect(buttons(article(1))).toEqual(['Cancel', 'Done']);
+    use(article(1), 'Cancel');
     await vi.waitFor(() => expect(did).toContainEqual(['messages.dropEdit', { history: '1', of: { message: 'b' } }]));
+    expect(did.map(([type]) => type)).not.toContain('messages.finishEdit');
+    await vi.waitFor(() => theOne(host, 'button', 'Undo'));
+    use(host, 'Undo');
+    await vi.waitFor(() =>
+        expect(did.at(-1)).toEqual([
+            'messages.draftEdit',
+            expect.objectContaining({ of: { message: 'b' }, text: 'What then?' }),
+        ]),
+    );
 });
 
 test('a greeting nobody has replied to is edited like any message, and stored only once it is changed', async () => {
@@ -329,15 +332,13 @@ test('a greeting nobody has replied to is edited like any message, and stored on
     };
     const unchanged = mount(line);
     use(unchanged.article(0), 'Edit');
-    await vi.waitFor(() => expect(buttons(unchanged.article(0))).toEqual(['Save', 'Close', 'Discard']));
-    use(unchanged.article(0), 'Save');
+    await vi.waitFor(() => expect(buttons(unchanged.article(0))).toEqual(['Cancel', 'Done']));
+    use(unchanged.article(0), 'Done');
     await vi.waitFor(() => expect(buttons(unchanged.article(0))).toContain('Edit'));
     expect(unchanged.did).toEqual([]);
 
     const changed = mount(line, { edits: { 'greeting/7/0': 'Hello there.' } });
-    use(changed.article(0), 'Go on editing');
-    await vi.waitFor(() => theOne(changed.article(0), 'button', 'Save'));
-    use(changed.article(0), 'Save');
+    use(changed.article(0), 'Done');
     await vi.waitFor(() =>
         expect(changed.did).toContainEqual(['messages.finishEdit', { history: '1', of: { greeting } }]),
     );

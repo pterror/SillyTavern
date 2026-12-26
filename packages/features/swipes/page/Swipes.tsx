@@ -4,6 +4,7 @@ import {
     Button,
     DateTime,
     Dialog,
+    Edit,
     Feed,
     Field,
     For,
@@ -18,12 +19,13 @@ import {
     UserText,
     UserTextEditor,
 } from '@st/kit';
-import type { Child, MenuAction, Placement, View } from '@st/kit';
+import type { Child, MenuAction, Placement, TextEdit, View } from '@st/kit';
+import type { CancelOutcome } from '@st/protocol/documents';
 import { createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
-import type { AppClient } from '@st/page/app';
+import type { ActionResult, AppClient } from '@st/page/app';
 import { fieldWriter } from '@st/page/shared-document';
 import type { FieldWriter, Held } from '@st/page/shared-document';
 import {
@@ -114,6 +116,8 @@ type Writer = {
     at: Accessor<{ character: string; id: number } | null>;
     held: Accessor<Held>;
     writer: FieldWriter;
+    /** `writer`'s, whose end closes the editor. */
+    edit: TextEdit;
 };
 
 function List(props: {
@@ -340,6 +344,8 @@ function List(props: {
     const writerFor = (first: { character: string; id: number } | null): Writer => {
         const [at, setAt] = createSignal(first);
         const [held, setHeld] = createSignal<Held>(null);
+        // The editing that added the greeting.
+        let addedIn: string | undefined;
         const writer = fieldWriter({
             page: PAGE,
             read: () => {
@@ -362,24 +368,74 @@ function List(props: {
                 const outcome = sent.ok ? (sent.outcome as AddOutcome) : null;
                 if (outcome && 'id' in outcome) {
                     const added = { character, id: outcome.id };
+                    addedIn = payload.edit;
                     setAt(added);
                     writers.set(greetingPart(character, outcome.id), made);
-                    setDraft(null);
-                    setEditing({ part: greetingPart(character, outcome.id) });
                 }
                 return sent;
             },
-            undo: () => {
+            cancel: async (payload) => {
                 const now = at();
-                if (now) void props.client.send('swipes.undo', now);
+                // Nothing of it was stored.
+                if (now === null) return { ok: true, outcome: undefined };
+                if (payload.edit !== addedIn) return props.client.send('swipes.cancel', { ...now, ...payload });
+                const item = items().find((each) => each.card?.character === now.character && each.card.id === now.id);
+                if (!item) return { ok: true, outcome: undefined };
+                const { character, id, hash } = item.card!;
+                await greeting({ op: 'delete', character, id, hash });
+                const change = `${payload.edit}/again`;
+                setCanceled({
+                    part: null,
+                    overwrote: false,
+                    undo: () => props.client.send('swipes.add', { character, text: item.text, change }),
+                });
+                return { ok: true, outcome: undefined };
             },
-            redo: () => {
+            canceled: (outcome) => {
                 const now = at();
-                if (now) void props.client.send('swipes.redo', now);
+                if (now === null || outcome === undefined) return;
+                setCanceled({
+                    part: greetingPart(now.character, now.id),
+                    overwrote: (outcome as CancelOutcome).overwrote,
+                    undo: () => props.client.send('swipes.undo', now),
+                });
             },
+            finish: (edit) => void props.client.send('swipes.finish', { ...at()!, edit }),
+            undo: () => reverse('undo'),
+            redo: () => reverse('redo'),
             held: setHeld,
         });
-        const made: Writer = { at, held, writer };
+        const reverse = (which: 'undo' | 'redo') => {
+            const now = at();
+            const edit = writer.undoneIn();
+            if (now) void props.client.send(`swipes.${which}`, { ...now, ...(edit === null ? {} : { edit }) });
+        };
+        const close = () => {
+            const now = untrack(at);
+            if (untrack(draft) === made) {
+                setDraft(null);
+                const item = now && items().find((each) => partOf(each) === greetingPart(now.character, now.id));
+                if (item) setReveal({ id: item.id });
+            } else if (now !== null)
+                setEditing((shown) => (shown?.part === greetingPart(now.character, now.id) ? null : shown));
+        };
+        const finish = async () => {
+            if (await writer.editing.done()) close();
+        };
+        const edit: TextEdit = {
+            isOpen: writer.editing.isOpen,
+            begin() {
+                setCanceled(null);
+                writer.editing.begin();
+            },
+            async cancel() {
+                await writer.editing.cancel();
+                close();
+            },
+            done: finish,
+            left: (pressed) => void pressed.then(finish),
+        };
+        const made: Writer = { at, held, writer, edit };
         if (first !== null) writers.set(greetingPart(first.character, first.id), made);
         return made;
     };
@@ -398,6 +454,40 @@ function List(props: {
     const [editing, setEditing] = createSignal<{ part: string; at?: number } | null>(null);
     const isEditing = (item: Item) => isCardRow(item) && editing()?.part === partOf(item);
     const [draft, setDraft] = createSignal<Writer | null>(null);
+    // The editing canceled last, until another begins; `part` null: of a new greeting, which is gone.
+    const [canceled, setCanceled] = createSignal<{
+        part: string | null;
+        overwrote: boolean;
+        undo: () => Promise<ActionResult>;
+    } | null>(null);
+    const Canceled = (p: { part: string | null }): View => (
+        <Show when={canceled()?.part === p.part ? canceled() : null}>
+            {(now) => (
+                <Status
+                    tone={now().overwrote ? 'warning' : 'info'}
+                    text={
+                        now().overwrote
+                            ? text`Another window had changed the same words, and canceling took that back too. Undo brings it back.`
+                            : text`The edit was canceled.`
+                    }
+                    action={{
+                        label: text`Undo`,
+                        async onPress() {
+                            const result = await now().undo();
+                            if (!result.ok) throw text`Not done: ${result.error as Data}`;
+                            setCanceled(null);
+                        },
+                    }}
+                />
+            )}
+        </Show>
+    );
+    // The one drafted is in the list from its first words on, and is edited where it was begun: two editors can't have one
+    // writer.
+    const edit = (item: Item, at: number) => {
+        const part = partOf(item)!;
+        if (draft() === null || writers.get(part) !== draft()) setEditing({ part, at });
+    };
     const partOf = (item: Item) => (item.card === null ? null : greetingPart(item.card.character, item.card.id));
     const showGreeting = (id: number) => {
         const shown = items().find((each) => each.card?.id === id && cardOf(each.card.character) !== undefined);
@@ -435,7 +525,7 @@ function List(props: {
                 {
                     label: text`Edit`,
                     icon: 'edit',
-                    onPress: () => void setEditing({ part: partOf(item)!, at: item.text.length }),
+                    onPress: () => edit(item, item.text.length),
                 },
                 { label: text`Delete from card`, icon: 'delete', tone: 'danger', onPress: () => removeGreeting(item) },
             );
@@ -538,14 +628,14 @@ function List(props: {
                             source={item.text as Data}
                             voice={swipeVoice(item, valuesCard)}
                             marks={marks()}
-                            onPress={isCardRow(item) ? (at) => void setEditing({ part: partOf(item)!, at }) : undefined}
+                            onPress={isCardRow(item) ? (at) => edit(item, at) : undefined}
                         />
                     }
                 >
                     {(() => {
                         const writer = writerOf(item);
                         return (
-                            <Stack>
+                            <Edit of={writer.edit}>
                                 <UserTextEditor
                                     at={untrack(editing)?.at}
                                     label={text`Greeting`}
@@ -554,13 +644,11 @@ function List(props: {
                                     find
                                 />
                                 <Held held={writer.held()} />
-                                <Row>
-                                    <Button label={text`Done`} icon="check" onPress={() => void setEditing(null)} />
-                                </Row>
-                            </Stack>
+                            </Edit>
                         );
                     })()}
                 </Show>
+                <Canceled part={partOf(item) ?? ''} />
                 <Show when={asking()?.id === item.id ? asking() : null}>
                     {(asked) => (
                         <Row>
@@ -671,6 +759,7 @@ function List(props: {
                         when={draft()}
                         fallback={
                             <Row>
+                                <Canceled part={null} />
                                 <Button
                                     label={text`New greeting`}
                                     icon="add"
@@ -683,8 +772,9 @@ function List(props: {
                         }
                     >
                         {(adding) => (
-                            <Stack>
+                            <Edit of={adding().edit}>
                                 <UserTextEditor
+                                    at={0}
                                     label={text`New greeting`}
                                     placeholder={text`New greeting…`}
                                     document={adding().writer.document}
@@ -692,10 +782,7 @@ function List(props: {
                                     grows
                                 />
                                 <Held held={adding().held()} />
-                                <Row>
-                                    <Button label={text`Discard`} onPress={() => void setDraft(null)} />
-                                </Row>
-                            </Stack>
+                            </Edit>
                         )}
                     </Show>
                 </Show>
