@@ -31,6 +31,8 @@ The user, December 26: "we shouldnt lose functionality from a migration but not 
 
 - Chat page: enlarging a character's picture by clicking it; a sound on new messages; continuing by sending an empty message; expanding reasoning by default; token probabilities. Compare the old chat with the new page for more.
 - Settings that still apply but have no place: the default author's note, private notes on characters, CFG (global and per character). Only in the old drawers so far: "Sampler Select" and the list of setting statements. The user uses none of these.
+- What was a group: its name, picture, tags and favorite are stored at its start (`states.describe`), but no page shows or changes them.
+- Character editor: creator's notes shown formatted, expanding a field, help per field, putting a greeting into a chat that goes on.
 - Personas locked to a chat before `1bc857405` (December 14) don't apply. The raw `persona` value is still in the store. Open: does the user want the locks back?
 
 ## Any time
