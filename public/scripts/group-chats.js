@@ -21,7 +21,6 @@ import {
     updateChatMetadata,
     characterThumbnail,
     cancelTtsPlay,
-    displayPastChats,
     ensureMessageMediaIsArray,
     requestChatOpen,
     takeOpenedChat,
@@ -474,41 +473,6 @@ export async function showOpenedGroupChat(groupId, opened) {
     updateChatMetadata({}, true);
     await openGroupConversation(groupId, { opened });
 }
-
-/**
- * Imports a group chat from a file and adds it to the group.
- * @param {FormData} formData Form data to send to the server
- * @param {object} [options={}] Options for the import
- * @param {boolean} [options.refresh] Whether to refresh the group chat list after import
- * @returns {Promise<string[]>} Leaf node ids of the imported chats.
- */
-export async function importGroupChat(formData, { refresh = true } = {}) {
-    formData.append('group_id', selected_group);
-
-    const fetchResult = await fetch('/api/chats/group/import', {
-        method: 'POST',
-        headers: getRequestHeaders({ omitContentType: true }),
-        body: formData,
-        cache: 'no-cache',
-    });
-
-    if (fetchResult.ok) {
-        const data = await fetchResult.json();
-        if (data.res) {
-            const imported = typeof data.node_id === 'string' ? [data.node_id] : [];
-            if (refresh) {
-                await displayPastChats(imported);
-            }
-
-            return imported;
-        }
-
-        return [];
-    }
-
-    return [];
-}
-
 
 jQuery(() => {
     $(document).on('click', '.group_select:not([data-search-result-id])', async function () {
