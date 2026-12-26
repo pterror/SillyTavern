@@ -8,6 +8,7 @@ import path from 'node:path';
 import { wireOwnerOf } from './chat-drafts.js';
 import { MEDIA_EXTENSIONS } from './constants.js';
 import { saveUserImageFile } from './endpoints/images.js';
+import { imageMetadata } from './image-identity.js';
 import { clientRelativePath } from './util.js';
 import { changeWaitingFiles } from './waiting-files.js';
 
@@ -28,8 +29,10 @@ async function stored({ directories, store }, { path: file, name, type, size }) 
         return { list: 'files', entry: { url: clientRelativePath(directories.root, target), size, name, created } };
     }
     const format = path.extname(name).slice(1).toLowerCase();
-    if (!MEDIA_EXTENSIONS.includes(format)) return { refused: `Files like ${name} can't be shown, so it wasn't attached.` };
-    const { path: url } = await saveUserImageFile(directories, store.lib, { buffer: await fs.promises.readFile(file), format, filename });
+    if (!MEDIA_EXTENSIONS.includes(format)) return { refused: 'This kind of file can\'t be shown.' };
+    const buffer = await fs.promises.readFile(file);
+    if (media === 'image' && await imageMetadata(buffer, { color: false }).then(() => false, () => true)) return { refused: 'This picture can\'t be read.' };
+    const { path: url } = await saveUserImageFile(directories, store.lib, { buffer, format, filename });
     return { list: 'media', entry: { url, type: media, title: name, source: 'upload' } };
 }
 

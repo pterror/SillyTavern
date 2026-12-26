@@ -552,7 +552,7 @@ const repliesPorts = {
         const { chats } = await userStore(directoriesOf(user), user.handle);
         const found = await chats.readItemization({ node_id: message });
         if (!found) throw new Refused('No prompt is kept for this message.');
-        return found.entry;
+        return /** @type {import('@st/replies/protocol').Itemization} */ (/** @type {unknown} */ (found.entry));
     },
     quiet: (context, asked) => rememberingKoboldFlavors(context.user, () => quietReply(context, asked, generateTurn)),
     automatic: {

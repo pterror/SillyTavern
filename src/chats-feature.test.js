@@ -225,9 +225,9 @@ test('a file is stored in one go, as text or as a picture, and waits where the t
     const t = tab();
     await t.act('chats.start', only(await character('Mia')));
     const { history } = t;
-    const attach = (/** @type {string} */ name, /** @type {string} */ type, /** @type {boolean} */ waits) => {
+    const attach = (/** @type {string} */ name, /** @type {string} */ type, /** @type {boolean} */ waits, content = `in ${name}`) => {
         const at = path.join(directories.root, `upload-${crypto.randomUUID()}`);
-        fs.writeFileSync(at, `in ${name}`);
+        fs.writeFileSync(at, content, 'latin1');
         return t.act('chats.attach', { history, waits }, { path: at, name, type, size: fs.statSync(at).size });
     };
     const read = (/** @type {{ entry: { url: string } }} */ { entry }) => fs.readFileSync(path.join(directories.root, entry.url), 'utf8');
@@ -237,6 +237,7 @@ test('a file is stored in one go, as text or as a picture, and waits where the t
     assert.deepEqual([clip.list, clip.entry.type, clip.entry.title, read(clip)], ['media', 'video', 'clip.mp4', 'in clip.mp4']);
     assert.deepEqual((await t.box()).files, [notes], 'only what is to wait does');
     await assert.rejects(attach('page.html', 'image/svg+xml', true), /can't be shown/);
+    await assert.rejects(attach('broken.png', 'image/png', true, '\x89PNG\r\n\x1a\n\0\0\0\x02IHDRxx\0\0\0\0'), /can't be read/);
 });
 
 test('what the states of a line change is told in order, without what changes nothing', async () => {
