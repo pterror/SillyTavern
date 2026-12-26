@@ -1,6 +1,5 @@
 import { test, expect } from './fixtures.js';
 import {
-    awaitPowerUserSettingStored,
     beginWith,
     characterRows,
     chatBox,
@@ -106,7 +105,7 @@ test.describe('tabs', () => {
         await expect(titles.first()).toBeVisible();
 
         await page.locator('#tab_icons_only').evaluate(el => el.click());
-        await awaitPowerUserSettingStored(page, 'tab_icons_only');
+        await expect.poll(() => page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().settings.value('power_user.tab_icons_only'))).toBe(true);
         for (const each of await titles.all()) await expect.poll(async () => (await each.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
         await expect(tabs(page).first().locator('[data-part=picture] img')).toBeVisible();
         await expect(page.getByRole('tab', { name: 'Seraphina', exact: true }).locator('[data-part=tooltip]')).toHaveText('Seraphina');

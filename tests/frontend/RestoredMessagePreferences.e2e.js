@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { appliedSetting, testSetup } from './frontent-test-utils.js';
 
 test.beforeEach(testSetup.awaitST);
 
@@ -9,7 +9,7 @@ test('creator subtitle and stream fade preferences are read again after reload',
     await page.locator('#aux_field').selectOption('creator');
     await saved;
     await page.locator('#stream_fade_in').check();
-    await expect.poll(() => page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().settings.applied('stream_fade_in'))).toBe(true);
+    await expect.poll(() => appliedSetting(page, 'stream_fade_in')).toBe(true);
     await page.reload();
     await testSetup.awaitST({ page });
     expect(await page.evaluate(async () => {
