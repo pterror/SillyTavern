@@ -81,7 +81,6 @@ import { connectionFor, koboldApiOf } from './connection.js';
 
 /**
  * @typedef {object} ExtensionSettingsBundle
- * @property {import('./notes.js').DefaultNote} [note]
  * @property {CfgSettingsBundle} [cfg]
  */
 
@@ -225,7 +224,6 @@ export async function resolveTextCompletionGenerationInput(directories, {
     const instruct = connection.instructPreset;
     const reasoning = powerUser.reasoning;
     const sysprompt = powerUser.sysprompt;
-    const noteSettings = extensionSettings.note ?? {};
     const cfgSettings = extensionSettings.cfg ?? {};
     const globalCfg = cfgSettings.global;
     const charaCfg = Array.isArray(cfgSettings.chara) ? cfgSettings.chara.find(e => e.name === avatar) : undefined;
@@ -235,7 +233,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
         type, isImpersonate, isContinue, isSwipe, severalPresent: scene.severalPresent,
         name1: scene.name1, name2: scene.name2, ownName2: scene.ownName2, macroPersonas: scene.personas,
 
-        directories, avatar, speaker: scene.speaker,
+        directories, speaker: scene.speaker,
         fields: scene.fields, depthPromptsOfPresent: scene.depthPromptsOfPresent, entryFilterContext: scene.entryFilterContext,
         resolvedNodeId: scene.resolvedNodeId,
         personaDescription: persona.description,
@@ -268,7 +266,7 @@ export async function resolveTextCompletionGenerationInput(directories, {
         worldInfoGlobals: scene.worldInfoGlobals,
         timedEffects: scene.timedEffects, textsOf: scene.textsOf,
 
-        notes: scene.notes, noteSettings, hasCharacterOrGroup: scene.hasCharacterOrGroup,
+        notes: scene.notes, hasCharacterOrGroup: scene.hasCharacterOrGroup,
 
         layout, sysprompt,
         personaDescriptionPosition: persona.position,

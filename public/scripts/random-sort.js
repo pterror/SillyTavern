@@ -1,5 +1,3 @@
-import { getStringHash } from './hash-utils.js';
-
 /** View setting holding the seed for the character list's random sort. */
 export const RANDOM_SORT_SEED = 'character_list/random_seed';
 
@@ -35,8 +33,4 @@ export function rerollRandomSortSeed(store, name = RANDOM_SORT_SEED) {
     const seed = mintRandomSortSeed();
     store.set(name, seed);
     return seed;
-}
-
-export function compareByRandomSeed(aKey, bKey, seed) {
-    return getStringHash(aKey, seed) - getStringHash(bKey, seed);
 }

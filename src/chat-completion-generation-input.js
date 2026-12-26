@@ -194,10 +194,9 @@ export async function resolveChatCompletionGenerationInput(directories, {
     const {
         oai_settings: savedOaiSettings = /** @type {OaiSettingsShape} */ ({}),
         power_user: powerUser = /** @type {PowerUserSettingsShape} */ ({}),
-        extension_settings: extensionSettings = {},
         prompt_layout: layout,
-    } = /** @type {{ oai_settings?: OaiSettingsShape, power_user?: PowerUserSettingsShape, extension_settings?: Record<string, any>, prompt_layout: import('@st/settings/prompt-layout').LayoutSection[] }} */ (readSettingsFor(directories, settingsContext, [
-        'oai_settings', 'power_user', 'extension_settings', 'prompt_layout',
+    } = /** @type {{ oai_settings?: OaiSettingsShape, power_user?: PowerUserSettingsShape, prompt_layout: import('@st/settings/prompt-layout').LayoutSection[] }} */ (readSettingsFor(directories, settingsContext, [
+        'oai_settings', 'power_user', 'prompt_layout',
     ]));
     const withDefaults = /** @type {OaiSettingsShape} */ (chatCompletionSettingsWithDefaults(savedOaiSettings));
     const oaiSettings = responseLength === undefined ? withDefaults : { ...withDefaults, openai_max_tokens: responseLength };
@@ -272,8 +271,7 @@ export async function resolveChatCompletionGenerationInput(directories, {
     };
     /** @type {(text: string) => Promise<number>} */
     const countTokensForWorldInfo = async (text) => tokenHandler.countTokenAsyncFn([{ content: text }]);
-    const noteSettings = extensionSettings.note ?? {};
-    const { authorsNote: dueNote, injections, scanned } = notesInPrompt(scene.notes, { defaults: noteSettings, chat: promptChat, avatar: scene.present.speaker?.avatar });
+    const { authorsNote: dueNote, injections, scanned } = notesInPrompt(scene.notes, promptChat);
     const authorsNote = skipWorldInfoAndNote || !scene.hasCharacterOrGroup ? null : dueNote;
     const scanInjects = [
         ['quiet', quietPrompt],

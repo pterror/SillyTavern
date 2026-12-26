@@ -8,7 +8,7 @@ import express from 'express';
 
 import { write as writeCard } from '../../character-card-parser.js';
 import { streamAsSetting } from '../../../tests/util/stream-as-setting.js';
-import { handleGenerationStop } from '../../rounds.js';
+import { stopGeneration } from '../../../tests/util/generation-entries.js';
 import { handleGenerationResume } from './llamacpp-compact-stream.js';
 import { routerWithGenerate } from '../../../tests/util/router-with-generate.js';
 import { test } from 'bun:test';
@@ -86,7 +86,7 @@ function buildSettingsFixture(backendUrl) {
             temp: 0.9,
             server_urls: { generic: backendUrl },
         },
-        extension_settings: { note: {}, cfg: {} },
+        extension_settings: { cfg: {} },
     };
 }
 
@@ -127,7 +127,7 @@ function buildTestApp() {
         next();
     });
     app.use(streamAsSetting());
-    app.post('/generate/stop/:id', handleGenerationStop);
+    app.post('/generate/stop/:id', stopGeneration);
     app.get('/generate/resume/:id', handleGenerationResume);
     app.use('/', router);
     return app;

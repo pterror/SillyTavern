@@ -129,7 +129,7 @@ function buildSettingsFixture() {
             prefix: 'vanilla',
             order: undefined,
         },
-        extension_settings: { note: {}, cfg: {} },
+        extension_settings: { cfg: {} },
     };
 }
 

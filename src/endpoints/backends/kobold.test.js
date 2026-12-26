@@ -107,7 +107,7 @@ function buildSettingsFixture() {
             streaming_kobold: false,
             sampler_order: [6, 0, 1, 3, 4, 2, 5],
         },
-        extension_settings: { note: {}, cfg: {} },
+        extension_settings: { cfg: {} },
     };
 }
 

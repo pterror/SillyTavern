@@ -92,8 +92,8 @@ export function stopStringsOf(raw) {
 /** Extras API keys under `extension_settings`. */
 const EXTRAS_KEYS = Object.freeze(['apiUrl', 'apiKey', 'autoConnect']);
 
-/** Page paths of removed settings: unread ones, reply cleanup, Extras API, and character list account settings that
- * became view settings. */
+/** Page paths of removed settings: unread ones, reply cleanup, Extras API, default author's notes, and character list
+ * account settings that became view settings. */
 export const REMOVED_SETTING_PATHS = Object.freeze([
     'power_user.allow_name1_display', 'power_user.allow_name2_display', 'power_user.experimental_macro_engine',
     'power_user.lazy_load', 'power_user.macro_text_color', 'power_user.message_token_count_enabled',
@@ -108,12 +108,12 @@ export const REMOVED_SETTING_PATHS = Object.freeze([
     'power_user.sort_field', 'power_user.sort_order', 'power_user.sort_rule', 'power_user.charGalleryGrid',
     'power_user.show_tag_filters', 'power_user.show_tag_filters_group_candidates',
     'power_user.show_tag_filters_group_members', 'power_user.stacked_drawers', 'power_user.chat_width',
-    'power_user.auto_connect', 'power_user.tag_import_setting',
+    'power_user.auto_connect', 'power_user.tag_import_setting', 'extension_settings.note',
     ...EXTRAS_KEYS.map(key => `extension_settings.${key}`),
 ]);
 
 export const DEAD_PATHS = Object.freeze([
-    'selected_button', 'background.thumbnailColumns', 'extension_settings.note.wiAddition', 'extension_settings.quickReply', 'extension_settings.quickReplyV2', 'extension_settings.variables',
+    'selected_button', 'background.thumbnailColumns', 'extension_settings.quickReply', 'extension_settings.quickReplyV2', 'extension_settings.variables',
     'power_user.auto_sort_tags', 'power_user.charGalleryView', 'power_user.guidance_scale', 'power_user.import_card_tags',
     'power_user.negative_prompt', 'power_user.stscript', 'power_user.world_import_dialog',
     'power_user.instruct.derived', 'power_user.instruct.separator_sequence', 'power_user.instruct.system_prompt',

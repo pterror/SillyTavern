@@ -3,13 +3,11 @@ import { expect, test } from 'bun:test';
 import { noteRefusal, notesInPrompt, notesOfUpstream, upstreamOfNotes } from './notes.js';
 
 const chat = (/** @type {number} */ written) => Array.from({ length: written * 2 }, (_, i) => ({ is_user: i % 2 === 0 }));
-const sent = (/** @type {any} */ notes, { defaults = {}, written = 1, avatar = /** @type {string | null} */ (null) } = {}) => notesInPrompt(notes, { defaults, chat: chat(written), avatar });
+const sent = (/** @type {any} */ notes, { written = 1 } = {}) => notesInPrompt(notes, chat(written));
 
-test('the author\'s note has the default note\'s fields where it says nothing', () => {
-    const defaults = { default: 'Rain.', defaultDepth: 2, defaultPosition: 0, defaultRole: 1, allowWIScan: true };
-    expect(sent({}, { defaults }).authorsNote).toEqual({ value: 'Rain.', position: 0, depth: 2, role: 1, scan: true });
-    expect(sent({ author: { text: 'Snow.', depth: 0 } }, { defaults }).authorsNote).toEqual({ value: 'Snow.', position: 0, depth: 0, role: 1, scan: true });
+test('the author\'s note is among the messages, empty if it says nothing', () => {
     expect(sent({}).authorsNote).toEqual({ value: '', position: 1, depth: 4, role: 0, scan: false });
+    expect(sent({ author: { text: 'Snow.', depth: 0 } }).authorsNote).toEqual({ value: 'Snow.', position: 1, depth: 0, role: 0, scan: false });
 });
 
 test('a note is sent each time as many user messages are written as it says', () => {
@@ -32,11 +30,6 @@ test('notes that are off or decided by a script aren\'t sent', () => {
 test('lorebook keys look in the notes sent that say so', () => {
     const notes = { author: { text: 'A', scan: true }, a: { text: 'B', scan: true }, b: { text: 'C' }, d: { text: 'D', scan: true, every: 5 } };
     expect(sent(notes).scanned).toEqual(['A', 'B']);
-});
-
-test('a character\'s own note goes before, after or in place of the author\'s note', () => {
-    const own = (/** @type {number} */ position, useChara = true) => sent({ author: { text: 'A' } }, { avatar: 'a.png', defaults: { chara: [{ name: 'a.png', prompt: 'Own', useChara, position }] } }).authorsNote?.value;
-    expect([own(1), own(2), own(0), own(0, false)]).toEqual(['Own\nA', 'A\nOwn', 'Own', 'A']);
 });
 
 test('upstream\'s notes become ours and go back', () => {

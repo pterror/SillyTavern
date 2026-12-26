@@ -15,7 +15,6 @@ const jqueryElement = {
 global.$ = jest.fn(() => jqueryElement);
 
 mock.module('../public/script.js', () => ({
-    abortStatusCheck: { signal: undefined },
     event_types: {},
     eventSource: { emit: jest.fn() },
     getRequestHeaders: jest.fn(),
@@ -30,7 +29,6 @@ mock.module('../public/scripts/power-user.js', () => ({
 }));
 mock.module('../public/scripts/tokenizers.js', () => ({
     getEntryTokenIds: jest.fn(),
-    getTokenizerBestMatch: jest.fn(),
     registerEntryTextSource: jest.fn(),
     showDroppedEntries: jest.fn(),
     tokenizers: { NONE: 0 },

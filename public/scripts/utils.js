@@ -1,4 +1,3 @@
-import { characterImageExtensions, isCharacterFilename } from './character-filename.js';
 import { randomUuid } from './random-uuid.js';
 import {
     moment,
@@ -9,12 +8,10 @@ import {
 
 import { processDroppedFiles } from '../script.js';
 import { getRequestHeaders } from './request-headers.js';
-import { characters, charactersStore } from './character-store.js';
 import { isMobile } from './RossAscends-mods.js';
 import { collapseNewlines } from './power-user.js';
-import { getTagsList } from './tags.js';
 import { debounce_timeout } from './constants.js';
-import { getCurrentLocale, t } from './i18n.js';
+import { getCurrentLocale } from './i18n.js';
 import { importWorld } from './world-links.js';
 import { compareIgnoreCaseAndAccents, equalsIgnoreCaseAndAccents } from './util/string-args.js';
 
@@ -271,44 +268,6 @@ export async function resetScrollHeight(element) {
  * @param {string} input - The string to be trimmed
  * @returns {string} The trimmed string
  */
-
-/**
- * Trims a string to the end of a nearest sentence.
- * @param {string} input The string to trim.
- * @returns {string} The trimmed string.
- * @example
- * trimToEndSentence('Hello, world! I am from'); // 'Hello, world!'
- */
-export function trimToEndSentence(input) {
-    if (!input) {
-        return '';
-    }
-
-    const isEmoji = x => /(\p{Emoji_Presentation}|\p{Extended_Pictographic})/gu.test(x);
-    const punctuation = new Set(['.', '!', '?', '*', '"', ')', '}', '`', ']', '$', '。', '！', '？', '”', '）', '】', '’', '」', '_']); // extend this as you see fit
-    let last = -1;
-
-    const characters = Array.from(input);
-    for (let i = characters.length - 1; i >= 0; i--) {
-        const char = characters[i];
-        const emoji = isEmoji(char);
-
-        if (punctuation.has(char) || emoji) {
-            if (!emoji && i > 0 && /[\s\n]/.test(characters[i - 1])) {
-                last = i - 1;
-            } else {
-                last = i;
-            }
-            break;
-        }
-    }
-
-    if (last === -1) {
-        return input.trimEnd();
-    }
-
-    return characters.slice(0, last + 1).join('').trimEnd();
-}
 
 /**
  * Format bytes as human-readable text.
@@ -852,98 +811,6 @@ export function includesIgnoreCaseAndAccents(text, searchTerm) {
  * @property {string} text - The text for this option
  * @property {number?} [count] - Optionally show the count how often that option was chosen already
  */
-
-/**
- * Name and tag predicates of findChar().
- * @param {{ name?: string?, allowAvatar?: boolean, insensitive?: boolean, filteredByTags?: string[]? }} options
- */
-function findCharMatchers({ name = null, allowAvatar = true, insensitive = true, filteredByTags = null }) {
-    const matches = (char) => !name || (allowAvatar && char.avatar === name) || (insensitive ? equalsIgnoreCaseAndAccents(char.name, name) : char.name === name);
-    const hasTagFilter = Array.isArray(filteredByTags) && filteredByTags.length > 0;
-    const tagsMatch = (char) => {
-        if (!hasTagFilter || !char) return true;
-        const charTags = getTagsList(char.avatar, false);
-        return filteredByTags.every(tagName => charTags.some(x => x.name == tagName));
-    };
-    return { matches, tagsMatch, hasTagFilter };
-}
-
-/**
- * Finds a character by name, with optional filtering and precedence for avatars.
- *
- * Synchronous, so it searches only characters loaded client-side; `findCharAsync()` also queries the server.
- * @param {object} [options={}] - The options for the search
- * @param {string?} [options.name=null] - The name to search for
- * @param {boolean} [options.allowAvatar=true] - Whether to allow searching by avatar
- * @param {boolean} [options.insensitive=true] - Whether the search should be case insensitive
- * @param {string[]?} [options.filteredByTags=null] - Tags to filter characters by (AND'd together)
- * @param {boolean} [options.quiet=false] - Whether to suppress warnings
- * @returns {Character?} - The found character or null if not found
- */
-export function findChar({ name = null, allowAvatar = true, insensitive = true, filteredByTags = null, quiet = false } = {}) {
-    const { matches, tagsMatch, hasTagFilter } = findCharMatchers({ name, allowAvatar, insensitive, filteredByTags });
-
-    if (allowAvatar && name) {
-        const characterByAvatar = charactersStore.get(name) || (!isCharacterFilename(name) ? characterImageExtensions.map(ext => charactersStore.get(`${name}.${ext}`)).find(Boolean) : undefined);
-        if (characterByAvatar && tagsMatch(characterByAvatar)) {
-            return characterByAvatar;
-        }
-    }
-
-    const candidates = hasTagFilter ? characters.filter(tagsMatch) : characters;
-    const matchingCharacters = name ? candidates.filter(matches) : candidates;
-    if (matchingCharacters.length > 1) {
-        if (!quiet) toastr.warning('Multiple characters found for given conditions.');
-        else console.warn('Multiple characters found for given conditions. Returning the first match.');
-    }
-
-    return matchingCharacters[0] || null;
-}
-
-
-/**
- * @param {object} [options={}]
- * @param {string?} [options.name=null]
- * @param {boolean} [options.allowAvatar=true]
- * @param {boolean} [options.insensitive=true]
- * @param {string[]?} [options.filteredByTags=null]
- * @param {boolean} [options.quiet=false]
- * @returns {Promise<Character?>}
- */
-export async function findCharAsync({ name = null, allowAvatar = true, insensitive = true, filteredByTags = null, quiet = false } = {}) {
-    const tags = Array.isArray(filteredByTags) && filteredByTags.length > 0 ? filteredByTags : null;
-    /** @type {{ ids: string[], capped: boolean }} */
-    let nameMatches;
-    try {
-        const response = await fetch('/api/characters/find', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ name, allowAvatar, insensitive, tags }),
-        });
-        if (!response.ok) {
-            throw new Error(`/api/characters/find failed with ${response.status}`);
-        }
-        nameMatches = await response.json();
-    } catch (error) {
-        console.warn('findCharAsync: /api/characters/find failed; searching loaded characters only', error);
-        return findChar({ name, allowAvatar, insensitive, filteredByTags, quiet });
-    }
-
-    if (nameMatches.ids.length > 1) {
-        if (!quiet) toastr.warning(t`Multiple characters found for given conditions.`);
-        else console.warn(t`Multiple characters found for given conditions. Returning the first match.`);
-    }
-    if (nameMatches.capped) {
-        const message = t`The search stopped before it had checked every character, so a matching character may have been missed.`;
-        if (!quiet) toastr.warning(message);
-        else console.warn(message);
-    }
-    if (nameMatches.ids.length === 0) {
-        return null;
-    }
-    const { characterRepository } = await import('./character-repository.js');
-    return (await characterRepository.full(nameMatches.ids[0])) ?? null;
-}
 
 /**
  * Imports content from an external URL.

@@ -10,7 +10,7 @@ import express from 'express';
 import { write as writeCard } from '../../character-card-parser.js';
 import '../../fetch-patch.js';
 import { streamAsSetting } from '../../../tests/util/stream-as-setting.js';
-import { handleGenerationStop } from '../../rounds.js';
+import { stopGeneration } from '../../../tests/util/generation-entries.js';
 import { handleGenerationResume } from './llamacpp-compact-stream.js';
 import { routerWithGenerate } from '../../../tests/util/router-with-generate.js';
 import { test } from 'bun:test';
@@ -56,7 +56,7 @@ function textSettings(type, url) {
         power_user: { instruct: { enabled: false }, context: {}, reasoning: {}, sysprompt: {} },
         world_info: { globalSelect: [], charLore: [] }, world_info_settings: {},
         textgenerationwebui_settings: { type, generic_model: 'test-model-7b', temp: 0.9, server_urls: { [type]: url } },
-        extension_settings: { note: {}, cfg: {} },
+        extension_settings: { cfg: {} },
     };
 }
 
@@ -134,7 +134,7 @@ function startApp(router) {
         next();
     });
     app.use(streamAsSetting());
-    app.post('/generate/stop/:id', handleGenerationStop);
+    app.post('/generate/stop/:id', stopGeneration);
     app.get('/generate/resume/:id', handleGenerationResume);
     app.use('/', router);
     const server = app.listen(0, '127.0.0.1');

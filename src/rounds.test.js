@@ -86,7 +86,7 @@ function withSettings(settings = {}) {
         power_user: { instruct: { enabled: false }, context: {}, reasoning: {}, sysprompt: {}, ...settings },
         world_info: { globalSelect: [], charLore: [] }, world_info_settings: {},
         textgenerationwebui_settings: { type: 'generic', generic_model: 'm', server_urls: { generic: `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (backend.address()).port}` } },
-        extension_settings: { note: {}, cfg: {} },
+        extension_settings: { cfg: {} },
     });
 }
 beforeEach(() => {
@@ -120,7 +120,6 @@ const generate = (body, { session, id = randomUUID(), signal }) => fetch(`${url}
     method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'X-ST-Session': session, 'X-Generation-Id': id }, body: JSON.stringify({ type: 'normal', node_id: null, ...body }),
 });
 const turnOf = (/** @type {Response} */ response) => JSON.parse(decodeURIComponent(response.headers.get('X-ST-Turn') ?? 'null'));
-const stop = (/** @type {string} */ id) => fetch(`${url}/generate/stop/${id}`, { method: 'POST' }).then(response => response.json());
 
 /** Answers whatever the backend is asked with the speaker's name, until the round is over. */
 async function answerAll(/** @type {string} */ id) {
@@ -177,7 +176,7 @@ test('a card that can\'t be put together doesn\'t keep the others from replying'
     await request.catch(() => null);
 });
 
-test('the page reads each turn as it starts, and is told when there is none', async () => {
+test('each turn can be read as it starts, and none after the last', async () => {
     const chat = await newChat({ members: ['Ada', 'Bo'] });
     const session = newSessionKey();
     const id = randomUUID();
@@ -187,15 +186,12 @@ test('the page reads each turn as it starts, and is told when there is none', as
     assert.deepEqual({ ...said, round: null }, { round: null, n: 0, type: 'normal', speaker: { id: String(ids.Ada), avatar: 'Ada.png', name: 'Ada' }, last: false });
     assert.equal((await (await first).json()).reply.mes, 'One.');
 
-    const second = fetch(`${url}/round/${said.round}/1`);
+    const round = /** @type {NonNullable<ReturnType<typeof roundOf>>} */ (roundOf(said.round, 'u'));
+    const second = await round.turn(1);
     (await nextAsked()).answer('Two.');
-    const response = await second;
-    assert.deepEqual([turnOf(response).speaker.name, turnOf(response).last], ['Bo', true]);
-    const { reply } = await response.json();
-    assert.equal(reply.mes, 'Two.');
-    assert.equal((await (await fetch(`${url}/round/${said.round}/1`)).json()).reply.node_id, reply.node_id, 'a turn can be read again');
-    assert.equal((await fetch(`${url}/round/${said.round}/2`)).status, 204);
-    assert.equal((await fetch(`${url}/round/${randomUUID()}/0`)).status, 404);
+    await round.done;
+    assert.deepEqual([second?.speaker?.name, second?.entry.persisted?.mes], ['Bo', 'Two.']);
+    assert.equal(await round.turn(2), null);
 });
 
 test('stopping ends the round from anywhere, by any of its ids', async () => {
@@ -208,7 +204,7 @@ test('stopping ends the round from anywhere, by any of its ids', async () => {
         await request;
         const second = await nextAsked();
         const round = /** @type {NonNullable<ReturnType<typeof roundOf>>} */ (roundOf(id, 'u'));
-        const stopped = await stop({ 'first turn': id, 'current turn': round.current.entry.id, round: round.id }[by] ?? '');
+        const stopped = await stopRound({ 'first turn': id, 'current turn': round.current.entry.id, round: round.id }[by] ?? '', 'u');
         assert.equal(stopped.state, by === 'first turn' ? 'finished' : 'stopped', by);
         assert.equal(stopped.turn, 1, by);
         await second.gone;
@@ -217,7 +213,7 @@ test('stopping ends the round from anywhere, by any of its ids', async () => {
         assert.equal(asked.length, 0, `${by}: nobody else is asked`);
     }
     assert.equal(roundOf(runningRounds('u')[0]?.id ?? '', 'u'), undefined);
-    assert.deepEqual(await stop(randomUUID()), { state: 'unknown' });
+    assert.deepEqual(await stopRound(randomUUID(), 'u'), { state: 'unknown' });
 });
 
 test('one person present: the same way, one turn, and the page is told it is the last', async () => {
@@ -336,9 +332,9 @@ test('auto-swipe asks again until a reply is wanted, and only while a page reads
     const first = generate({ ...await at(chat), ...wrote('Hello.') }, { session });
     (await nextAsked()).answer('Short.');
     const { round } = turnOf(await first);
-    const second = fetch(`${url}/round/${round}/1`);
+    const second = await roundOf(round, 'u')?.turn(1);
     (await nextAsked()).answer('Long enough now.');
-    assert.deepEqual([turnOf(await second).type, turnOf(await second).speaker.name], ['swipe', 'Ada']);
+    assert.deepEqual([second?.type, second?.speaker?.name], ['swipe', 'Ada']);
     const third = await nextAsked();
     assert.equal(speakerIn(third.prompt), 'Bo');
     third.answer('Short.');

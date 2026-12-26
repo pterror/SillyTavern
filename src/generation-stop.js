@@ -157,7 +157,7 @@ export function isGenerationDiscarded(entry) {
 }
 
 /**
- * Runs a reply write and tracks it in `persists`, so `discardGenerationById` waits for it.
+ * Runs a reply write and tracks it in `persists`, so `dropGeneration` waits for it.
  * @template T
  * @param {StopEntry|undefined} entry
  * @param {() => Promise<T>} run
@@ -230,26 +230,6 @@ export async function stopGenerationById(id, handle) {
 }
 
 /**
- * Cancels the generation and deletes its reply, including one stored later. 'discarding': it did not finish within
- * `STOP_WAIT_MS`; 'failed': the stored reply could not be deleted.
- * @param {string} id
- * @param {string|undefined} handle
- * @returns {Promise<{state: 'unknown'|'discarded'|'discarding'|'failed'}>}
- */
-export async function discardGenerationById(id, handle) {
-    const entry = entries.get(id);
-    if (!entry || entry.owner !== handle) {
-        return { state: 'unknown' };
-    }
-    entry.discarded = true;
-    entry.unsaved = null;
-    await halt(entry, { flush: false });
-    const timedOut = await settledInTime(entry);
-    if (!await removeDiscarded(entry)) return { state: 'failed' };
-    return { state: timedOut ? 'discarding' : 'discarded' };
-}
-
-/**
  * Deletes the reply of a discarded generation, once a write under way is over.
  * @param {StopEntry} entry
  * @returns {Promise<boolean>} false if it couldn't be deleted
@@ -269,7 +249,7 @@ async function removeDiscarded(entry) {
 }
 
 /**
- * Cancels a generation as `discardGenerationById` does, without waiting for its end.
+ * Cancels a generation and deletes its reply, including one stored later, without waiting for its end.
  * @param {StopEntry} entry
  * @returns {{ gone: Promise<unknown>, halted: Promise<void> }} `gone`: nothing of the reply is stored from then on;
  *   `halted`: the backend was told, so an abort can't end what it is asked next
@@ -279,14 +259,4 @@ export function dropGeneration(entry) {
     entry.unsaved = null;
     const halted = halt(entry, { flush: false });
     return { gone: removeDiscarded(entry), halted };
-}
-
-/**
- * @param {string} id
- * @param {string|undefined} handle
- * @returns {StopEntry|undefined}
- */
-export function generationEntryOf(id, handle) {
-    const entry = entries.get(id);
-    return entry && entry.owner === handle ? entry : undefined;
 }

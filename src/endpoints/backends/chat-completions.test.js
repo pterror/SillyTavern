@@ -559,7 +559,6 @@ async function run() {
         const settings = buildSettingsFixture();
         settings.oai_settings.custom_url = fakeBackend.url;
         settings.world_info_settings = { world_info: { globalSelect: [replyLore] } };
-        settings.extension_settings = { note: { default: 'NOTE: the lantern flickers.', defaultInterval: 1, defaultPosition: 1, defaultDepth: 0 } };
         writeAllSettings(directories, settings);
         const chatName = 'skip-wian-chat';
         await saveBranch(user.store, { avatar: ownerId }, chatName, [
@@ -568,6 +567,7 @@ async function run() {
             { name: 'User', is_user: true, mes: 'Where is the lantern?', send_date: 2, extra: {} },
         ]);
         const { branch } = await loadBranch(user.store, { avatar: ownerId }, chatName);
+        await user.store.chats.hold({ tree: await treeOf(user.store, { avatar: ownerId }), at: branch.leaf_id, set: { 'note:author': { text: 'NOTE: the lantern flickers.', depth: 0 } }, actor: { user: 'u', session: newSessionKey() } });
         try {
             const quiet = async (/** @type {object} */ extra) => postGenerate(buildTestApp(), {
                 ...await inChat(avatar), node_id: branch.leaf_id, type: 'quiet', quiet_prompt: 'Summarize.', stream: false, ...extra,

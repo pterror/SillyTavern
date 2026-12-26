@@ -143,17 +143,6 @@ export function canonicalStringify(value) {
     return JSON.stringify(value);
 }
 
-export const DEFAULT_DIGEST_BUCKET_COUNT = 256;
-
-/**
- * @param {string} id
- * @param {number} [bucketCount]
- * @returns {number}
- */
-export function bucketOf(id, bucketCount = DEFAULT_DIGEST_BUCKET_COUNT) {
-    return getStringHash(String(id)) % bucketCount;
-}
-
 /**
  * @param {object} content
  * @returns {number}
@@ -226,36 +215,9 @@ export function shallowCharacterData(character) {
  * @param {object} group
  * @returns {object}
  */
-export function groupFavFingerprint(group) {
-    return { fav: normalizeFav(group?.fav) };
-}
-
-/**
- * @param {object} group
- * @returns {object}
- */
 export function groupTagIdsFingerprint(group) {
     const tagIds = group?.tag_ids;
     return { tag_ids: Array.isArray(tagIds) && tagIds.length > 0 ? [...tagIds].sort() : null };
-}
-
-/**
- * @param {object} group
- * @returns {object} `group` without `id`, `thing`, `fav` and `tag_ids`, which have separate digests.
- */
-export function groupContentFingerprint(group) {
-    if (!group || typeof group !== 'object') return {};
-    const content = { ...group };
-    for (const key of ['id', 'thing', 'fav', 'tag_ids']) delete content[key];
-    return content;
-}
-
-/**
- * @param {object} group
- * @returns {number}
- */
-export function groupDigestFavHash(group) {
-    return contentHashOf(groupFavFingerprint(group)) % 4294967296;
 }
 
 /**
@@ -264,43 +226,6 @@ export function groupDigestFavHash(group) {
  */
 export function groupDigestTagIdsHash(group) {
     return contentHashOf(groupTagIdsFingerprint(group)) % 4294967296;
-}
-
-/**
- * @param {object} group
- * @returns {number}
- */
-export function groupDigestContentHash(group) {
-    return contentHashOf(groupContentFingerprint(group)) % 4294967296;
-}
-
-/**
- * @returns {{ hi: number, lo: number }}
- */
-export function emptyDigest() {
-    return { hi: 0, lo: 0 };
-}
-
-/**
- * @param {{ hi: number, lo: number }} digest
- * @param {string} id
- * @param {number} contentHash
- * @returns {{ hi: number, lo: number }}
- */
-export function combineDigest(digest, id, contentHash) {
-    const h = getStringHash(`${id}:${contentHash}`);
-    const lo = h % 4294967296;
-    const hi = Math.floor(h / 4294967296);
-    return { hi: (digest.hi ^ hi) >>> 0, lo: (digest.lo ^ lo) >>> 0 };
-}
-
-/**
- * @param {{ hi: number, lo: number }} a
- * @param {{ hi: number, lo: number }} b
- * @returns {boolean}
- */
-export function digestsEqual(a, b) {
-    return a.hi === b.hi && a.lo === b.lo;
 }
 
 /**

@@ -239,7 +239,6 @@ export let displayVersion = 'SillyTavern';
 
 charactersStore.onChange(() => invalidateCharactersFuseIndex());
 export const default_avatar = 'img/ai4.png';
-export const comment_avatar = 'img/quill.png';
 export const default_user_avatar = 'img/user-default.png';
 let dialogueResolve = null;
 let dialogueCloseStop = false;
@@ -454,7 +453,6 @@ export function saveCharacterField(id, formId, value, baseline) {
 }
 
 
-export let abortStatusCheck = new AbortController();
 /** @type {debounce_timeout} The debounce timeout used for chat/settings save. debounce_timeout.long: 1.000 ms */
 const DEFAULT_SAVE_EDIT_TIMEOUT = debounce_timeout.relaxed;
 
@@ -585,16 +583,6 @@ function takeNotices() {
     });
 }
 
-/**
- * @enum {number} Extension prompt types
- */
-export const extension_prompt_types = {
-    NONE: -1,
-    IN_PROMPT: 0,
-    IN_CHAT: 1,
-    BEFORE_PROMPT: 2,
-};
-
 async function getClientVersion() {
     try {
         const response = await fetch('/version');
@@ -642,16 +630,6 @@ const serverKeyHashes = {};
 function seedSettingsHashes(value, key = '') {
     const { value: hashed, skip } = settingsWithoutCharLore(key, value);
     if (!skip) seedKeyHashes(serverKeyHashes, hashed, key);
-}
-
-/**
- * Records `value` as the server's stored value at `key`, for a change the server made itself and the page mirrored.
- * @param {string} key
- * @param {unknown} value
- */
-export function settingsValueStored(key, value) {
-    seedSettingsHashes(value, key);
-    holdSavedValues({ [key]: value });
 }
 
 /**
@@ -1042,23 +1020,6 @@ function substituteNames(content) {
 }
 
 /**
- * Parses an examples string.
- * @param {string} examplesStr
- * @returns {string[]} blocks, each starting with `<START>`
- */
-export function parseMesExamples(examplesStr) {
-    if (!examplesStr || examplesStr.length === 0 || examplesStr === '<START>') {
-        return [];
-    }
-
-    if (!examplesStr.startsWith('<START>')) {
-        examplesStr = '<START>\n' + examplesStr.trim();
-    }
-
-    return examplesStr.split(/<START>/gi).slice(1).map(block => `<START>\n${block.trim()}\n`);
-}
-
-/**
  * Generates from `prompt` alone; the server formats it for the selected connection.
  * @param {string} prompt
  * @returns {Promise<string>}
@@ -1069,104 +1030,6 @@ export async function generateRaw(prompt) {
     const message = (stream ? await wholeReplyOf(stream) : data).generated?.text ?? '';
     if (!message) throw new Error('No message generated');
     return message;
-}
-
-/**
- * @typedef {object} JsonSchema
- * @property {string} name Name of the schema.
- * @property {object} value JSON schema value.
- * @property {string} [description] Description of the schema.
- * @property {boolean} [strict] If true, the schema will be used in strict mode, meaning that only the fields defined in the schema will be allowed.
- * @property {boolean} [returnInvalid] If true, a string that can't be parsed as a JSON will be returned as is, instead of an empty object.
- *
- * @typedef {object} GenerateOptions
- * @property {boolean} [force_name2] Text Completion: end the prompt with the character's name even when the template omits it.
- * @property {string} [quiet_prompt] A system instruction to use for the quiet prompt.
- * @property {boolean} [quietToLoud] Whether the system instruction should be sent in background (quiet) or a foreground (loud) mode.
- * @property {boolean} [skipWIAN] Skip adding World Info and Author's Note to the prompt.
- * @property {string} [force_avatar] Force character (by avatar) to use for the generation. Only works in groups.
- * @property {AbortSignal} [signal] Abort signal to cancel the generation. If not provided, will create a new AbortController.
- * @property {string} [quietImage] Image URL to use for the quiet prompt (defaults to empty string)
- * @property {string} [quietName] Name to use for the quiet prompt (defaults to "System:")
- * @property {number} [depth] Recursion depth for the generation. Used to prevent infinite loops in tool calls.
- * @property {JsonSchema} [jsonSchema] JSON schema to use for the structured generation. Usually requires a special instruction.
- * @property {boolean} [removeReasoning] Quiet generation returns the server's final text with the reasoning block removed.
- */
-
-/**
- * Removes all {{macros}} from a string.
- * @param {string} str String to remove macros from.
- * @returns {string} String with macros removed.
- */
-export function removeMacros(str) {
-    return (str ?? '').replace(/\{\{[\s\S]*?\}\}/gm, '').trim();
-}
-
-/**
- * Gets the maximum context token limit (the full context window size before subtracting response length).
- * @returns {number} The maximum context token limit for the current API.
- */
-export function getMaxContextTokens() {
-    if (main_api == 'kobold' || main_api == 'koboldhorde' || main_api == 'textgenerationwebui') {
-        return max_context;
-    }
-    if (main_api == 'novel') {
-        let this_max_context = Number(max_context);
-        if (nai_settings.model_novel.includes('clio')) {
-            this_max_context = Math.min(max_context, 8192);
-        }
-        // The subscription tier's limit bounds max_context itself (contextCapOf in @st/settings/model-limits).
-        if (nai_settings.model_novel.includes('kayra')) {
-            this_max_context = Math.min(max_context, 8192);
-        }
-        if (nai_settings.model_novel.includes('erato')) {
-            // subscriber limits coming soon
-            this_max_context = Math.min(max_context, 8192);
-
-            // Added special tokens and whatnot
-            this_max_context -= 10;
-        }
-        return this_max_context;
-    }
-    if (main_api == 'openai') {
-        return oai_settings.openai_max_context;
-    }
-    return 1487;
-}
-
-/**
- * Gets the maximum response token limit (the max generation/reply length).
- * @returns {number} The maximum response token limit for the current API.
- */
-export function getMaxResponseTokens() {
-    return responseLengthFor(main_api);
-}
-
-/**
- * @param {string} api
- * @returns {number}
- */
-function responseLengthFor(api) {
-    if (api == 'kobold' || api == 'koboldhorde' || api == 'textgenerationwebui' || api == 'novel') {
-        return amount_gen;
-    }
-    if (api == 'openai') {
-        return oai_settings.openai_max_tokens;
-    }
-    return 0;
-}
-
-/**
- * Gets the maximum usable prompt size for the current API.
- * @param {number|null} overrideResponseLength Optional override for the response length.
- * @returns {number} Maximum usable prompt size.
- */
-export function getMaxPromptTokens(overrideResponseLength = null) {
-    if (typeof overrideResponseLength !== 'number' || overrideResponseLength <= 0 || isNaN(overrideResponseLength)) {
-        overrideResponseLength = null;
-    }
-
-    return getMaxContextTokens() - (overrideResponseLength || getMaxResponseTokens());
 }
 
 /**
@@ -1207,11 +1070,6 @@ export async function duplicateCharacter({ character, silent = false }) {
 
     return data.character;
 }
-
-/**
- * @typedef {object} AdditionalRequestOptions
- * @property {JsonSchema} [jsonSchema]
- */
 
 function getGeneratingApi() {
     switch (main_api) {
@@ -2156,19 +2014,6 @@ async function performSave({ full }) {
             toastr.error(t`Check the server connection and reload the page to prevent data loss.`, t`Settings could not be saved`);
         }
     }
-}
-
-/**
- * Upstream API used by extensions. Both values are server-owned: `fitContext` unlocks the context past the locked
- * limit when needed. Resolves once the server has stored them.
- * @param {{ genamt?: number, max_length?: number }} preset Preset object
- * @returns {Promise<void>}
- */
-export function setGenerationParamsFromPreset(preset) {
-    return (async () => {
-        if (preset.max_length !== undefined) await newUi().settings.fitContext(Number(preset.max_length));
-        if (preset.genamt !== undefined) await newUi().settings.setValue('amount_gen', Number(preset.genamt));
-    })();
 }
 
 /**

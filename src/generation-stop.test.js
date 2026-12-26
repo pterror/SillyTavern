@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'bun:test';
 
 import {
-    closeGenerationStop, discardGenerationById, onGenerationStop, onGenerationStopFlush, openGenerationStop,
+    closeGenerationStop, dropGeneration, onGenerationStop, onGenerationStopFlush, openGenerationStop,
     recordGenerationPersisted, stopGenerationById, trackGenerationPersist,
 } from './generation-stop.js';
 
@@ -18,39 +18,34 @@ function openEntry(handle = 'u') {
     return { id, entry, response };
 }
 
-test('discard: unknown generation id finds nothing', async () => {
+test('stop: finds only the user\'s own generations', async () => {
     const { id } = openEntry('alice');
-    assert.deepEqual(await discardGenerationById(randomUUID(), 'alice'), { state: 'unknown' });
-    assert.deepEqual(await discardGenerationById(id, 'mallory'), { state: 'unknown' });
+    assert.deepEqual(await stopGenerationById(randomUUID(), 'alice'), { state: 'unknown' });
+    assert.deepEqual(await stopGenerationById(id, 'mallory'), { state: 'unknown' });
 });
 
-test('discard: aborts without flush, resolves after end', async () => {
-    const { id, entry, response } = openEntry();
+test('drop: aborts without flush', async () => {
+    const { entry, response } = openEntry();
     const calls = [];
-    onGenerationStopFlush(response, () => calls.push('flush'));
-    onGenerationStop(response, () => {
-        calls.push('abort');
-        setTimeout(() => closeGenerationStop(entry), 20);
-    });
-    const discard = await discardGenerationById(id, 'u');
-    assert.deepEqual(discard, { state: 'discarded' });
+    onGenerationStopFlush(response, () => { calls.push('flush'); });
+    onGenerationStop(response, () => { calls.push('abort'); });
+    await dropGeneration(entry).halted;
     assert.deepEqual(calls, ['abort']);
-    assert.equal(entry.done, true);
 });
 
-test('discard: removes an already stored reply once', async () => {
-    const { id, entry } = openEntry();
+test('drop: removes an already stored reply once', async () => {
+    const { entry } = openEntry();
     let removed = 0;
     recordGenerationPersisted(entry, { mes: 'Hi', node_id: 'n1' }, async () => { removed++; });
     closeGenerationStop(entry);
-    assert.deepEqual(await discardGenerationById(id, 'u'), { state: 'discarded' });
-    assert.deepEqual(await discardGenerationById(id, 'u'), { state: 'discarded' });
+    await dropGeneration(entry).gone;
+    await dropGeneration(entry).gone;
     assert.equal(removed, 1);
     assert.equal(entry.persisted, null);
 });
 
-test('discard: waits for an in-flight store', async () => {
-    const { id, entry } = openEntry();
+test('drop: waits for an in-flight store', async () => {
+    const { entry } = openEntry();
     /** @type {() => void} */
     let finishStoring = () => {};
     const order = [];
@@ -58,50 +53,38 @@ test('discard: waits for an in-flight store', async () => {
         finishStoring = () => { order.push('stored'); resolve(undefined); };
     }));
     closeGenerationStop(entry);
-    const discarding = discardGenerationById(id, 'u').then(result => { order.push('discarded'); return result; });
+    const dropping = dropGeneration(entry).gone.then(() => order.push('dropped'));
     await new Promise(resolve => setTimeout(resolve, 20));
     assert.deepEqual(order, []);
     finishStoring();
     await storing;
-    assert.deepEqual(await discarding, { state: 'discarded' });
-    assert.deepEqual(order, ['stored', 'discarded']);
+    await dropping;
+    assert.deepEqual(order, ['stored', 'dropped']);
 });
 
-test('stop racing discard: no stored reply in either order', async () => {
-    for (const first of ['stop', 'discard']) {
+test('stop racing drop: no stored reply in either order', async () => {
+    for (const first of ['stop', 'drop']) {
         const { id, entry, response } = openEntry();
         onGenerationStop(response, () => {
             recordGenerationPersisted(entry, { mes: 'Part', node_id: 'n2' }, async () => {});
             setTimeout(() => closeGenerationStop(entry), 10);
         });
-        const [a, b] = first === 'stop'
-            ? [stopGenerationById(id, 'u'), discardGenerationById(id, 'u')]
-            : [discardGenerationById(id, 'u'), stopGenerationById(id, 'u')];
-        const [stop, discard] = first === 'stop' ? [await a, await b] : [await b, await a];
-        assert.deepEqual(stop, { state: 'discarded', reply: null }, `${first} first: stop result`);
-        assert.deepEqual(discard, { state: 'discarded' }, `${first} first: discard result`);
+        const early = first === 'stop' ? stopGenerationById(id, 'u') : null;
+        const { gone } = dropGeneration(entry);
+        const stop = await (early ?? stopGenerationById(id, 'u'));
+        await gone;
+        assert.deepEqual(stop, { state: 'discarded', reply: null }, `${first} first`);
     }
 });
 
-test('discard: no retry of a failed reply store', async () => {
-    const { retryGenerationStore } = await import('./endpoints/generation.js');
-    const { id, entry } = openEntry();
-    let retried = false;
-    entry.unsaved = /** @type {any} */ ({ pending: { get chat() { retried = true; return null; } }, text: 'Hi', reason: 'x', warning: {} });
-    closeGenerationStop(entry);
-    assert.deepEqual(await discardGenerationById(id, 'u'), { state: 'discarded' });
-    assert.deepEqual(await retryGenerationStore(id, 'u'), { state: 'unknown' });
-    assert.equal(retried, false);
-});
-
-test('discard: reports a stored reply it cannot remove', async () => {
-    const { id, entry } = openEntry();
+test('drop: reports a stored reply it cannot remove', async () => {
+    const { entry } = openEntry();
     recordGenerationPersisted(entry, { mes: 'Hi', node_id: 'n3' }, async () => { throw new Error('store is closed'); });
     closeGenerationStop(entry);
     const errors = console.error;
     console.error = () => {};
     try {
-        assert.deepEqual(await discardGenerationById(id, 'u'), { state: 'failed' });
+        assert.equal(await dropGeneration(entry).gone, false);
     } finally {
         console.error = errors;
     }

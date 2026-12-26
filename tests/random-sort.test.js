@@ -4,7 +4,6 @@ import {
     mintRandomSortSeed,
     getRandomSortSeed,
     rerollRandomSortSeed,
-    compareByRandomSeed,
 } from '../public/scripts/random-sort.js';
 
 function makeStorage(initial = {}) {
@@ -62,30 +61,5 @@ describe('rerollRandomSortSeed', () => {
         const before = getRandomSortSeed(storage);
         const after = rerollRandomSortSeed(storage);
         expect(after).not.toBe(before);
-    });
-});
-
-describe('compareByRandomSeed', () => {
-    const keys = ['character.a', 'character.b', 'character.c', 'character.d', 'group.1', 'group.2'];
-
-    test('gives a stable order for one seed', () => {
-        const seed = 999;
-        const order1 = [...keys].sort((a, b) => compareByRandomSeed(a, b, seed));
-        const order2 = [...keys].sort((a, b) => compareByRandomSeed(a, b, seed));
-        expect(order1).toEqual(order2);
-    });
-
-    test('gives a different order for a different seed', () => {
-        const orderA = [...keys].sort((a, b) => compareByRandomSeed(a, b, 1));
-        const orderB = [...keys].sort((a, b) => compareByRandomSeed(a, b, 2));
-        expect(orderA).not.toEqual(orderB);
-    });
-
-    test('keeps the relative order of a narrowed set', () => {
-        const seed = 424242;
-        const fullOrder = [...keys].sort((a, b) => compareByRandomSeed(a, b, seed));
-        const narrowed = keys.filter(k => k !== 'character.b' && k !== 'group.1');
-        const narrowedOrder = [...narrowed].sort((a, b) => compareByRandomSeed(a, b, seed));
-        expect(narrowedOrder).toEqual(fullOrder.filter(k => narrowed.includes(k)));
     });
 });

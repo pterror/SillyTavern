@@ -38,21 +38,8 @@ const ROLES = Object.freeze({
 /** @type {Readonly<Note>} */
 const DEFAULTS = Object.freeze({ text: '', position: 'after', depth: 4, role: 'system', scan: false, every: 1 });
 
-/**
- * Upstream's settings of the author's note: `extension_settings.note`
- * @typedef {object} DefaultNote
- * @property {string} [default]
- * @property {number} [defaultDepth]
- * @property {number} [defaultInterval]
- * @property {number} [defaultPosition]
- * @property {number} [defaultRole]
- * @property {boolean} [allowWIScan]
- * @property {{ name: string, prompt: string, useChara: boolean, position?: number }[]} [chara] by avatar
- */
-
-/** How a character's own note goes with the author's note, by its `position`; any other replaces it. */
-const BEFORE_AUTHORS = 1;
-const AFTER_AUTHORS = 2;
+/** @type {Readonly<Note>} */
+const AUTHORS_DEFAULTS = Object.freeze({ ...DEFAULTS, position: 'chat' });
 
 /**
  * @param {Readonly<Record<string, number>>} names
@@ -92,17 +79,6 @@ export async function notesHeld(store, point) {
 }
 
 /**
- * @param {DefaultNote} settings
- * @returns {Note}
- */
-function defaultNote({ default: text, defaultDepth, defaultInterval, defaultPosition, defaultRole, allowWIScan }) {
-    return {
-        ...DEFAULTS, position: 'chat',
-        ...stated({ text, depth: defaultDepth, every: defaultInterval, position: nameOf(POSITIONS, defaultPosition), role: nameOf(ROLES, defaultRole), scan: allowWIScan }),
-    };
-}
-
-/**
  * @param {Note} note
  * @param {number} written user messages in the chat
  */
@@ -118,24 +94,15 @@ const isDue = ({ every, off, filter }, written) => !off && !filter && every > 0 
 
 /**
  * @param {Record<string, Partial<Note>>} notes from `notesHeld`
- * @param {object} of
- * @param {DefaultNote} of.defaults
- * @param {{ is_user?: boolean }[]} of.chat
- * @param {string | null} [of.avatar] whose own note goes with the author's note
+ * @param {{ is_user?: boolean }[]} chat
  * @returns {NotesInPrompt}
  */
-export function notesInPrompt(notes, { defaults, chat, avatar = null }) {
+export function notesInPrompt(notes, chat) {
     const written = chat.filter(message => message.is_user).length;
     const injection = (/** @type {Note} */ { text, position, depth, role, scan }) => ({ value: text, position: POSITIONS[position], depth, scan, role: ROLES[role] });
 
     const { [AUTHORS_NOTE]: held, ...others } = notes;
-    const authors = { ...defaultNote(defaults), ...held };
-    const own = avatar === null ? undefined : defaults.chara?.find(each => each.name === avatar && each.useChara);
-    if (own) {
-        if (own.position === BEFORE_AUTHORS) authors.text = `${own.prompt}\n${authors.text}`;
-        else if (own.position === AFTER_AUTHORS) authors.text = `${authors.text}\n${own.prompt}`;
-        else authors.text = own.prompt;
-    }
+    const authors = { ...AUTHORS_DEFAULTS, ...held };
     const authorsNote = isDue(authors, written) ? injection(authors) : null;
     const injections = Object.fromEntries(Object.entries(others).flatMap(([id, partial]) => {
         const note = { ...DEFAULTS, ...partial };

@@ -8,7 +8,6 @@ import express from 'express';
 
 import { NO_HISTORY } from '../chat-refusals.js';
 import { chatContext } from '../chat-request.js';
-import { sentDamaged } from '../damaged.js';
 import { readForeignChats } from '../foreign-chats.js';
 import { TYPE } from '../library-codes.js';
 import { presentAt } from '../present.js';
@@ -16,7 +15,7 @@ import { readReasoningFormat, splitImportedReasoning } from '../reply-reasoning.
 import { requireSessionHeader, sessionHeaderOf } from '../request-session.js';
 import { idIn, settingsContextOf } from '../settings-reads.js';
 import { tabs, uiUser } from '../ui-wiring.js';
-import { importUpstreamChat, upstreamChat } from '../upstream-chat.js';
+import { importUpstreamChat } from '../upstream-chat.js';
 import { requestStore } from '../user-stores.js';
 
 export const router = express.Router();
@@ -84,27 +83,6 @@ router.post('/import', async function (request, response) {
     } catch (error) {
         if (error instanceof SyntaxError) return response.status(400).send({ error: 'Not a chat file.' });
         console.error('Chat import failed:', error);
-        return response.sendStatus(500);
-    }
-});
-
-/**
- * The line of `history` that ends at `node_id` as a file: `format` `jsonl` in upstream's form, or `txt` with who says
- * what, without messages hidden from prompts.
- */
-router.post('/export', async function (request, response) {
-    try {
-        const { history, node_id: nodeId, format } = request.body ?? {};
-        const chat = await chatContext(request, history);
-        const at = chat && typeof nodeId === 'string' ? (await chat.store.chats.messageOf(chat.tree, nodeId))?.id : undefined;
-        const lines = chat && at !== undefined ? await upstreamChat(chat.store, { tree: chat.tree, at }) : null;
-        if (!lines) return response.status(404).send({ error: 'Could not find the messages to export.' });
-        if (format === 'jsonl') return response.type('application/jsonl').send(lines.map(line => JSON.stringify(line)).join('\n'));
-        const said = lines.slice(1).filter(({ is_system: isHidden, mes }) => !isHidden && mes);
-        return response.type('text/plain').send(said.map(({ name, mes }) => `${name}: ${String(mes).replace(/\r?\n/g, '\n')}\n\n`).join(''));
-    } catch (error) {
-        if (await sentDamaged(response, error, 'The chat wasn\'t exported.')) return;
-        console.error('Chat export failed:', error);
         return response.sendStatus(500);
     }
 });

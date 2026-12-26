@@ -80,8 +80,8 @@ test.describe('character row with an uncached tag', () => {
             && request.postDataJSON()?.ids?.includes('uncached'));
         await openCharactersPage(page);
         await page.evaluate(async () => {
-            const { printCharacters } = await import('./scripts/character-list.js');
-            await printCharacters(true);
+            const { printCharactersDebounced } = await import('./scripts/character-list.js');
+            printCharactersDebounced();
         });
         await byIdsRequest;
         const row = page.locator(`.characters-page-rows .character_select[data-avatar="${avatar}"]`);
@@ -98,8 +98,8 @@ test.describe('uncached character row', () => {
 
         await openCharactersPage(page);
         await page.evaluate(async () => {
-            const { printCharacters } = await import('./scripts/character-list.js');
-            await printCharacters(true);
+            const { printCharactersDebounced } = await import('./scripts/character-list.js');
+            printCharactersDebounced();
         });
         const row = page.locator(`.characters-page-rows .character_select[data-avatar="${avatar}"]`);
         await expect(row).toBeVisible();
