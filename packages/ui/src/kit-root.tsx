@@ -3,8 +3,8 @@ import { KitProvider, SyntaxProvider } from '@st/kit/host';
 import type { Kit, Syntaxes } from '@st/kit/host';
 import kitStyle from '@st/kit/style.css?inline';
 import type { Commands } from '@st/page/commands';
+import type { Translation } from '@st/page/translation';
 import { PersonaPicker } from '@st/personas/page';
-import type { Text } from '@st/protocol/text';
 import { fromWire } from '@st/protocol/text-wire';
 import { EditorsProvider, LayoutEditor, TokenPreviewProvider } from '@st/settings/page';
 import type { Editors } from '@st/settings/page';
@@ -32,20 +32,16 @@ const EDITORS: Editors = {
 
 export const editorOf = (editor: keyof Editors) => EDITORS[editor] ?? null;
 
-/** The kit's context from old code's translator and command registry. */
+/** The kit's context from the user's language and the command registry. */
 export function kitOf(
     commands: Commands,
-    t: (text: string | Text) => string,
-    locale: string,
-    drawers: Pick<Kit, 'userText' | 'userTextEditor' | 'editKeys' | 'date' | 'iconsOnly'> = {},
+    { language, translate }: Translation,
+    drawers: Pick<Kit, 'userText' | 'userTextEditor' | 'editKeys' | 'iconsOnly'>,
 ): Kit {
     return {
         ...drawers,
-        translate: (key) => {
-            const translated = t(key);
-            return translated === key ? undefined : translated;
-        },
-        locale,
+        translate,
+        locale: language,
         keys: () => undefined,
         command: (id) => {
             const command = commands.all().find((each) => each.id === id);

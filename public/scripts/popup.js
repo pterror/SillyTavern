@@ -960,6 +960,12 @@ export function fixToastrForDialogs() {
     raiseToasts();
 }
 
+/** Keeps toasts clear of the new page's notices, which are at the same edge. */
+const noticesSize = new ResizeObserver(([{ target }]) => {
+    document.documentElement.style.setProperty('--noticesHeight', `${/** @type {HTMLElement} */ (target).offsetHeight}px`);
+});
+export const followNotices = () => noticesSize.observe(document.querySelector('[data-kit="notices"]'));
+
 /** Re-shows `#toast-container` as a manual popover so it stacks above the current top layer; hidden while empty. */
 export function raiseToasts() {
     const container = document.getElementById('toast-container');

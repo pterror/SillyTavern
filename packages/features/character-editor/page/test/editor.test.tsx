@@ -9,6 +9,7 @@ import type { Client } from '@st/page/client';
 import { createCommands } from '@st/page/commands';
 import { TabProvider, UiProvider } from '@st/page/context';
 import { createFocusActions } from '@st/page/focus-actions';
+import { createNotices } from '@st/page/notices';
 import { data } from '@st/protocol/test-data';
 import { text, textString } from '@st/protocol/text';
 import type { Text } from '@st/protocol/text';
@@ -110,7 +111,15 @@ function mount(
     const dispose = render(
         () => (
             <KitProvider value={kit}>
-                <UiProvider value={{ client, commands, focusActions: createFocusActions(commands, t), t }}>
+                <UiProvider
+                    value={{
+                        client,
+                        commands,
+                        focusActions: createFocusActions(commands, t),
+                        notices: createNotices().notices,
+                        t,
+                    }}
+                >
                     <TabProvider
                         value={{
                             id: 'character',

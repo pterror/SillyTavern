@@ -1,10 +1,7 @@
 import { start } from '/ui/entry.js';
 import { newUi, newUiStarted, setNewUi } from './new-ui-page.js';
-import { act, attachNewPage, followChatTab, homeSession, sessionHeaderValue } from './tab-session.js';
-import { t, translate } from './i18n.js';
-import { isText, textString } from '../../packages/protocol/src/text.js';
-import { recentHistoryOldPage } from './recent-history.js';
-import { knownUserHandle } from './user.js';
+import { t } from './i18n.js';
+import { connected } from './request-headers.js';
 import { copyText, ensureImageFormatSupported } from './utils.js';
 import { countWithConnection, getTokenizerState } from './tokenizers.js';
 import { applyServerGreetings, getRequestHeaders, name1, uncoverSheld } from '../script.js';
@@ -20,19 +17,9 @@ import { attachmentRefusal, storeAttachment } from './chats.js';
 import { sendGeneration, wholeReplyOf } from './generation-request.js';
 import { schemaOf } from './setting-schemas.js';
 
-/** @type {string | null} Last `sessionHeaderValue()` seen by `chatTabChanged`. */
-let oldSession = null;
-
 /** @type {import('/ui/entry.js').StartOptions['tabs']} */
 const tabsOldPage = {
-    failed: message => toastr.warning(message),
     shown: uncoverSheld,
-    chatTabChanged() {
-        const now = sessionHeaderValue();
-        if (now === oldSession) return;
-        oldSession = now;
-        if (newUiStarted()) void newUi().oldSessionMoved();
-    },
     released: session => forgetViewSession(session),
 };
 
@@ -40,10 +27,6 @@ const tabsOldPage = {
 const swipesOldPage = {
     tokenizer: getTokenizerState,
     confirmRemove: confirmsDelete,
-    async copy(copied) {
-        await copyText(copied);
-        toastr.info(t`Copied!`, '', { timeOut: 2000 });
-    },
     greetingsChanged: card => applyServerGreetings(card.avatar, card),
 };
 
@@ -125,17 +108,12 @@ export function startNewUi({ messages, settingsStored, worldbuilding, presets, t
         if (!found) throw new Error(`startNewUi: missing container #${id}`);
         return found;
     };
-    const started = start({
+    const started = start(connected, {
         presets,
         tagManager,
-        act,
-        home: homeSession,
-        account: knownUserHandle(),
-        oldSession: sessionHeaderValue,
         tabs: tabsOldPage,
         characters: charactersPage,
         characterEditor: characterEditorPage,
-        t: (text, key) => (isText(text) ? textString(text, { translate: (textKey) => translate(textKey) }) : translate(text, key ?? null)),
         chats: {
             query, post, importFile, attach, copy: copyText, sendsOnEnter: shouldSendOnEnter, suggesting: messages.suggesting, settingsStored, cardStyles: messages.cardStyles,
             async generated(body) {
@@ -154,7 +132,6 @@ export function startNewUi({ messages, settingsStored, worldbuilding, presets, t
             return message ? messages.editor(host, editing, message, nameValues) : userTextEditor(host, editing);
         },
         worldbuilding,
-        recentHistory: recentHistoryOldPage,
         characterDeletion: characterDeletionOldPage,
         personas: {
             async create(name, image) {
@@ -187,11 +164,7 @@ export function startNewUi({ messages, settingsStored, worldbuilding, presets, t
             pageTabs: element('page_tabs'),
         },
     });
-    oldSession = sessionHeaderValue();
-    followChatTab(() => started.tabs.chatSession());
     setNewUi(started);
-    const page = started;
-    attachNewPage({ views: push => page.receive(push), connected: () => void page.reconnected() });
     return started;
 }
 

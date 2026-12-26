@@ -13,7 +13,7 @@ export { nameOf, press, settle, type } from '../src/testing.ts';
 export function mount(
     draw: () => JSX.Element,
     commands: Readonly<Record<string, KitCommand>> = {},
-    services: Pick<Kit, 'userText' | 'userTextEditor' | 'date' | 'iconsOnly'> = {},
+    services: Pick<Kit, 'userText' | 'userTextEditor' | 'iconsOnly'> = {},
 ) {
     const host = document.createElement('div');
     document.body.append(host);

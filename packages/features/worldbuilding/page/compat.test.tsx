@@ -42,7 +42,6 @@ function drawTab(compat: ReturnType<typeof worldbuildingCompat>, tab: Client, ac
                     <Worldbuilding
                         asked={compat.asked}
                         took={compat.took}
-                        notify={() => {}}
                         activationSettings={() => null}
                         text={testTextPorts}
                     />
@@ -72,7 +71,7 @@ test('a tab drawn before its open is answered shows what it was opened for, and 
             answer = resolve;
         });
     const compat = createRoot(() =>
-        worldbuildingCompat(oldClient, openPage, { notify: () => {}, text: testTextPorts }),
+        worldbuildingCompat(oldClient, openPage, { failed: () => {}, text: testTextPorts }),
     );
     const opening = compat.openCharacterBook('42');
     const drawn = drawTab(compat, tab);
@@ -97,7 +96,7 @@ test('a tab nobody asked anything of shows the last world', () => {
         return { ok: true };
     });
     const compat = createRoot(() =>
-        worldbuildingCompat(oldClient, async () => ({ client: tab }), { notify: () => {}, text: testTextPorts }),
+        worldbuildingCompat(oldClient, async () => ({ client: tab }), { failed: () => {}, text: testTextPorts }),
     );
     const drawn = drawTab(compat, tab);
     try {
@@ -114,12 +113,12 @@ test('a tab nobody asked anything of shows the last world', () => {
 });
 
 test('an open the tabs refuse is told, and shows nothing', async () => {
-    const notify = vi.fn();
+    const failed = vi.fn();
     const compat = createRoot(() =>
-        worldbuildingCompat(oldClient, async () => ({ error: 'No such page' }), { notify, text: testTextPorts }),
+        worldbuildingCompat(oldClient, async () => ({ error: 'No such page' }), { failed, text: testTextPorts }),
     );
     await compat.openWorld('Coast');
-    expect(notify).toHaveBeenCalledWith('No such page');
+    expect(failed).toHaveBeenCalledWith('No such page');
 });
 
 test('a hidden tab that resizes sends no viewport, and sends it once shown', async () => {
@@ -161,7 +160,7 @@ test('a hidden tab that resizes sends no viewport, and sends it once shown', asy
     }, views);
     const [active, setActive] = createSignal(true);
     const compat = createRoot(() =>
-        worldbuildingCompat(oldClient, async () => ({ client: tab }), { notify: () => {}, text: testTextPorts }),
+        worldbuildingCompat(oldClient, async () => ({ client: tab }), { failed: () => {}, text: testTextPorts }),
     );
     const drawn = drawTab(compat, tab, active);
     try {

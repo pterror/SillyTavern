@@ -466,7 +466,7 @@ test.describe('charactersPageList page and scroll on background refresh', () => 
 });
 
 test.describe('connection lost', () => {
-    const waitingNotice = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#toast-container .toast-warning .toast-message', { hasText: 'Not connected to the server. Retrying...' });
+    const waitingNotice = (/** @type {import('@playwright/test').Page} */ page) => page.locator('[data-kit="notices"]', { hasText: 'Not connected to the server. Trying again…' });
 
     test('tries again with growing pauses, says so after 10s, and reads what it missed', async ({ page }) => {
         test.setTimeout(90000);
@@ -499,8 +499,8 @@ test.describe('connection lost', () => {
         await testSetup.awaitST({ page });
         between.down = true;
         between.cut();
-        const notice = page.locator('#toast-container .toast-error .toast-message');
-        await expect(notice).toHaveText('The proxy in front of the server blocks WebSocket connections. Set it to pass on the "Upgrade" header (see docs/proxy.md).', { timeout: 15000 });
+        const notice = page.locator('[data-kit="notices"] [data-kit="status"]');
+        await expect(notice).toHaveText('The proxy in front of the server blocks WebSocket connections. Set it to pass on the “Upgrade” header (see docs/proxy.md).', { timeout: 15000 });
         between.down = false;
         await expect(notice).toHaveCount(0, { timeout: 15000 });
     });
@@ -509,8 +509,8 @@ test.describe('connection lost', () => {
         const between = await betweenConnection(page);
         between.down = true;
         await page.goto('/');
-        const notice = page.locator('#toast-container .toast-error .toast-message');
-        await expect(notice).toContainText('Set it to pass on the "Upgrade" header', { timeout: 15000 });
+        const notice = page.locator('[data-kit="notices"] [data-kit="status"]');
+        await expect(notice).toContainText('Set it to pass on the “Upgrade” header', { timeout: 15000 });
         between.down = false;
         await expect(notice).toHaveCount(0, { timeout: 40000 });
     });
@@ -532,8 +532,8 @@ test.describe('connection lost', () => {
             return false;
         };
         const answer = await page.evaluate(async () => {
-            const { act, homeSession } = await import('/scripts/tab-session.js');
-            return act(homeSession(), 'worldbuilding.createWorld', { name: 'Once', overview: { layout: { regionsByNestingLevel: [], cardTextCharacters: 0 }, ahead: 1 } });
+            const { connected } = await import('/scripts/request-headers.js');
+            return connected.session.act(connected.session.home(), 'worldbuilding.createWorld', { name: 'Once', overview: { layout: { regionsByNestingLevel: [], cardTextCharacters: 0 }, ahead: 1 } });
         });
         expect(answer.ok).toBe(true);
         expect(lost).toHaveLength(1);

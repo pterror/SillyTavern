@@ -758,6 +758,68 @@
         animation: st-spin 1s linear infinite;
     }
 
+    /* Over everything, at the edge the user chose. */
+    [data-kit='notices'] {
+        position: fixed;
+        inset: 0 0 auto;
+        margin: 0;
+        margin-inline: auto;
+        display: flex;
+        flex-direction: column;
+        gap: var(--st-space-2);
+        inline-size: min(28rem, 100vw);
+        max-block-size: 60vh;
+        padding: var(--st-space-2);
+        overflow: auto;
+        border: none;
+        background: none;
+        box-shadow: none;
+        backdrop-filter: none;
+        pointer-events: none;
+    }
+
+    [data-kit='notices']:not(:popover-open) {
+        display: none;
+    }
+
+    [data-kit='notices'][data-place^='bottom'] {
+        inset: auto 0 0;
+    }
+
+    [data-kit='notices'][data-place$='left'] {
+        margin-inline: 0 auto;
+    }
+
+    [data-kit='notices'][data-place$='right'] {
+        margin-inline: auto 0;
+    }
+
+    [data-kit='notices'] > [data-part='notice'] {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: var(--st-space-2);
+        padding: var(--st-space-2);
+        border: var(--st-hairline) solid var(--st-border);
+        border-radius: var(--st-popup-radius);
+        background: var(--st-raised);
+        box-shadow: 0 0 var(--st-space-2) var(--st-shadow);
+        backdrop-filter: blur(var(--st-blur));
+        pointer-events: auto;
+    }
+
+    [data-kit='notices'] [data-kit='status'] {
+        flex: 1;
+    }
+
+    [data-kit='notices'] [data-kit='status'] > [data-part='text'] {
+        flex: 1;
+        color: var(--st-text);
+        overflow-wrap: anywhere;
+        /* Several failures come one to a line. */
+        white-space: pre-line;
+    }
+
     [data-kit='help'] [data-part='content'] {
         max-inline-size: min(40ch, 90vw);
         padding: var(--st-space-2);

@@ -1,18 +1,12 @@
 import { registerDebugFunction } from './power-user.js';
-import { fetchAsset } from './asset-url.js';
 
-const storageKey = 'language';
-const overrideLanguage = localStorage.getItem(storageKey);
-const localeFile = String(overrideLanguage || navigator.language || navigator.userLanguage || 'en').toLowerCase();
-var langs;
-// Don't change to let/const! It will break module loading.
-// eslint-disable-next-line prefer-const
-var localeData;
+/** @type {import('/ui/entry.js').Connected['translation'] | null} */
+let translation = null;
 
 /** @type {Set<string>|null} Array of translations keys if they should be tracked - if not tracked then null */
 let trackMissingDynamicTranslate = null;
 
-export const getCurrentLocale = () => localeFile;
+export const getCurrentLocale = () => translation.language;
 
 /**
  * An observer that will check if any new i18n elements are added to the document
@@ -81,46 +75,11 @@ export function translate(text, key = null) {
         console.trace('WARN: No translation key provided');
         return '';
     }
-    if (trackMissingDynamicTranslate && localeData && !Object.hasOwn(localeData, translationKey)) {
+    const translated = translation?.translate(translationKey);
+    if (trackMissingDynamicTranslate && translated === undefined) {
         trackMissingDynamicTranslate.add(translationKey);
     }
-    return localeData?.[translationKey] || text;
-}
-
-/**
- * Fetches the locale data for the given language.
- * @param {string} language Language code
- * @returns {Promise<Record<string, string>>} Locale data
- */
-async function getLocaleData(language) {
-    let supportedLang = findLang(language);
-    if (!supportedLang) {
-        return {};
-    }
-
-    const data = await fetchAsset(`./locales/${language}.json`).then(response => {
-        console.log(`Loading locale data from ./locales/${language}.json`);
-        if (!response.ok) {
-            return {};
-        }
-        return response.json();
-    });
-
-    return data;
-}
-
-/**
- * Gets a language object for the given language code.
- * @param {string} language Language code
- */
-function findLang(language) {
-    const supportedLang = langs.find(x => x.lang === language);
-
-    const isEn = language.startsWith('en'); // includes 'en', and more specific locales like 'en-us', 'en-au', etc
-    if (!supportedLang && !isEn) {
-        console.warn(`Unsupported language: ${language}`);
-    }
-    return supportedLang;
+    return translated ?? text;
 }
 
 /**
@@ -132,27 +91,22 @@ function translateElement(element) {
     for (const key of keys) {
         const attributeMatch = key.match(/\[(\S+)\](.+)/); // [attribute]key
         if (attributeMatch) { // attribute-tagged key
-            const localizedValue = localeData?.[attributeMatch[2]];
-            if (localizedValue || localizedValue === '') {
+            const localizedValue = translation.translate(attributeMatch[2]);
+            if (localizedValue !== undefined) {
                 element.setAttribute(attributeMatch[1], localizedValue);
             }
         } else { // No attribute tag, treat as 'text'
-            const localizedValue = localeData?.[key];
-            if (localizedValue || localizedValue === '') {
+            const localizedValue = translation.translate(key);
+            if (localizedValue !== undefined) {
                 element.textContent = localizedValue;
             }
         }
     }
 }
 
-/**
- * Checks if the given locale is supported and not English.
- * @param {string} [locale=null] The locale to check (defaults to the current locale)
- * @returns {boolean} True if the locale is not English and supported
- */
-function isSupportedNonEnglish(locale = null) {
-    const lang = locale || localeFile;
-    return lang && lang != 'en' && findLang(lang);
+/** @returns {boolean} whether there are words for the user's language */
+function isSupportedNonEnglish() {
+    return translation.languages().some(({ lang }) => lang === translation.language);
 }
 
 async function getMissingTranslations() {
@@ -160,14 +114,14 @@ async function getMissingTranslations() {
     const missingData = [];
 
     if (trackMissingDynamicTranslate) {
-        missingData.push(...Array.from(trackMissingDynamicTranslate).map(key => ({ key, language: localeFile, value: key })));
+        missingData.push(...Array.from(trackMissingDynamicTranslate).map(key => ({ key, language: translation.language, value: key })));
     }
 
     // Determine locales to search for untranslated strings
-    const langsToProcess = isSupportedNonEnglish() ? [findLang(localeFile)] : langs;
+    const langsToProcess = translation.languages().filter(({ lang }) => !isSupportedNonEnglish() || lang === translation.language);
 
     for (const language of langsToProcess) {
-        const localeData = await getLocaleData(language.lang);
+        const localeData = await translation.wordsOf(language.lang);
         $(document).find('[data-i18n]').each(function () {
             const keys = $(this).data('i18n').split(';'); // Multi-key entries are ; delimited
             for (const key of keys) {
@@ -219,7 +173,7 @@ async function getMissingTranslations() {
  * @returns {Document|string} Translated root, in the same format as the input (Document or HTML string)
  */
 export function applyLocale(root = document) {
-    if (!localeData || Object.keys(localeData).length === 0) {
+    if (!isSupportedNonEnglish()) {
         return root;
     }
 
@@ -237,35 +191,26 @@ export function applyLocale(root = document) {
 
 function addLanguagesToDropdown() {
     const uiLanguageSelects = $('#ui_language_select, #onboarding_ui_language_select');
-    for (const langObj of langs) { // Set the value to the language code
+    for (const langObj of translation.languages()) { // Set the value to the language code
         const option = document.createElement('option');
         option.value = langObj.lang; // Set the value to the language code
         option.innerText = langObj.display; // Set the display text to the language name
         uiLanguageSelects.append(option);
     }
 
-    const selectedLanguage = localStorage.getItem(storageKey);
-    if (selectedLanguage) {
-        uiLanguageSelects.val(selectedLanguage);
+    if (translation.chosen) {
+        uiLanguageSelects.val(translation.chosen);
     }
 }
 
-export async function initLocales() {
-    langs = await fetchAsset('/locales/lang.json').then(response => response.json());
-    localeData = await getLocaleData(localeFile);
-    document.documentElement.lang = localeFile;
+/** @param {import('/ui/entry.js').Connected['translation']} opened */
+export function initLocales(opened) {
+    translation = opened;
     applyLocale();
     addLanguagesToDropdown();
 
     $('#ui_language_select, #onboarding_ui_language_select').on('change', async function () {
-        const language = String($(this).val());
-
-        if (language) {
-            localStorage.setItem(storageKey, language);
-        } else {
-            localStorage.removeItem(storageKey);
-        }
-
+        translation.choose(String($(this).val()) || null);
         location.reload();
     });
 

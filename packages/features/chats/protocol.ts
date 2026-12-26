@@ -258,7 +258,7 @@ export type Message = {
     hidden: boolean;
     text: Data;
     title?: Data;
-    date: string | number | null;
+    date: number | null;
     index: number;
     count: number;
     bookmarks: Data[];

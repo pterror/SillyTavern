@@ -29,7 +29,7 @@ export type Swipe = {
     name: string;
     isUser: boolean;
     isSystem: boolean;
-    date: string | number | null;
+    date: number | null;
     /** Name macro values used by the text. */
     macros?: MacroValues;
     authorship?: Authorship | null;

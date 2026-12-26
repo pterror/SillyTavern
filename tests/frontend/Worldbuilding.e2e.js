@@ -163,7 +163,7 @@ test.describe('worlds page', () => {
         await openEntry(page, 'The Tidegate');
         await pane(page).getByRole('button', { name: 'More' }).click();
         await pane(page).getByRole('menuitem', { name: 'Delete', exact: true }).click();
-        const said = page.locator('#toast-container .toast', { hasText: 'Deleted The Tidegate' });
+        const said = page.locator('[data-kit="notices"]', { hasText: 'Deleted The Tidegate' });
         await expect(pane(page).locator('.wb-landing-meta')).toContainText('3 entries');
         await expect(pane(page).locator('.wb-name-suggestion', { hasText: 'Deleted' })).toHaveCount(0);
         await said.getByRole('button', { name: 'Undo' }).click();

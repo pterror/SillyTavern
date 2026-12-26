@@ -115,15 +115,3 @@ test('TreeGrid expands a branch by Right, showing its children, and opens a row�
     await vi.waitFor(() => expect(cells(rows()[0]!)[1]!.getAttribute('aria-expanded')).toBe('true'));
     expect([...host.querySelectorAll('[role=menuitem]')].map(nameOf)).toEqual(['Rename']);
 });
-
-test('DateTime words a date in the root’s date format, else the locale’s', () => {
-    const at = Date.UTC(2026, 0, 2, 3, 4);
-    const formatted = mount(() => <DateTime at={at} />, {}, { date: (when) => `on ${String(when)}` });
-    cleanups.push(formatted.dispose);
-    const time = formatted.host.querySelector('time')!;
-    expect(time.textContent).toBe(`on ${at}`);
-    expect(time.getAttribute('datetime')).toBe('2026-01-02T03:04:00.000Z');
-    const plain = mount(() => <DateTime at="2026-01-02T03:04:00.000Z" />);
-    cleanups.push(plain.dispose);
-    expect(plain.host.querySelector('time')!.textContent).toContain('2026');
-});

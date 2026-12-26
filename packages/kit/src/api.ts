@@ -705,8 +705,8 @@ export type AvatarProps = CssName & { label: Text; of: Images; animated: boolean
 export type FactsProps = { facts: readonly Fact[] };
 /** `at`: milliseconds since the epoch. */
 export type RelativeTimeProps = { at: number };
-/** `at`: milliseconds since the epoch, or a date as stored (an ISO string); worded in the user's date format. */
-export type DateTimeProps = { at: number | string };
+/** `at`: milliseconds since the epoch. */
+export type DateTimeProps = { at: number };
 export type BadgeProps = { text: Text; of?: string | undefined };
 export type LinkProps = { label: Text; url: string };
 /** `url`: loaded as it is drawn; what other sites hold is given only once the user asked for it, until then a `Link`. */

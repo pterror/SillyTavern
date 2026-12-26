@@ -6,6 +6,7 @@ import { byRole, press, theOne, type } from '@st/kit/testing';
 import type { Client } from '@st/page/client';
 import { createCommands } from '@st/page/commands';
 import { createFocusActions } from '@st/page/focus-actions';
+import { createNotices } from '@st/page/notices';
 import { TabProvider, UiProvider } from '@st/page/context';
 import { textString } from '@st/protocol/text';
 import type { Text } from '@st/protocol/text';
@@ -65,7 +66,15 @@ test('Enter in the name of a line names it, and says so when it could not', asyn
     document.body.append(host);
     const dispose = render(
         () => (
-            <UiProvider value={{ client, commands, focusActions: createFocusActions(commands, t), t }}>
+            <UiProvider
+                value={{
+                    client,
+                    commands,
+                    focusActions: createFocusActions(commands, t),
+                    notices: createNotices().notices,
+                    t,
+                }}
+            >
                 <TabProvider
                     value={{
                         id: 'new',

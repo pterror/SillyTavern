@@ -12,6 +12,7 @@ import { changeGreetings, writeGreeting } from './endpoints/characters.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
 import { cardGreetingListOf } from './first-message-state.js';
 import { hashGreetingText } from './greeting-ops.js';
+import { parseTimestamp } from './timestamps.js';
 import { greetingKey } from './message-counts.js';
 import { scopeMacroValues } from './message-macros.js';
 import { messageScopeOf } from './message-scope.js';
@@ -52,7 +53,7 @@ function swipeOf(entry) {
         name: typeof entry.name === 'string' ? entry.name : '',
         isUser: !!entry.is_user,
         isSystem: !!entry.is_system,
-        date: 'written' in entry ? entry.written : entry.send_date ?? null,
+        date: 'written' in entry ? entry.written : parseTimestamp(entry.send_date) || null,
         authorship: persona === null && !generated.length ? null : { persona, generated },
     };
 }

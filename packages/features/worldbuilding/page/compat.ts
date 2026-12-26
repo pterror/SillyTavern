@@ -11,9 +11,9 @@ export type Target = NavigationTarget | { import: File };
 // 'wait': an open that may have created the tab is still pending; null: nothing asked.
 export type Asked = { target: Target } | 'wait' | null;
 
-// `notify`: the app's toast; `action` adds a button that calls `run`. `text`: the app's text reader/editor.
+// `failed`: says that something failed. `text`: the app's text reader/editor.
 export type OldPage = {
-    notify(notice: string, action?: { label: string; run: () => void }): void;
+    failed(why: string): void;
     text: TextPorts;
 };
 
@@ -32,7 +32,7 @@ export function worldbuildingCompat(client: Client, openPage: OpenPage, old: Old
             setAsked((now) => new Map(now).set(opened.client, { target }));
         }
         setOpening((count) => count - 1);
-        if ('error' in opened) old.notify(opened.error);
+        if ('error' in opened) old.failed(opened.error);
     };
     const worldsView = client.view<WorldsView>(WORLDS_VIEW);
     const worlds = (): World[] | null => worldsView()?.worlds ?? null;

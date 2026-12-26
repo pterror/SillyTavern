@@ -19,8 +19,8 @@ export type Wb = {
     overviewWindow: Accessor<{ layout: OverviewLayout; ahead: number }>;
     backlinks: Accessor<BacklinksViewport>;
     open(entry: string): void;
-    say(notice: string): void;
-    // Toast with an Undo button that calls `undo`.
+    failed(why: string): void;
+    // Says `notice` with an Undo button that calls `undo`.
     showUndo(notice: string, undo: () => void): void;
     drag: DragControl;
 };

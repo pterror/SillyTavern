@@ -117,6 +117,7 @@ export const actionAnswered = async (page, type, which = () => true) =>
 export async function betweenConnection(where) {
     /** @type {Set<{ page: import('@playwright/test').WebSocketRoute, server: import('@playwright/test').WebSocketRoute }>} */
     const open = new Set();
+    const held = { on: false, waiting: /** @type {(() => void)[]} */ ([]) };
     const between = {
         /**
          * Runs before an action goes on to the server, without holding up later ones; may return another to send.
@@ -134,6 +135,11 @@ export async function betweenConnection(where) {
         down: false,
         /** @type {number[]} when the page asked for a connection */
         attempts: [],
+        /** Keeps what the server sends from the pages, until let go in the same order. */
+        hold(on = true) {
+            held.on = on;
+            if (!on) for (const pass of held.waiting.splice(0)) pass();
+        },
         /** Loses the open connections. `forget`: the server doesn't keep the windows. */
         cut({ forget = false } = {}) {
             for (const each of open) {
@@ -165,7 +171,9 @@ export async function betweenConnection(where) {
         server.onMessage(data => {
             const frame = readFrame(data);
             const message = frame.kind === 'message' ? /** @type {any} */ (frame.value) : null;
-            if (message?.type !== 'answer' || between.onAnswer(message.id, message.answer)) page.send(data);
+            if (message?.type === 'answer' && !between.onAnswer(message.id, message.answer)) return;
+            if (held.on) held.waiting.push(() => page.send(data));
+            else page.send(data);
         });
     });
     return between;

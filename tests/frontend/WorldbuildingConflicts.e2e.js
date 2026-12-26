@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { actionSent } from './connection.js';
+import { actionSent, betweenConnection } from './connection.js';
 import { testSetup } from './frontent-test-utils.js';
 import { makeWorld, openWorld, storedEntry, worldsPane } from './worlds.js';
 
@@ -30,39 +30,18 @@ async function storedText(page, world) {
  */
 async function secondTab(page, world) {
     const other = await page.context().newPage();
+    const between = await betweenConnection(other);
     await other.goto('/');
     await testSetup.awaitST({ page: other });
     await openWorld(other, world);
     await openEntry(other);
-    return other;
+    return { other, between };
 }
 
 /** @param {import('@playwright/test').Page} page */
 async function openEntry(page) {
     await pane(page).locator('.wb-card-open', { hasText: 'The Tidegate' }).first().click();
     await expect(pane(page).locator('.wb-entry .wb-entry-name')).toContainText('The Tidegate');
-}
-
-/**
- * `held` queues server pushes instead of applying them, so the tab's edits are based on a stale version;
- * `false` restores `newUi().receive` and replays the queue.
- * @param {import('@playwright/test').Page} page
- * @param {boolean} held
- */
-async function holdPushes(page, held) {
-    await page.evaluate(async (held) => {
-        const { newUi } = await import('/scripts/new-ui.js');
-        const ui = /** @type {any} */ (newUi());
-        if (held) {
-            ui.heldReceive ??= ui.receive;
-            ui.held = [];
-            ui.receive = (/** @type {unknown} */ push) => ui.held.push(push);
-        } else if (ui.heldReceive) {
-            ui.receive = ui.heldReceive;
-            delete ui.heldReceive;
-            for (const push of ui.held) ui.receive(push);
-        }
-    }, held);
 }
 
 /**
@@ -83,16 +62,16 @@ async function editText(page, { after = '', remove = 0, type }) {
 }
 
 /**
- * Edits the entry's text in `page`, whose pushes are held, so the write is based on a stale version; then releases
- * the pushes, since an action's answer waits for the pushes sent before it (`client.send`).
+ * Edits the entry's text in `page`, which is `between.hold()`ing, so the write is based on a stale version.
  * @param {import('@playwright/test').Page} page
+ * @param {Awaited<ReturnType<typeof betweenConnection>>} between
  * @param {{ after?: string, remove?: number, type: string }} edit
  */
-async function staleEdit(page, edit) {
+async function staleEdit(page, between, edit) {
     const written = actionSent(page, 'worldbuilding.setEntryText');
     await editText(page, edit);
     await written;
-    await holdPushes(page, false);
+    between.hold(false);
 }
 
 test.describe('two tabs on one entry', () => {
@@ -132,12 +111,12 @@ test.describe('two tabs on one entry', () => {
             const name = 'Conflict';
             await makeWorld(page, name, ENTRIES);
             await openEntry(page);
-            const other = await secondTab(page, name);
-            await holdPushes(other, true);
+            const { other, between } = await secondTab(page, name);
+            between.hold();
 
             await editText(page, { after: 'A ', remove: 5, type: 'brick' });
             await expect.poll(() => storedText(page, name)).toBe('A brick lock on the delta.');
-            await staleEdit(other, { after: 'A ', remove: 5, type: 'iron' });
+            await staleEdit(other, between, { after: 'A ', remove: 5, type: 'iron' });
             const dialog = other.locator('dialog[open]');
             await expect(dialog).toContainText('Changed in another tab');
             await expect(dialog.locator('.wb-diff-mine', { hasText: 'iron' })).toBeVisible();
@@ -155,16 +134,16 @@ test.describe('two tabs on one entry', () => {
         const name = 'Closed';
         await makeWorld(page, name, ENTRIES);
         await openEntry(page);
-        const other = await secondTab(page, name);
-        await holdPushes(other, true);
+        const { other, between } = await secondTab(page, name);
+        between.hold();
 
         await editText(page, { after: 'A ', remove: 5, type: 'brick' });
         await expect.poll(() => storedText(page, name)).toBe('A brick lock on the delta.');
-        await staleEdit(other, { after: 'A ', remove: 5, type: 'iron' });
+        await staleEdit(other, between, { after: 'A ', remove: 5, type: 'iron' });
         await expect(other.locator('dialog[open]')).toContainText('Changed in another tab');
         await other.close();
 
-        const next = await secondTab(page, name);
+        const { other: next } = await secondTab(page, name);
         const dialog = next.locator('dialog[open]');
         await expect(dialog.locator('.wb-diff-mine', { hasText: 'iron' })).toBeVisible();
         await dialog.getByRole('button', { name: 'Keep mine' }).click();

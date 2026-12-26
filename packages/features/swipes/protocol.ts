@@ -33,7 +33,7 @@ export type Item = {
     text: string;
     name: Data;
     role: 'user' | 'assistant' | 'system';
-    date: string | number | null;
+    date: number | null;
     nodeId: string | null;
     /** Card greeting this row is (for a stored opening, the greeting it links to), on its character's card. */
     card: CardGreetingRef | null;

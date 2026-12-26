@@ -13,6 +13,7 @@ import { MESSAGE_COUNTS_EVENT, countsOf, lastCountingOf } from './message-count-
 import { greetingKey } from './message-counts.js';
 import { macrosIn, scopeMacroValues } from './message-macros.js';
 import { presentAt } from './present.js';
+import { parseTimestamp } from './timestamps.js';
 import { ReadCache } from './read-cache.js';
 import { idIn } from './settings-reads.js';
 import { getStringHash } from '../public/scripts/hash-utils.js';
@@ -77,7 +78,7 @@ export function messageOf(m) {
         hidden: !!m.is_system,
         text: m.mes ?? '',
         ...(m.title ? { title: m.title } : {}),
-        date: m.written ?? m.send_date ?? null,
+        date: m.written ?? (parseTimestamp(m.send_date) || null),
         index: m.sibling_index ?? 0,
         count: m.sibling_count ?? 1,
         bookmarks: branches,

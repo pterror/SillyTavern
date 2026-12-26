@@ -47,11 +47,11 @@ const isPhone = () => window.matchMedia(PHONE).matches;
 async function showLook(tab: Tab, wb: Wb, thing: string): Promise<void> {
     const opened = await tab.openPage(NAME_STYLES_PAGE.id);
     if ('error' in opened) {
-        wb.say(opened.error);
+        wb.failed(opened.error);
         return;
     }
     const shown = await opened.client.send('nameStyles.open', { thing });
-    if (!shown.ok) wb.say(shown.error);
+    if (!shown.ok) wb.failed(shown.error);
 }
 
 export function DamagedEntryPage(props: { entry: DamagedEntryView; worldName: string; onWorld: () => void }) {

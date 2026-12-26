@@ -67,7 +67,7 @@ function stand(entry: OpenEntryView) {
         overviewWindow: () => ({ layout: { regionsByNestingLevel: [], cardTextCharacters: 0 }, ahead: 1 }),
         backlinks: () => ({ endRank: 1, layout: { regionsByNestingLevel: [], cardTextCharacters: 0 } }),
         open: () => {},
-        say: () => {},
+        failed: () => {},
         onlyHere: () => false,
         setOnlyHere: () => {},
         showUndo: () => {},

@@ -78,8 +78,29 @@ export type AppCommands = {
     register(commands: readonly AppCommandSpec[]): () => void;
 };
 
+/**
+ * Something said over the page, for what has no place on it: a failure of something started elsewhere, or that went
+ * well unseen. What a control on the page did is said by that control.
+ */
+export type Notice = {
+    readonly tone: 'info' | 'ok' | 'warning' | 'error';
+    readonly text: Text;
+    /** A notice that isn't `lasting` closes once `onPress` settled; what it rejects with is said on its button. */
+    readonly action?: { readonly label: Text; readonly onPress: () => PromiseLike<unknown> | void } | undefined;
+    /** Shown until it is closed, for a state that goes on; else for a few seconds. */
+    readonly lasting?: boolean | undefined;
+};
+
+export type AppNotices = {
+    /** Shows it in place of one with the same words. Returns its closing. */
+    show(notice: Notice): () => void;
+    /** Says that something failed: `why`, in the app's words or, as a string, in the server's. */
+    failed(why: Text | string): void;
+};
+
 export declare const useTab: () => AppTab;
 export declare const useCommands: () => AppCommands;
+export declare const useNotices: () => AppNotices;
 
 /**
  * What pages on this device ask the server to store, kept in the browser until the server has it, so that it outlives

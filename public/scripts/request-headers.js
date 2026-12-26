@@ -1,10 +1,16 @@
-import { sessionHeaderValue } from './tab-session.js';
-import { deviceId } from './device-id.js';
+import { newUi, newUiStarted } from './new-ui-page.js';
 
-export let token;
+/** @type {import('/ui/entry.js').Connected} set by `script.js` before anything is asked of the server */
+export let connected;
 
-export function setToken(value) {
-    token = value;
+/** @param {import('/ui/entry.js').Connected} started */
+export function setConnected(started) {
+    connected = started;
+}
+
+/** @returns {string} the session of the tab with messages active last, else the window's */
+export function actingSession() {
+    return newUiStarted() ? newUi().acting() : connected.session.lastChat() ?? connected.session.home();
 }
 
 /** @type {() => Record<string, unknown> | null} */
@@ -22,9 +28,7 @@ export function getRequestHeaders({ omitContentType = false } = {}) {
     const pageContext = pageMacroContext();
     const headers = {
         'Content-Type': 'application/json',
-        'X-CSRF-Token': token,
-        'X-ST-Session': sessionHeaderValue(),
-        'X-ST-Device': deviceId(),
+        ...connected.session.headers(actingSession()),
         ...(pageContext ? { 'X-ST-Page-Macro-Context': encodeURIComponent(JSON.stringify(pageContext)) } : {}),
     };
 
