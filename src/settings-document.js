@@ -372,9 +372,9 @@ async function open(directories, handle) {
         const switchedOn = new Set(readAlong([...closer, userPlace()], ANY_SETTING, catalog()).order.presets);
         return [...new Set([range.from, range.to])].filter(level => level.startsWith(`${PRESET_LEVEL}:`)).map(level => level.slice(PRESET_LEVEL.length + 1)).filter(key => !switchedOn.has(key));
     };
-    /** @type {Map<string, { settings: Record<string, any>, sources: Record<string, string>, connection: Record<string, unknown>, connectionSources: Record<string, string> }>} */
+    /** @type {Map<string, { settings: Record<string, any>, sources: Record<string, string>, named: Record<string, unknown>, namedSources: Record<string, string> }>} */
     const contexts = new Map();
-    /** @type {{ sources: Record<string, string>, connection: Record<string, unknown>, connectionSources: Record<string, string> } | null} */
+    /** @type {{ sources: Record<string, string>, named: Record<string, unknown>, namedSources: Record<string, string> } | null} */
     let userSourcesMemo = null;
     const userPlace = () => ({ level: 'user', statements: current.user.statements });
     /**
@@ -566,7 +566,7 @@ async function open(directories, handle) {
     /**
      * @param {SettingsView} context
      * @param {{ from: string, to: string }} range
-     * @returns {{ settings: Record<string, any>, sources: Record<string, string>, connection: Record<string, unknown>, connectionSources: Record<string, string> }}
+     * @returns {{ settings: Record<string, any>, sources: Record<string, string>, named: Record<string, unknown>, namedSources: Record<string, string> }}
      */
     const assembledView = (context, range) => {
         const closer = placesIn(context);
@@ -576,14 +576,14 @@ async function open(directories, handle) {
         const viewing = viewedIn(closer, range);
         const top = levels.indexOf(range.to);
         if (closer.length === 0 && range.from === 'default' && top >= levels.indexOf('user') && levels.slice(top + 1).every(level => !level.startsWith(`${PRESET_LEVEL}:`))) {
-            const { connection, connectionSources } = userAssembled();
-            return { settings: document.settings, sources: userSources(), connection, connectionSources };
+            const { named, namedSources } = userAssembled();
+            return { settings: document.settings, sources: userSources(), named, namedSources };
         }
         const key = JSON.stringify([range.from, range.to, closer, viewing]);
         let found = contexts.get(key);
         if (!found) {
             const assembled = assemble(current, { places: [...closer, ...model], within, viewing, koboldCpp });
-            found = { settings: assembled.settings, sources: assembled.sources, connection: assembled.connection, connectionSources: assembled.connectionSources };
+            found = { settings: assembled.settings, sources: assembled.sources, named: assembled.named, namedSources: assembled.namedSources };
             if (contexts.size >= VIEWS_KEPT) contexts.delete(/** @type {string} */ (contexts.keys().next().value));
             contexts.set(key, found);
         }
@@ -636,7 +636,7 @@ async function open(directories, handle) {
             }
             const assembled = assembledView(context, range);
             const version = modelListsVersion(directories);
-            const connection = limitedConnectionOf(connectionOf(assembled.connection));
+            const connection = limitedConnectionOf(connectionOf(assembled.named));
             let memo = bounded.get(assembled.settings);
             if (memo?.version !== version) {
                 const { values, valueSources } = valuesBySetting(assembled);

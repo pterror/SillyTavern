@@ -489,6 +489,29 @@ test('saves to the top level of the context range', async () => {
     assert.equal((await readBundle(directories, 'preset.openai', selected))?.top_p, 0.77);
 });
 
+test('a view has the values and sources of settings upstream has no path for', async () => {
+    const directories = seedUser('pathless');
+    await openSettingsDocument(directories, 'pathless');
+    const her = await cara(directories, 'pathless');
+    const document = documentOf(directories);
+    const toUser = { from: 'default', to: 'user' };
+    const whole = { from: 'default', to: 'character' };
+
+    assert.equal(document.view({}).values['replies/choosing'], 'natural', 'the default');
+    assert.equal(document.view({}).valueSources['replies/choosing'], undefined);
+    assert.equal(await document.writeAll({}, toUser, [['replies/choosing', 'manual'], ['replies/allow_self', true]]), null);
+    assert.equal(await document.writeAll(await her.context(), whole, [['replies/choosing', 'list'], ['persona/description_depth', 7]]), null);
+
+    const user = document.view({});
+    assert.equal(user.values['replies/choosing'], 'manual');
+    assert.equal(user.valueSources['replies/choosing'], 'user');
+    assert.equal(user.values['persona/description_depth'], 2);
+    const hers = document.view(await her.context());
+    assert.deepEqual([hers.values['replies/choosing'], hers.values['replies/allow_self'], hers.values['persona/description_depth']], ['list', true, 7]);
+    assert.deepEqual([hers.valueSources['replies/choosing'], hers.valueSources['replies/allow_self']], ['character', 'user']);
+    assert.deepEqual(Object.keys(hers.sources).filter(path => path.startsWith('replies/')), [], 'sources stay by page path');
+});
+
 test('writes nothing where no level of the range holds a setting', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const directories = seedUser('no-place');

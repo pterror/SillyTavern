@@ -1,7 +1,17 @@
-import { actions, BOX_VIEW, CHANGES_VIEW, editKey, EDITS_VIEW, MESSAGES_VIEW, queries } from './protocol.ts';
+import {
+    actions,
+    BOX_VIEW,
+    CARD_STYLES_VIEW,
+    CHANGES_VIEW,
+    editKey,
+    EDITS_VIEW,
+    MESSAGES_VIEW,
+    queries,
+} from './protocol.ts';
 import type {
     Actions,
     BoxView,
+    CardStylesView,
     ChangesView,
     Draft,
     EditsView,
@@ -35,6 +45,7 @@ export type Reads = {
     // The unfinished edits of messages in the tab's history, by `editKey`.
     edits(context: ViewContext): Promise<Record<string, string>>;
     changes(context: ViewContext): Promise<ChangesView>;
+    cardStyles(context: ViewContext): Promise<CardStylesView>;
     read(context: QueryContext, asked: Queries['messages.read']): Promise<Part | null>;
     near(context: QueryContext, asked: Queries['messages.near']): Promise<Near | null>;
     held(context: QueryContext, asked: Queries['chats.held']): Promise<Held[] | null>;
@@ -76,7 +87,7 @@ export function chatsFeature(ports: Ports) {
             ? { rejected: written.refused }
             : {
                   changed: [],
-                  own: [MESSAGES_VIEW, BOX_VIEW, CHANGES_VIEW],
+                  own: [MESSAGES_VIEW, BOX_VIEW, CHANGES_VIEW, CARD_STYLES_VIEW],
                   ...('outcome' in written ? { outcome: written.outcome } : {}),
               };
     const write =
@@ -135,8 +146,9 @@ export function chatsFeature(ports: Ports) {
             [BOX_VIEW]: box,
             [EDITS_VIEW]: edits,
             [CHANGES_VIEW]: ports.changes,
+            [CARD_STYLES_VIEW]: ports.cardStyles,
         },
-        followChat: [MESSAGES_VIEW, BOX_VIEW, EDITS_VIEW, CHANGES_VIEW],
+        followChat: [MESSAGES_VIEW, BOX_VIEW, EDITS_VIEW, CHANGES_VIEW, CARD_STYLES_VIEW],
         state,
         querySchemas: queries,
         queries: {

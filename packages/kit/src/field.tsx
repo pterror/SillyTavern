@@ -1,4 +1,4 @@
-import { DEV, Show, createContext, createSignal, createUniqueId, useContext } from 'solid-js';
+import { DEV, Show, createContext, createEffect, createSignal, createUniqueId, useContext } from 'solid-js';
 import type { Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { isText, text } from '@st/protocol/text';
@@ -53,6 +53,10 @@ export function createSettle(): {
     return { busy, failure, settle };
 }
 
+// A field drawn again with the same `reveal` leaves the focus where it is.
+const revealed = new WeakSet<object>();
+const FOCUSABLE = 'input, textarea, select, button, [contenteditable="true"], [tabindex="0"]';
+
 /**
  * The frame for one labeled value: its label (with its unit), help, the control, what went wrong, and adornments (where
  * the value comes from, unset, reset). The control inside takes its name and description from the frame; a second
@@ -62,6 +66,20 @@ export function Field(props: FieldProps): JSX.Element {
     const id = createUniqueId();
     const { busy, failure, settle } = createSettle();
     const shown = () => props.error ?? failure() ?? undefined;
+    let root!: HTMLDivElement;
+    let control!: HTMLDivElement;
+    createEffect(
+        () => props.reveal,
+        (reveal) => {
+            if (!reveal || revealed.has(reveal)) return;
+            revealed.add(reveal);
+            // A page being opened is attached and shown only after its effects have run.
+            requestAnimationFrame(() => {
+                root.scrollIntoView({ block: 'center' });
+                control.querySelector<HTMLElement>(FOCUSABLE)?.focus({ preventScroll: true });
+            });
+        },
+    );
     const frame: Frame = {
         labelId: `${id}-label`,
         describedBy: () =>
@@ -75,6 +93,7 @@ export function Field(props: FieldProps): JSX.Element {
     };
     return (
         <div
+            ref={root}
             data-kit="field"
             data-setting={props.setting}
             data-invalid={shown() === undefined ? undefined : ''}
@@ -92,7 +111,7 @@ export function Field(props: FieldProps): JSX.Element {
                 </Show>
             </span>
             <Show when={props.help}>{(help) => <Help id={`${id}-help`} about={props.label} text={help()} />}</Show>
-            <div data-part="control">
+            <div data-part="control" ref={control}>
                 <FieldContext value={frame}>{drawChild(props.children)}</FieldContext>
             </div>
             <Show when={props.adornments}>

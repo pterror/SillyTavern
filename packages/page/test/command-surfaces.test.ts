@@ -106,3 +106,33 @@ test('evaluates availability once per shortcuts opening', () => {
     expect(when).toHaveBeenCalledTimes(100);
     expect(rows().every((row) => row.getAttribute('aria-disabled') === 'true')).toBe(true);
 });
+
+test('the palette lists what was found once something is typed, as it is at each opening', () => {
+    const commands = createCommands();
+    let ran = 0;
+    let found = [{ id: 'setting:a', label: 'Chat: Send with Enter', category: 'Chat', run: () => void (ran += 1) }];
+    const surfaces = commandSurfaces({
+        commands,
+        focusActions: createFocusActions(commands, (text) => text),
+        t: (text) => text,
+        found: () => found,
+    });
+    stops.push(() => surfaces.stop());
+    stops.push(commands.register([remove]));
+    const rows = () => [...document.querySelectorAll('[role="option"]')].map((row) => row.textContent);
+    const typeIn = (typed: string) => {
+        const field = document.querySelector<HTMLInputElement>('[role="combobox"]')!;
+        field.value = typed;
+        field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    };
+    surfaces.palette.set(true);
+    expect(rows()).not.toContain('Chat: Send with Enter');
+    typeIn('enter send');
+    expect(rows()).toEqual(['Chat: Send with Enter']);
+    document.querySelector<HTMLElement>('[role="option"]')!.click();
+    expect(ran).toBe(1);
+    found = [];
+    surfaces.palette.set(true);
+    typeIn('enter send');
+    expect(rows()).toEqual([]);
+});

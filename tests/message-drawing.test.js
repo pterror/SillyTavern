@@ -68,3 +68,13 @@ test('media from other sites load unless someone present forbids it', () => {
     expect(asking.querySelector('[src]')).toBeNull();
     expect(asking.querySelector('[aria-label="Show what is at elsewhere.example"]')).not.toBeNull();
 });
+
+test('a card\'s styles are for the whole app, its classes and media held to the rules of chat text', () => {
+    const notes = 'A **note**.\n\n<style>\nbody { color: red; }\n.box { background: url(https://elsewhere.example/a.png); }\n</style>';
+    const css = drawing.cardStyles('open.png', notes);
+    expect(css).toContain('body {\n  color: red;');
+    expect(css).toContain('.custom-box');
+    expect(css).toContain('elsewhere.example');
+    expect(drawing.cardStyles('private.png', notes)).not.toContain('elsewhere.example');
+    expect(drawing.cardStyles('open.png', 'No styles.')).toBe('');
+});

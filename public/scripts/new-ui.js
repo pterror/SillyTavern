@@ -133,7 +133,7 @@ export function startNewUi({ messages, settingsStored, swipes, activations, repl
         characterEditor: characterEditorPage,
         t: (text, key) => (isText(text) ? textString(text, { translate: (textKey) => translate(textKey) }) : translate(text, key ?? null)),
         chats: {
-            query, post, importFile, attach, copy: copyText, sendsOnEnter: shouldSendOnEnter, suggesting: messages.suggesting, settingsStored,
+            query, post, importFile, attach, copy: copyText, sendsOnEnter: shouldSendOnEnter, suggesting: messages.suggesting, settingsStored, cardStyles: messages.cardStyles,
             async generated(body) {
                 await settingsStored();
                 return generated(body);

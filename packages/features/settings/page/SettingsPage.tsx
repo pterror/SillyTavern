@@ -11,6 +11,7 @@ import { TAGS } from '../settings-index.js';
 import type { SectionTag, ShownSetting } from '../settings-index.js';
 import { isVisible } from '../shown.ts';
 import { useEditors } from './editors.ts';
+import type { EditorComponent, Editors } from './editors.ts';
 import { PageLevels } from './PageLevels.tsx';
 import { SettingControl } from './SettingControl.tsx';
 import { shownSetting } from './setting.ts';
@@ -110,6 +111,22 @@ function LeftOut(): View {
     );
 }
 
+/** The settings of page tag `tag`'s place that a control can be drawn for, whether or not they apply (`isVisible`). */
+export const settingsOnPage = (
+    view: SettingsView | undefined,
+    tag: PageTag,
+    editorOf: (editor: keyof Editors) => EditorComponent | null,
+): { name: string; data: ShownSetting }[] =>
+    (view?.places[placeOfPage(tag)] ?? []).flatMap((name) => {
+        const data = shownSetting(name);
+        if (data === undefined) return [];
+        if (data.control.kind === 'editor' && editorOf(data.control.of) === null) return [];
+        return [{ name, data }];
+    });
+
+/** A setting to go to on its page: a new object each time. */
+export type Sought = { readonly setting: string };
+
 type Group = { section: SectionTag | null; settings: { name: string; data: ShownSetting }[] };
 
 // Settings without a section tag first, then one group per section tag (a setting's second tag), in order of first use.
@@ -131,20 +148,20 @@ function groupsOf(settings: readonly { name: string; data: ShownSetting }[]): Gr
 /**
  * Page tag `tag`'s generated settings page: its commands, connection status, levels, then one section per section tag
  * of the settings the page's place holds. `chat` picks the chat tab the page acts on, `presets` the presets switched on
- * for it; the composition root gives both, as they belong to other features.
+ * for it; the composition root gives both, as they belong to other features. `sought`: the setting last gone to in the tab.
  */
-export function SettingsPage(props: { tag: PageTag; chat?: Child; presets?: Child }): View {
+export function SettingsPage(props: {
+    tag: PageTag;
+    chat?: Child;
+    presets?: Child;
+    sought?: Sought | null | undefined;
+}): View {
     const { client } = useTab();
     const view = client.view<SettingsView>(VIEW);
     const editors = useEditors();
     useRecheckWhenShown();
-    const settings = () =>
-        (view()?.places[placeOfPage(props.tag)] ?? []).flatMap((name) => {
-            const data = shownSetting(name);
-            if (data === undefined) return [];
-            if (data.control.kind === 'editor' && editors(data.control.of) === null) return [];
-            return [{ name, data }];
-        });
+    const settings = () => settingsOnPage(view(), props.tag, editors);
+    const revealOf = (setting: string) => (props.sought?.setting === setting ? props.sought : null);
     const shown = (group: Group) => {
         const current = view();
         return (
@@ -158,7 +175,9 @@ export function SettingsPage(props: { tag: PageTag; chat?: Child; presets?: Chil
                 <LeftOut />
             </Show>
             <For each={group.settings}>
-                {(setting) => <SettingControl setting={setting.name} data={setting.data} />}
+                {(setting) => (
+                    <SettingControl setting={setting.name} data={setting.data} reveal={revealOf(setting.name)} />
+                )}
             </For>
         </Stack>
     );

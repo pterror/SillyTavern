@@ -16,10 +16,9 @@ import { previewNames } from './macros.js';
 import { rawPrompt } from '../raw-prompt.js';
 import { chatContext, chatSettings, pointOfReply } from '../chat-request.js';
 import { messageAsked, promptAsked } from '../reply-turn.js';
-import { handleGenerationDiscard, handleGenerationStop, roundOf, startRound } from '../rounds.js';
+import { handleGenerationDiscard, handleGenerationStop, likelySpeaker, roundOf, startRound } from '../rounds.js';
 import { writeBack } from '../token-count-store.js';
 import { carriedSettings } from './settings.js';
-import { presentAt } from '../present.js';
 
 /** Prompt builders by `main_api`. */
 const PROMPT_BUILDERS = Object.freeze({
@@ -128,22 +127,12 @@ router.get('/round/:id/:n', async function (request, response) {
     turn.response.answer(response);
 });
 
-/**
- * Who a prompt is shown for where the request names nobody: the one present who may reply. Among several a turn chooses
- * partly at random, so nobody is.
- * @param {import('express').Request} request
- * @returns {Promise<string | undefined>}
- */
-async function soleSpeaker(request) {
-    const chat = await chatContext(request, request.body.history);
-    if (!chat) return undefined;
-    const { people } = await presentAt(chat.store.lib, await pointOfReply(chat, { nodeId: request.body.node_id }), { shown: true });
-    const able = people.filter(person => !person.muted);
-    return able.length === 1 ? String(able[0].id) : undefined;
-}
-
 router.post('/prompt', requireSessionHeader, applyCarriedSettings, async function (request, response) {
-    request.body.speaker ??= await soleSpeaker(request);
+    if (idIn(request.body.speaker) === null) {
+        const asked = await chatContext(request, request.body.history);
+        const speaker = asked && await likelySpeaker(asked, request.body);
+        if (speaker != null) request.body.speaker = String(speaker);
+    }
     const target = await generationTarget(request, response);
     if (!target) return;
     const { api } = target;

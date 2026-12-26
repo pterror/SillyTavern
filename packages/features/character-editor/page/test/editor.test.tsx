@@ -271,3 +271,11 @@ test('a value refused as changed elsewhere says so at its control and shows the 
     );
     expect(slider.getAttribute('aria-valuenow')).toBe('0.5');
 });
+
+test('creator and version show their labels', async () => {
+    const { host } = mount();
+    press(theOne(host, 'button', 'Creator, version and talkativeness'), 'Enter');
+    await vi.waitFor(() => theOne(host, 'slider', 'Talkativeness'));
+    const labels = [...host.querySelectorAll('[data-kit=field] > [data-part=label]')].map((label) => label.textContent);
+    expect(labels).toEqual(expect.arrayContaining(['Created by', 'Character Version']));
+});

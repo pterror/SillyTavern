@@ -454,7 +454,7 @@ export async function openGlobalStylesPreferenceDialog(character = null) {
 
     const id = character ?? getCurrentCharacter()?.id ?? null;
     const preference = new StylesPreference(id);
-    const currentValue = preference.get();
+    const currentValue = preference.exists() ? preference.get() : alwaysAllowsCardStyles();
 
     const template = $(await renderTemplateAsync('globalStylesPreference'));
 

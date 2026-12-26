@@ -197,7 +197,13 @@ type Change = { readonly restore: () => Promise<void>; readonly to: { readonly v
  * control its `control.kind` names. Hidden where it doesn't apply (mode, backends). With `at`, the setting as that
  * level states it (a preset's): its value there, changed there, and removable from it.
  */
-export function SettingControl(props: { setting: string; data: ShownSetting; at?: StatedAt | undefined }): View {
+export function SettingControl(props: {
+    setting: string;
+    data: ShownSetting;
+    at?: StatedAt | undefined;
+    /** As a Field's. */
+    reveal?: object | null | undefined;
+}): View {
     const saved = useSetting(props.setting, props.data, () => props.at);
     const editors = useEditors();
     const previewToken = useTokenPreview();
@@ -240,6 +246,7 @@ export function SettingControl(props: { setting: string; data: ShownSetting; at?
         <Show when={state.visible()}>
             <Field
                 setting={props.setting}
+                reveal={props.reveal}
                 label={props.data.label}
                 unit={props.data.unit}
                 help={props.data.help}

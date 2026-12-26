@@ -1,6 +1,19 @@
 /** @jsxImportSource @st/kit */
 import { createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
-import { For, Note, Page, Section, Show, Stack, Status, Tabs, UndoScope, UserTextEditor, undoScopes } from '@st/kit';
+import {
+    Field,
+    For,
+    Note,
+    Page,
+    Section,
+    Show,
+    Stack,
+    Status,
+    Tabs,
+    UndoScope,
+    UserTextEditor,
+    undoScopes,
+} from '@st/kit';
 import type { View } from '@st/kit';
 import { useCommands, useTab } from '@st/page/app';
 import type { AppClient } from '@st/page/app';
@@ -67,7 +80,7 @@ const TABS: TabSpec[] = [
         label: text`Creator's Notes`,
         field: 'creator_notes',
         kind: 'notes',
-        placeholder: text`(Describe the bot, give use tips, or list the chat models it has been tested on. This will be displayed in the character list.)`,
+        placeholder: text`(Describe the bot, give use tips, or list the chat models it has been tested on.)`,
     },
     {
         tab: 'description',
@@ -441,12 +454,14 @@ function Editor(props: { character: string; old: OldPage; tags: TagsComponents }
             >
                 <For each={DETAIL_FIELDS}>
                     {(each) => (
-                        <FieldEditor
-                            field={each.field}
-                            kind="literal"
-                            label={each.label}
-                            placeholder={each.placeholder}
-                        />
+                        <Field label={each.label}>
+                            <FieldEditor
+                                field={each.field}
+                                kind="literal"
+                                label={each.label}
+                                placeholder={each.placeholder}
+                            />
+                        </Field>
                     )}
                 </For>
                 <Talkativeness editing={editing} />

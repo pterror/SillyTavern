@@ -5,7 +5,7 @@ import { loadChatEditor, loadedChatEditor } from './editors.js';
 import { entryNameRanges } from './entry-names.js';
 import { macroValuePieces } from './macros.js';
 import { OUTSIDE, chatHtmlPolicy } from './policy.js';
-import { MESSAGE_TEXT, REASONING_TEXT, editPosition, textReader } from './surface.js';
+import { MESSAGE_TEXT, REASONING_TEXT, editPosition, renderedText, textReader } from './surface.js';
 
 /**
  * Draws and edits messages of any chat: whose text it is comes with it, as a `MessageVoice` (@st/chats/protocol).
@@ -144,6 +144,17 @@ export function messageDrawing({ settings, substituteNames, mediaAllowed, autopl
     };
 
     return {
+        /**
+         * @param {string} avatar the card's, whose preferences say whether its styles load from other sites
+         * @param {string} notes the card's creator's notes
+         * @returns {string} what the `<style>` in them says, for the whole app
+         */
+        cardStyles(avatar, notes) {
+            const html = chatHtmlPolicy({ mediaAllowed: () => mediaAllowed([avatar]), autoplay: () => false, styleScope: '' });
+            const now = () => ({ key: '', macrosKey: '', grammar: {}, html, macro: () => null, macroValue: () => undefined, styles: MESSAGE_TEXT, now });
+            return [...renderedText(notes, now()).querySelectorAll('style')].map(style => style.textContent).join('\n');
+        },
+
         /**
          * @param {HTMLElement} host
          * @param {MessageVoice} voice

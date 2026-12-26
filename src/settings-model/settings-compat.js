@@ -988,8 +988,9 @@ export function catalogOf(presets) {
  *   places: cascade places other than the user's and the presets'; within: filter for places whose value statements
  *   are read (default all); viewing: presets read without being switched on; koboldCpp: true if the KoboldAI server
  *   at the URL is KoboldCpp, which the page shows as text completion
- * @returns {{ settings: Record<string, any>, warnings: string[], sources: Record<string, string>, connection: Record<string, unknown>, connectionSources: Record<string, string> }}
- *   connection: resolved connection settings by name; connectionSources: their sources, by name
+ * @returns {{ settings: Record<string, any>, warnings: string[], sources: Record<string, string>, named: Record<string, unknown>, namedSources: Record<string, string> }}
+ *   named: by setting name, the resolved settings that have no page path of their own: the connection's, and those
+ *   upstream doesn't have; namedSources: their sources
  */
 export function assemble(model, { places: closer = [], within = () => true, viewing = [], koboldCpp = () => false } = {}) {
     /** @type {string[]} */
@@ -1011,11 +1012,11 @@ export function assemble(model, { places: closer = [], within = () => true, view
     const sourceOf = (/** @type {import('../settings-cascade.js').Place} */ place) => (place.level === 'character' && place.id?.startsWith('group:') ? 'group' : orderIdOf(place));
     /**
      * @param {string} id
-     * @param {string} [path]
+     * @param {string} path where the page has it, or its name if nowhere
      */
-    const resolved = (id, path = isConnection(id) ? id : undefined) => {
+    const resolved = (id, path) => {
         const r = resolveField(stating, id, catalog, { within });
-        if (path && r.index !== -1 && !isAppDefault(r.value)) sources[path] = sourceOf(r.order.read[r.index]);
+        if (r.index !== -1 && !isAppDefault(r.value)) sources[path] = sourceOf(r.order.read[r.index]);
         return r.value;
     };
     const layoutPaths = new Map(fields.map(([group, field, path]) => [`${group}/${field}`, path]));
@@ -1038,23 +1039,24 @@ export function assemble(model, { places: closer = [], within = () => true, view
         }
     }
     /** @type {Map<string, unknown>} */
-    const connection = new Map();
-    const connectionValue = (/** @type {string} */ id) => {
-        if (!connection.has(id)) connection.set(id, resolved(id));
-        return connection.get(id);
+    const named = new Map();
+    const namedValue = (/** @type {string} */ id) => {
+        if (!named.has(id)) named.set(id, resolved(id, id));
+        return named.get(id);
     };
     settings.textgenerationwebui_settings.server_urls = {};
-    for (const [path, value] of Object.entries(connectionPage(connectionValue, koboldCpp))) {
+    for (const [path, value] of Object.entries(connectionPage(namedValue, koboldCpp))) {
         if (value === undefined || isAppDefault(value)) continue;
         put(settings, path, structuredClone(value));
         const id = settingAtPage(path);
         if (id !== undefined && sources[id] !== undefined) sources[path] = sources[id];
     }
-    for (const id of settingNames()) if (isConnection(id)) connectionValue(id);
+    // View settings are read on their own, per tab.
+    for (const id of settingNames()) if (isConnection(id) || (pagePathsOf(id).length === 0 && schemaOf(id)?.view !== true)) namedValue(id);
     /** @type {Record<string, string>} */
-    const connectionSources = {};
-    for (const id of connection.keys()) {
-        if (sources[id] !== undefined) connectionSources[id] = sources[id];
+    const namedSources = {};
+    for (const id of named.keys()) {
+        if (sources[id] !== undefined) namedSources[id] = sources[id];
         delete sources[id];
     }
 
@@ -1074,25 +1076,25 @@ export function assemble(model, { places: closer = [], within = () => true, view
 
     for (const [path, value] of Object.entries(model.unknown)) put(settings, path, structuredClone(value));
     for (const [key, value] of Object.entries(model.elsewhere)) settings[key] = structuredClone(value);
-    return { settings, warnings, sources, connection: Object.fromEntries(connection), connectionSources };
+    return { settings, warnings, sources, named: Object.fromEntries(named), namedSources };
 }
 
 /**
- * Values and sources by setting name of an assembled page: connection settings from `connection`, others from their
- * first page path.
- * @param {{ settings: Record<string, any>, sources: Record<string, string>, connection: Record<string, unknown>, connectionSources: Record<string, string> }} page
- *   settings and sources by page path, as `assemble` gives them; connection and connectionSources by name
+ * Values and sources by setting name of an assembled page: those in `named` from there, others from their first page
+ * path.
+ * @param {{ settings: Record<string, any>, sources: Record<string, string>, named: Record<string, unknown>, namedSources: Record<string, string> }} page
+ *   as `assemble` gives it
  * @returns {{ values: Record<string, unknown>, valueSources: Record<string, string> }}
  */
-export function valuesBySetting({ settings, sources, connection, connectionSources }) {
+export function valuesBySetting({ settings, sources, named, namedSources }) {
     /** @type {Record<string, unknown>} */
     const values = {};
     /** @type {Record<string, string>} */
     const valueSources = {};
     for (const name of settingNames()) {
         const path = isConnection(name) ? undefined : pagePathsOf(name)[0];
-        const value = path === undefined ? connection[name] : at(settings, path);
-        const source = path === undefined ? connectionSources[name] : sources[path];
+        const value = path === undefined ? named[name] : at(settings, path);
+        const source = path === undefined ? namedSources[name] : sources[path];
         if (value !== undefined && !isAppDefault(value)) values[name] = value;
         if (source !== undefined) valueSources[name] = source;
     }

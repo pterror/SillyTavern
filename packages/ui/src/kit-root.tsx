@@ -30,6 +30,8 @@ const EDITORS: Editors = {
     'pick:personas': PersonaPicker,
 };
 
+export const editorOf = (editor: keyof Editors) => EDITORS[editor] ?? null;
+
 /** The kit's context from old code's translator and command registry. */
 export function kitOf(
     commands: Commands,
