@@ -56,7 +56,7 @@ export function WorldPage(props: {
         },
     };
     return (
-        <div class="wb-landing wb-hover-host">
+        <div class={props.rows ? 'wb-landing wb-hover-host wb-as-rows' : 'wb-landing wb-hover-host'}>
             <hover.Card />
             <Show when={!props.rows && !props.axes}>
                 <div class="wb-landing-head">

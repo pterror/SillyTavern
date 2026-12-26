@@ -1013,8 +1013,8 @@
 
     /* While unseen it takes no press, so a tap that shows it can't also press one of its buttons. */
     [data-kit='feed']
-        [role='article']:not(:hover, :focus-within, :has([aria-expanded='true']))
-        [data-kit='row'][data-quiet] {
+        [role='article']:not(:hover, :focus-within)
+        [data-kit='row'][data-quiet]:not(:has([aria-expanded='true'])) {
         opacity: 0;
         pointer-events: none;
     }
@@ -1339,7 +1339,7 @@
         min-block-size: 0;
     }
 
-    [data-kit='dialog'] > [data-part='body'] > [data-kit='stack']:has(> [data-kit='feed']) > :not([data-kit='feed']) {
+    [data-kit='dialog'] > [data-part='body'] > [data-kit='stack'] > :not([data-kit='feed']) {
         flex-shrink: 0;
     }
 
@@ -1736,11 +1736,14 @@
         border: var(--st-hairline) solid var(--st-text);
         border-radius: 50%;
         background: var(--st-raised);
-        opacity: 0;
+        opacity: var(--st-ticks, 0);
     }
 
-    [data-kit='picture-grid'] [data-part='cell']:is(:hover, [data-active]) [data-part='tick'],
-    [data-kit='picture-grid']:has([aria-selected='true']) [data-part='tick'] {
+    [data-kit='picture-grid']:has([aria-selected='true']) {
+        --st-ticks: 1;
+    }
+
+    [data-kit='picture-grid'] [data-part='cell']:is(:hover, [data-active]) [data-part='tick'] {
         opacity: 1;
     }
 

@@ -185,7 +185,7 @@ export function Layout(props: Props) {
         };
         return (
             <div
-                class="layout-grid"
+                class={grid.node.cells.length > 1 ? 'layout-grid several' : 'layout-grid'}
                 ref={(each: HTMLDivElement) => (element = each)}
                 style={{
                     'grid-template-columns': template(grid.node, 'cols', sizes('cols')),

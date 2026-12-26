@@ -1695,12 +1695,12 @@
 
 /* Rows (Table board): one column per field the view selects. */
 
-.wb-landing:has(> .wb-th) {
+.wb-landing.wb-as-rows {
     min-height: 100%;
     padding: 0;
 }
 
-.wb-landing:has(> .wb-th) > :not(.wb-th, .wb-trs, .wb-loadrow) {
+.wb-landing.wb-as-rows > :not(.wb-th, .wb-trs, .wb-loadrow) {
     margin-left: 40px;
     margin-right: 40px;
 }
