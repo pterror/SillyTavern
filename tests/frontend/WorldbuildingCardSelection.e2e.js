@@ -35,7 +35,7 @@ async function clickCard(page, title, modifiers) {
 }
 
 /** @param {import('@playwright/test').Page} page */
-const toast = page => page.locator('#toast-container .toast');
+const notices = page => page.locator('[data-kit="notices"]');
 
 test.describe('selecting cards', () => {
     test.beforeEach(testSetup.awaitST);
@@ -96,7 +96,7 @@ test.describe('selecting cards', () => {
         await page.locator('dialog[open] .popup-button-ok').click();
         await expect(pane(page).locator('.wb-card')).toHaveCount(TITLES.length - 2);
         await expect(bar(page)).toHaveCount(0);
-        const said = toast(page).filter({ hasText: 'Deleted 2 entries' });
+        const said = notices(page).filter({ hasText: 'Deleted 2 entries' });
         await said.getByRole('button', { name: 'Undo' }).click();
         await expect(card(page, 'Ilse Varro')).toHaveCount(1);
         await expect(card(page, 'The Tidegate')).toHaveCount(1);
@@ -109,7 +109,7 @@ test.describe('selecting cards', () => {
         await bar(page).getByRole('button', { name: 'Delete' }).click();
         await page.locator('dialog[open] .popup-button-ok').click();
         await expect(card(page, 'Season of fog')).toHaveCount(0);
-        await toast(page).filter({ hasText: 'Deleted Season of fog' }).getByRole('button', { name: 'Undo' }).click();
+        await notices(page).filter({ hasText: 'Deleted Season of fog' }).getByRole('button', { name: 'Undo' }).click();
         await expect(card(page, 'Season of fog')).toHaveCount(1);
     });
 

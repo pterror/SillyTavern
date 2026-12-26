@@ -2555,9 +2555,14 @@ grammarly-extension {
     overflow: visible;
 }
 
+/* The new page's notices are at the same edge, and old code's follow them. */
+[data-kit='notices'] {
+    margin-block: var(--drawerBarTop) var(--drawerBarBottom);
+}
+
 body #toast-container {
-    margin-top: var(--drawerBarTop);
-    margin-bottom: var(--drawerBarBottom);
+    margin-top: calc(var(--drawerBarTop) + var(--noticesHeight));
+    margin-bottom: calc(var(--drawerBarBottom) + var(--noticesHeight));
     margin-left: var(--drawerBarLeft);
     margin-right: var(--drawerBarRight);
 }

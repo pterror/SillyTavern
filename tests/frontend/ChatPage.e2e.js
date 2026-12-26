@@ -227,9 +227,9 @@ test('what is erased for good leaves the device', async ({ page }) => {
     });
     await expect.poll(kept).toContain('A secret.');
     await page.evaluate(async (character) => {
-        const { act } = await import('/scripts/tab-session.js');
-        const { newUi } = await import('/scripts/new-ui-page.js');
-        const session = newUi().tabs.chatSession();
+        const { actingSession, connected } = await import('/scripts/request-headers.js');
+        const { act } = connected.session;
+        const session = actingSession();
         // @ts-ignore
         const headers = stTest.context().getRequestHeaders();
         const answer = await fetch('/api/ui/states.of', { method: 'POST', headers, body: JSON.stringify({ character, limit: 1 }) });
@@ -298,8 +298,7 @@ test('a long chat can be scrolled up from its end, and stays there while a reply
     await send(page, 'First.');
     await expect(last).toContainText('Mock reply 1.');
     await page.evaluate(async (character) => {
-        const { act } = await import('/scripts/tab-session.js');
-        const { newUi } = await import('/scripts/new-ui-page.js');
+        const { actingSession, connected } = await import('/scripts/request-headers.js');
         // @ts-ignore
         const headers = stTest.context().getRequestHeaders();
         const answer = await fetch('/api/ui/states.of', {
@@ -313,7 +312,7 @@ test('a long chat can be scrolled up from its end, and stays there while a reply
                 .fill(`Line ${i}.`)
                 .join('\n\n'),
         }));
-        const added = await act(newUi().tabs.chatSession(), 'messages.add', { history, after: at, messages: lines });
+        const added = await connected.session.act(actingSession(), 'messages.add', { history, after: at, messages: lines });
         if (!added.ok) throw new Error(added.error);
     }, mira);
     await expect(last).toContainText('Line 79.');

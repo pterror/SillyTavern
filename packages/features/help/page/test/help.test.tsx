@@ -9,6 +9,7 @@ import { createCommands } from '@st/page/commands';
 import type { Command } from '@st/page/commands';
 import { TabProvider, UiProvider, untranslated } from '@st/page/context';
 import { createFocusActions } from '@st/page/focus-actions';
+import { createNotices } from '@st/page/notices';
 import { PANEL_VIEW } from '../../protocol.ts';
 import type { PanelView } from '../../protocol.ts';
 import { Help } from '../Help.tsx';
@@ -61,6 +62,7 @@ function stand() {
                         client,
                         commands,
                         focusActions: createFocusActions(createCommands(), (words) => words),
+                        notices: createNotices().notices,
                         t: untranslated,
                     }}
                 >

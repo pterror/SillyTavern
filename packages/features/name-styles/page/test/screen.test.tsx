@@ -8,6 +8,7 @@ import type { Client } from '@st/page/client';
 import { createCommands } from '@st/page/commands';
 import { TabProvider, UiProvider } from '@st/page/context';
 import { createFocusActions } from '@st/page/focus-actions';
+import { createNotices } from '@st/page/notices';
 import type { NameStyleState } from '@st/protocol/name-styles';
 import { data } from '@st/protocol/test-data';
 import { textString } from '@st/protocol/text';
@@ -148,7 +149,15 @@ function stand(view: NameStyleView, openEntry: (world: string, entry: string) =>
     const dispose = render(
         () => (
             <KitProvider value={kit}>
-                <UiProvider value={{ client, commands, focusActions: createFocusActions(commands, t), t }}>
+                <UiProvider
+                    value={{
+                        client,
+                        commands,
+                        focusActions: createFocusActions(commands, t),
+                        notices: createNotices().notices,
+                        t,
+                    }}
+                >
                     <TabProvider
                         value={{
                             id: 'look',

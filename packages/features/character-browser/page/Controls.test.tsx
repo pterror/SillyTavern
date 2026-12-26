@@ -5,6 +5,7 @@ import { createCommands } from '@st/page/commands';
 import { createFocusActions } from '@st/page/focus-actions';
 import { createWindow } from '@st/page/client';
 import { UiProvider, untranslated } from '@st/page/context';
+import { createNotices } from '@st/page/notices';
 import { createControls } from './controls.ts';
 import type { ControlPorts, FilterView, SavedState, Tag } from './controls.ts';
 import { Search } from './Search.tsx';
@@ -79,6 +80,7 @@ function mount() {
             t,
             commands,
             focusActions: createFocusActions(commands, t),
+            notices: createNotices().notices,
             client: createWindow({ act: async () => ({ ok: true, at: null }), home: () => 'session' }).home,
         };
         const host = document.createElement('div');

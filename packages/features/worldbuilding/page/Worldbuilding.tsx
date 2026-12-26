@@ -2,6 +2,8 @@ import { Show, createEffect, createMemo, createSignal, onSettled } from 'solid-j
 import type { JSX } from '@solidjs/web';
 import type { Client } from '@st/page/client';
 import { useTab, useUi } from '@st/page/context';
+import { text } from '@st/protocol/text';
+import type { Data } from '@st/protocol/text';
 import {
     AXES_VIEW,
     ENTRY_VIEW,
@@ -57,19 +59,18 @@ import type { TextPorts } from './Text.tsx';
 
 const BACKLINKS_VISIBLE = 12;
 
-// `asked`/`took`: the pending navigation request for a session's client, and its acknowledgment. `notify`: the app's
-// toast for server refusals; `action` adds a button. `activationSettings`: global lorebook activation settings,
-// rendered by another feature. `text`: the app's text reader/editor for every text field.
+// `asked`/`took`: the pending navigation request for a session's client, and its acknowledgment.
+// `activationSettings`: global lorebook activation settings, rendered by another feature. `text`: the app's text
+// reader/editor for every text field.
 type Props = {
     asked: (tab: Client) => Asked;
     took: (tab: Client) => void;
-    notify: (notice: string, action?: { label: string; run: () => void }) => void;
     activationSettings: () => JSX.Element;
     text: TextPorts;
 };
 
 export function Worldbuilding(props: Props) {
-    const { commands, t } = useUi();
+    const { commands, notices, t } = useUi();
     const { client, active } = useTab();
     onSettled(() => commands.register(cardMoveCommands(t)));
     const world = loadedView<WorldView>(client, WORLD_VIEW);
@@ -117,12 +118,9 @@ export function Worldbuilding(props: Props) {
         return view && view.book !== null && view.book === currentWorld()?.id ? view.kinds : [];
     };
 
-    const say = (notice: string) => {
-        props.notify(notice);
-    };
     const act: Wb['act'] = async (type, payload, file) => {
         const done = await client.send(type, payload, file);
-        if (!done.ok && !isConflict(done.outcome)) say(done.error);
+        if (!done.ok && !isConflict(done.outcome)) notices.failed(done.error);
         return done;
     };
     // `ownId` of the entry whose edits are only for the world it is open in.
@@ -149,7 +147,12 @@ export function Worldbuilding(props: Props) {
         void navigate({ kind: 'entry', entry });
     };
     const drag = dragControl(act);
-    const showUndo: Wb['showUndo'] = (notice, undo) => props.notify(notice, { label: t('Undo'), run: undo });
+    const showUndo: Wb['showUndo'] = (notice, undo) =>
+        void notices.show({
+            tone: 'info',
+            text: text`${notice as Data}`,
+            action: { label: text`Undo`, onPress: undo },
+        });
     const wb: Wb = {
         act,
         edit,
@@ -160,7 +163,7 @@ export function Worldbuilding(props: Props) {
         overviewWindow,
         backlinks: backlinksViewport,
         open,
-        say,
+        failed: notices.failed,
         drag,
     };
     const currentViews = () => viewsOf(views(), currentWorld()?.id ?? null);

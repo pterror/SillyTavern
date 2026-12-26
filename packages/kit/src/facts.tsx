@@ -46,15 +46,13 @@ export function RelativeTime(props: RelativeTimeProps): JSX.Element {
     );
 }
 
-/** A date and time in the user's date format (`Kit.date`), else the locale's. */
+/** A date and time, worded by the locale. */
 export function DateTime(props: DateTimeProps): JSX.Element {
     const kit = useKit();
-    const at = () => new Date(props.at);
     const worded = () =>
-        kit.date?.(props.at) ??
-        new Intl.DateTimeFormat(kit.locale, { dateStyle: 'medium', timeStyle: 'short' }).format(at());
+        new Intl.DateTimeFormat(kit.locale, { dateStyle: 'medium', timeStyle: 'short' }).format(props.at);
     return (
-        <time data-kit="date-time" datetime={Number.isNaN(at().getTime()) ? undefined : at().toISOString()}>
+        <time data-kit="date-time" datetime={new Date(props.at).toISOString()}>
             {worded()}
         </time>
     );

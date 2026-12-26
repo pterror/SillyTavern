@@ -130,7 +130,7 @@ import { initMacroTooltips } from './scripts/macro-tooltip.js';
 import { setCharacterAvatarUrl } from './scripts/macro-pill.js';
 import { substituteNames as substituteNameMacros } from './scripts/name-macros.js';
 import { currentUser, setUserControls } from './scripts/user.js';
-import { POPUP_RESULT, POPUP_TYPE, Popup, adjustCrop, callGenericPopup, fixToastrForDialogs, raiseToasts } from './scripts/popup.js';
+import { POPUP_RESULT, POPUP_TYPE, Popup, adjustCrop, callGenericPopup, fixToastrForDialogs, followNotices, raiseToasts } from './scripts/popup.js';
 import { initMacroColorsEditor } from './scripts/macro-colors-editor.js';
 import { applyMacroColors, macroColorsOf } from './scripts/macro-colors.js';
 import { renderTemplateAsync } from './scripts/templates.js';
@@ -150,8 +150,8 @@ import { takeViewState } from './scripts/view-state.js';
 import { PAGE_SETTINGS } from './scripts/page-setting-names.js';
 import { initDevices } from './scripts/devices.js';
 import { event_types, eventSource } from './scripts/events.js';
-import { token, setToken, getRequestHeaders, setMacroContextHeader } from './scripts/request-headers.js';
-import { onConnection, onNotices, prepareTabSession } from './scripts/tab-session.js';
+import { connect } from '/ui/entry.js';
+import { connected, getRequestHeaders, setConnected, setMacroContextHeader } from './scripts/request-headers.js';
 import { watchTabUse } from './scripts/tab-use.js';
 import { sendGeneration, wholeReplyOf } from './scripts/generation-request.js';
 import { active_character, active_group, name1, setActiveCharacterAndGroupFromSettings } from './scripts/app-selection-state.js';
@@ -507,81 +507,47 @@ function tagMoveFailedText({ tagId, tagName, anchorId, anchorName, rejectedId, r
     }
 }
 
-const DISCONNECTED_NOTICE_AFTER_MS = 10000;
-
 function onCharacterChangeMessage() {
     listMarksAtChange = new Map(characterLists().map(list => [list, list.fetchMark()]));
     getCharactersDebounced();
 }
 
-/** @param {import('./scripts/tab-session.js').Refusal} reason */
-function refusalText(reason) {
-    switch (reason) {
-        case 'login': return t`You're logged out. Reload the page to log in.`;
-        case 'upgrade': return t`The proxy in front of the server blocks WebSocket connections. Set it to pass on the "Upgrade" header (see docs/proxy.md).`;
-        case 'host': return t`The proxy in front of the server changes the page's address. Set it to pass on the "Host" header (see docs/proxy.md).`;
-    }
-}
-
-function showConnectionState() {
-    /** @type {{ toast: any, text: string } | null} */
-    let notice = null;
-    let noticeTimer = null;
-    const clearNotice = () => {
-        clearTimeout(noticeTimer);
-        noticeTimer = null;
-        if (notice) toastr.clear(notice.toast);
-        notice = null;
-    };
-    const show = (/** @type {'warning' | 'error'} */ level, /** @type {string} */ text) => {
-        if (notice?.text === text) return;
-        clearNotice();
-        notice = { toast: toastr[level](text, '', { timeOut: 0, extendedTimeOut: 0 }), text };
-    };
-    const startNoticeTimer = () => {
-        if (noticeTimer !== null || notice) return;
-        noticeTimer = setTimeout(() => show('warning', t`Not connected to the server. Retrying...`), DISCONNECTED_NOTICE_AFTER_MS);
-    };
-
-    startNoticeTimer();
-    onConnection({
-        open: clearNotice,
-        lost: startNoticeTimer,
-        refused: reason => show('error', refusalText(reason)),
-    });
-}
-
-function takeNotices() {
-    onNotices({
-        message: (message) => {
-            if (message?.type === 'tag-move-failed') {
-                toastr.warning(tagMoveFailedText(message));
-                return;
-            }
-            if (message?.type === 'tags-changed' || message?.type === 'tag-order-settled') {
+/**
+ * What the server tells old code of changes: heard from the start on, and done once what they change is loaded.
+ * @param {Promise<void>} loaded
+ */
+function takeNotices(loaded) {
+    const receive = (/** @type {any} */ message) => {
+        switch (message.type) {
+            case 'tag-move-failed':
+                connected.notices.failed(tagMoveFailedText(message));
+                break;
+            case 'tags-changed':
+            case 'tag-order-settled':
                 onTagsChanged();
-                return;
-            }
-            if (message?.type === 'tag-assignments-changed') {
+                break;
+            case 'tag-assignments-changed':
                 onEntityTagsChanged();
-                return;
-            }
-            if (message?.type === 'tag-uses') {
+                break;
+            case 'tag-uses':
                 if (Array.isArray(message.ids)) onTagUsesChanged(message.ids.filter(id => typeof id === 'string'));
-                return;
-            }
-            if (message?.type === 'views-changed') {
+                break;
+            case 'views-changed':
                 void onSavedViewsChanged();
-                return;
-            }
-            if (message !== null && typeof message === 'object' && message.type === undefined) onCharacterChangeMessage();
-        },
-        missed: () => {
-            onCharacterChangeMessage();
-            onEntityTagsChanged();
-            onTagsChanged();
-            onTagUsesChanged(null);
-        },
+                break;
+            case undefined:
+                onCharacterChangeMessage();
+        }
+    };
+    const missed = () => {
+        onCharacterChangeMessage();
+        onEntityTagsChanged();
+        onTagsChanged();
+        onTagUsesChanged(null);
+    };
+    connected.session.listen({
+        receive: message => void loaded.then(() => receive(message)),
+        fresh: () => void loaded.then(missed),
     });
 }
 
@@ -693,32 +659,17 @@ function takeServerKeyHashes(keyHashes, tops) {
 let _settingsSaveWindow = { full: false };
 let _saveQueue = Promise.resolve();
 $.ajaxPrefilter((options, originalOptions, xhr) => {
-    xhr.setRequestHeader('X-CSRF-Token', token);
+    xhr.setRequestHeader('X-CSRF-Token', connected.session.headers()['X-CSRF-Token']);
 });
 
 //MARK: firstLoadInit
 async function firstLoadInit() {
+    setConnected(await connect());
+    initLocales(connected.translation);
+    followNotices();
     watchTabUse();
-    const renew = async () => {
-        const response = await fetch('/csrf-token');
-        const { token: csrfToken, ticket = null } = await response.json();
-        setToken(csrfToken);
-        return ticket;
-    };
-    let ticket;
-    try {
-        ticket = await renew();
-    } catch {
-        toastr.error(t`Couldn't get CSRF token. Please refresh the page.`, t`Error`, { timeOut: 0, extendedTimeOut: 0, preventDuplicates: true });
-        throw new Error('Initialization failed');
-    }
-    showConnectionState();
-    try {
-        await prepareTabSession(getRequestHeaders, { ticket, renew });
-    } catch {
-        toastr.error(t`Couldn't open this tab's session. Please refresh the page.`, t`Error`, { timeOut: 0, extendedTimeOut: 0, preventDuplicates: true });
-        throw new Error('Initialization failed');
-    }
+    const loaded = Promise.withResolvers();
+    takeNotices(loaded.promise);
 
     const initLoaderOverlay = loader.createOverlay();
     initLoaderOverlay.classList.add('splash-screen');
@@ -805,8 +756,6 @@ async function firstLoadInit() {
     setStage('Loading secrets');
     await readSecretState();
 
-    setStage('Loading locales');
-    await initLocales();
     initChatUtilities();
     setSettingsCarrier({
         take: takePendingSettingsChanges,
@@ -863,7 +812,6 @@ async function firstLoadInit() {
         tagManager: tagManagerUi(),
         settingsStored,
         worldbuilding: {
-            notify: worldbuildingNotice,
             text: (overlays, label) => promptTextPorts({ overlays, label, editorClass: '' }),
         },
     });
@@ -900,7 +848,7 @@ async function firstLoadInit() {
     })();
     characterResidencyPromise.then(() => { residencySettled = true; }, () => { residencySettled = true; });
 
-    takeNotices();
+    loaded.resolve();
 
     setStage('Loading assets');
     bindChatCompletionSettings(newUi().settings);
@@ -3073,21 +3021,3 @@ jQuery(async function () {
     // Added here to prevent execution before script.js is loaded and get rid of quirky timeouts
     await firstLoadInit();
 });
-
-/**
- * Toast for the worlds page: a warning without `action`, else an info toast with an undo button.
- * @param {string} words
- * @param {{ label: string, run: () => void }} [action]
- */
-function worldbuildingNotice(words, action) {
-    if (!action) {
-        toastr.warning(words);
-        return;
-    }
-    const toast = toastr.info(words, '', { timeOut: 10000, extendedTimeOut: 5000, closeButton: true });
-    const button = $('<button type="button" class="menu_button"></button>').text(action.label).on('click', () => {
-        toastr.clear(toast, { force: true });
-        action.run();
-    });
-    toast.find('.toast-message').empty().append($('<div></div>').text(words), button);
-}

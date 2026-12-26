@@ -12,6 +12,8 @@ export const useTab: typeof Api.useTab = () => {
     return { id: tab.id, client: tab.client, active: tab.active, holdClose: (run) => holdClosing(tab.session(), run) };
 };
 
+export const useNotices: typeof Api.useNotices = () => useUi().notices;
+
 const appCommand = (command: Command): Api.AppCommand => ({
     id: command.id,
     label: command.label as Data,

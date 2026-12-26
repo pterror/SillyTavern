@@ -10,7 +10,7 @@ import type { IconName } from './icons.tsx';
 export type Kit = {
     /** The locale's template for a key; undefined: the key itself, in English. */
     readonly translate: (key: string) => string | undefined;
-    /** A BCP 47 tag, for numbers. */
+    /** A BCP 47 tag, for numbers and dates. */
     readonly locale: string;
     /** A command's current binding, formatted (`[keys:command-id]` marks). */
     readonly keys: (command: string) => string | undefined;
@@ -23,8 +23,6 @@ export type Kit = {
     readonly userText?: ((host: HTMLElement, voice: Voice | undefined) => UserTextReader) | undefined;
     /** Draws an editor of a shared document into `host`, as chat edits a message; without it, a plain text area. */
     readonly userTextEditor?: ((host: HTMLElement, editing: UserTextEditing) => UserTextEditorDrawn) | undefined;
-    /** A date as the user's date format words it (a message's date); without it, the locale's medium date and time. */
-    readonly date?: ((at: number | string) => string) | undefined;
     /** The user's icons-only setting: each tab shows its icon or picture alone, its label as its tooltip. */
     readonly iconsOnly?: (() => boolean) | undefined;
 };

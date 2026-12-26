@@ -7,17 +7,15 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
 }
 
 /**
- * Returns `tabSession()`, `sessionHeaderValue()`, the chat tab's session and the #tab_strip tabs.
+ * Returns the window's session, the one old code acts for and the #tab_strip tabs.
  * @param {import('@playwright/test').Page} page
  */
 async function windowState(page) {
     return page.evaluate(async () => {
-        const { tabSession, sessionHeaderValue } = await import('/scripts/tab-session.js');
-        const { newUi } = await import('/scripts/new-ui-page.js');
+        const { actingSession, connected } = await import('/scripts/request-headers.js');
         return {
-            home: tabSession(),
-            old: sessionHeaderValue(),
-            chat: newUi().tabs.chatSession(),
+            home: connected.session.home(),
+            acting: actingSession(),
             tabs: [...document.querySelectorAll('#tab_strip .layout-group > [data-kit=tabs] [role=tablist] > [role=tab]')].map(tab => ({ id: tab.querySelector('[data-part=tab-label]')?.getAttribute('data-item') ?? null, title: tab.querySelector('[data-part=title]')?.textContent ?? '' })),
         };
     });
@@ -58,31 +56,29 @@ async function openChat(page) {
     await expect(windowTabs(page).first()).toContainText('Seraphina');
 }
 
-test('tabSession: a new window gets its own session and one chat tab; sessionHeaderValue follows the chat session', async ({ browser, baseURL }) => {
+test('a new window gets its own session and one chat tab, which old code acts for', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         const first = await freshTab(context);
         expect((await windowState(first)).tabs.map(tab => tab.title)).toEqual(['New tab']);
         await openChat(first);
         const before = await windowState(first);
-        expect(before.chat).not.toBeNull();
-        expect(before.old).toBe(before.chat);
-        expect(before.old).not.toBe(before.home);
+        expect(before.acting).not.toBe(before.home);
 
         const second = await freshTab(context);
         await expect(windowTabs(second)).toHaveCount(1);
         const copied = await windowState(second);
         expect(copied.tabs.map(tab => tab.title)).toEqual(['New tab']);
         expect(copied.home).not.toBe(before.home);
-        expect(copied.chat).not.toBe(before.chat);
-        expect(copied.old).toBe(copied.chat);
+        expect(copied.acting).not.toBe(before.acting);
+        expect(copied.acting).not.toBe(copied.home);
         expect(await windowState(first)).toEqual(before);
     } finally {
         await context.close();
     }
 });
 
-test('tabSession: a duplicated window forks the home and chat sessions and keeps the tabs', async ({ browser, baseURL }) => {
+test('a duplicated window forks the home and chat sessions and keeps the tabs', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         const original = await freshTab(context);
@@ -93,7 +89,7 @@ test('tabSession: a duplicated window forks the home and chat sessions and keeps
         await expect(windowTabs(duplicate).first()).toContainText('Seraphina');
         const forked = await windowState(duplicate);
         expect(forked.home).not.toBe(before.home);
-        expect(forked.chat).not.toBe(before.chat);
+        expect(forked.acting).not.toBe(before.acting);
         expect(forked.tabs).toEqual(before.tabs);
         expect(await windowState(original)).toEqual(before);
     } finally {
@@ -108,7 +104,7 @@ async function withoutWebLocks(context) {
     });
 }
 
-test('tabSession: forks a duplicated window and st:tab-token without navigator.locks', async ({ browser, baseURL }) => {
+test('forks a duplicated window and st:tab-token without navigator.locks', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         await withoutWebLocks(context);
@@ -121,7 +117,7 @@ test('tabSession: forks a duplicated window and st:tab-token without navigator.l
         const duplicate = await tabWith(context, storage);
         expect(await duplicate.evaluate(() => navigator.locks)).toBeUndefined();
         await expect.poll(async () => (await windowState(duplicate)).home).not.toBe(before.home);
-        await expect.poll(async () => (await windowState(duplicate)).chat).not.toBe(before.chat);
+        await expect.poll(async () => (await windowState(duplicate)).acting).not.toBe(before.acting);
         expect((await tabStorage(duplicate))['st:tab-token']).not.toBe(storage['st:tab-token']);
 
         expect(await windowState(original)).toEqual(before);
@@ -131,7 +127,7 @@ test('tabSession: forks a duplicated window and st:tab-token without navigator.l
     }
 });
 
-test('tabSession: retries /api/chats/session/start and sends only its own sessions, with or without a connection', async ({ browser, baseURL }) => {
+test('retries /api/chats/session/start and sends only its own sessions, with or without a connection', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL });
     try {
         let startsRefused = 2;
@@ -148,9 +144,9 @@ test('tabSession: retries /api/chats/session/start and sends only its own sessio
         await testSetup.awaitST({ page });
 
         expect(startsRefused).toBeLessThan(0);
-        const { home, old } = await windowState(page);
+        const { home, acting } = await windowState(page);
         expect(home).not.toBeNull();
-        expect(sent.filter(r => r.path !== '/api/chats/session/start' && r.session !== old && r.session !== home)).toEqual([]);
+        expect(sent.filter(r => r.path !== '/api/chats/session/start' && r.session !== acting && r.session !== home)).toEqual([]);
 
         between.down = false;
         await expect.poll(() => between.hellos.at(-1)?.session, { timeout: 60000 }).toBe(home);

@@ -1,5 +1,4 @@
-import { getRequestHeaders } from './request-headers.js';
-import { tabSession } from './tab-session.js';
+import { connected } from './request-headers.js';
 
 /** Minimum interval between tab-use reports; input inside the interval is reported when it ends. */
 export const TAB_USE_REPORT_MS = 3000;
@@ -8,9 +7,7 @@ const INPUTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
 
 /** POSTs /api/tab/used so the server treats this tab as the most recently used. */
 function reportTabUse() {
-    const window = tabSession();
-    if (window === null) return;
-    void fetch('/api/tab/used', { method: 'POST', headers: { ...getRequestHeaders(), 'X-ST-Session': window }, keepalive: true })
+    void fetch('/api/tab/used', { method: 'POST', headers: connected.session.headers(), keepalive: true })
         .catch(err => console.error('reportTabUse: request failed', err));
 }
 

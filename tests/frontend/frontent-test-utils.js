@@ -151,8 +151,8 @@ export function createCharacters(page, names, { greetings = [], fields = {} } = 
  */
 export async function deleteCharacters(page, characters) {
     const answer = await page.evaluate(async (characters) => {
-        const { act, homeSession } = await import('/scripts/tab-session.js');
-        return act(homeSession(), 'characters.delete', { characters, along: { alone: true } });
+        const { connected } = await import('/scripts/request-headers.js');
+        return connected.session.act(connected.session.home(), 'characters.delete', { characters, along: { alone: true } });
     }, characters);
     expect(answer.ok).toBe(true);
 }
@@ -340,9 +340,9 @@ export async function beginWith(page, characters) {
 export async function goToLine(page, characters, messages) {
     await beginWith(page, characters);
     const ids = await page.evaluate(async ({ characters, messages }) => {
-        const { act, sessionHeaderValue } = await import('/scripts/tab-session.js');
+        const { actingSession, connected } = await import('/scripts/request-headers.js');
         const done = async (type, payload) => {
-            const answer = await act(sessionHeaderValue(), type, payload);
+            const answer = await connected.session.act(actingSession(), type, payload);
             if (!answer.ok) throw new Error(`${type}: ${answer.error}`);
             return answer.outcome;
         };

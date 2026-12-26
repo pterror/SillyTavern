@@ -13,10 +13,10 @@ async function leaveALine(page) {
     const says = (/** @type {string} */ text) => ({ as: /** @type {const} */ ('character'), speaker: character, text });
     const ids = await goToLine(page, [character], [{ text: 'hello' }, says('reply one'), { text: 'more' }, says('reply two')]);
     await page.evaluate(async ({ character, beside, message }) => {
-        const { act, sessionHeaderValue } = await import('/scripts/tab-session.js');
+        const { actingSession, connected } = await import('/scripts/request-headers.js');
         const headers = window['stTest'].context().getRequestHeaders();
         const last = await (await fetch('/api/ui/states.last', { method: 'POST', headers, body: JSON.stringify({ character }) })).json();
-        const added = await act(sessionHeaderValue(), 'messages.addSwipe', { history: last.value.history, beside: { message: beside }, message });
+        const added = await connected.session.act(actingSession(), 'messages.addSwipe', { history: last.value.history, beside: { message: beside }, message });
         if (!added.ok) throw new Error(added.error);
     }, { character, beside: ids[3], message: { text: 'other one' } });
     await expect(messagesIn(page).last()).toContainText('other one');

@@ -1,5 +1,7 @@
+import type { AppNotices } from './app-api.ts';
 import { createCommands } from './commands.ts';
 import type { Commands } from './commands.ts';
+import { createNotices } from './notices.ts';
 
 // One command per `FocusAction` (field confirm/cancel, list next/previous, control activate). Elements attach their own
 // handlers, resolved from the focused element outward.
@@ -79,7 +81,8 @@ export function createFocusActions(commands: Commands, t: (text: string) => stri
 }
 
 /** For tests that mount a surface standalone */
-export function testCommands(): { commands: Commands; focusActions: FocusActions } {
+export function testCommands(): { commands: Commands; focusActions: FocusActions; notices: AppNotices } {
     const commands = createCommands();
-    return { commands, focusActions: createFocusActions(commands, (text) => text) };
+    const focusActions = createFocusActions(commands, (text) => text);
+    return { commands, focusActions, notices: createNotices().notices };
 }

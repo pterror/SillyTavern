@@ -1,7 +1,6 @@
 import { moment } from '../lib.js';
 import { t } from './i18n.js';
-import { getRequestHeaders } from './request-headers.js';
-import { deviceId, newDevice, useDevice } from './device-id.js';
+import { connected, getRequestHeaders } from './request-headers.js';
 import { callGenericPopup, Popup, POPUP_TYPE } from './popup.js';
 import { renderTemplateAsync } from './templates.js';
 import { refreshViewState } from './view-state.js';
@@ -47,11 +46,11 @@ function subtitleOf(device, current) {
 }
 
 /**
- * If this browser's deviceId() is unknown or deleted and other devices exist, shows a persistent toast offering to
+ * If this browser's device is unknown or deleted and other devices exist, shows a persistent toast offering to
  * adopt one of them or register a new device. Resolves without waiting for the user's choice.
  */
 async function askForDevice() {
-    const current = deviceId();
+    const current = connected.device.id();
     const { devices } = await post('devices');
     const own = devices.find(d => d.id === current);
     if (own && own.deleted === null) return;
@@ -75,11 +74,11 @@ async function askForDevice() {
         $('<div></div>').text(text),
         others.length > 1 ? choice : $('<div></div>').text(lastSeen(others[0])),
         button(t`Use its settings`, async () => {
-            useDevice(String(others.length > 1 ? choice.val() : others[0].id));
+            connected.device.use(String(others.length > 1 ? choice.val() : others[0].id));
             await refreshViewState();
         }),
         button(t`New device`, async () => {
-            if (own) newDevice();
+            if (own) connected.device.renew();
             await post('devices/register');
         }),
         button(t`No`, async () => {}),
@@ -94,7 +93,7 @@ async function openDeviceList() {
      * @param {Device[]} devices
      */
     const render = async (devices) => {
-        const current = deviceId();
+        const current = connected.device.id();
         const ordered = [...devices].sort((a, b) => Number(a.deleted !== null) - Number(b.deleted !== null)
             || Number(b.id === current) - Number(a.id === current)
             || (b.seen ?? 0) - (a.seen ?? 0));
