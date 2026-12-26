@@ -91,7 +91,6 @@ mock.module('../public/script.js', () => ({
     characterAvatar: jest.fn(() => ({})),
     characterThumbnail: jest.fn(),
     cancelTtsPlay: jest.fn(),
-    displayPastChats: jest.fn(),
     sendMessageAsUser: jest.fn(),
     getBiasStrings: jest.fn(),
     saveMetadata: jest.fn(),

@@ -46,7 +46,6 @@ import {
     resetSelectedGroup,
     createNewGroupChat,
     getGroupAvatar,
-    importGroupChat,
     openGroupById,
     openGroupConversation,
     showOpenedGroupChat,
@@ -113,7 +112,6 @@ import {
     Stopwatch,
     isValidUrl,
     ensureImageFormatSupported,
-    flashHighlight,
     copyText,
     escapeHtml,
     importFromExternalUrl,
@@ -5483,9 +5481,8 @@ export function getCurrentChatDetails() {
  * The function first fetches the chats, processes them, and then displays them in
  * the HTML. It also has a built-in search functionality that allows filtering the
  * displayed chats based on a search query.
- * @param {(string|null)[]} highlighted - node ids whose rows to highlight
  */
-export async function displayPastChats(highlighted = []) {
+export async function displayPastChats() {
     $('#select_chat_div').empty();
     $('#select_chat_search').val('').off('input');
 
@@ -5493,10 +5490,10 @@ export async function displayPastChats(highlighted = []) {
     const current = openLineEnd();
     const avatarImg = chatDetails.avatarImgURL;
 
-    await displayChats('', current, avatarImg, selected_group, highlighted);
+    await displayChats('', current, avatarImg, selected_group);
 
     const debouncedDisplay = debounce((searchQuery) => {
-        displayChats(searchQuery, current, avatarImg, selected_group, []);
+        displayChats(searchQuery, current, avatarImg, selected_group);
     });
 
     // Define the search input listener
@@ -5542,9 +5539,8 @@ let chatPickerList = 0;
  * @param {string|null} current openLineEnd()
  * @param {string} avatarImg
  * @param {string|null} selected_group
- * @param {(string|null)[]} highlighted
  */
-async function displayChats(searchQuery, current, avatarImg, selected_group, highlighted) {
+async function displayChats(searchQuery, current, avatarImg, selected_group) {
     const list = ++chatPickerList;
     const $chatDiv = $('#select_chat_div');
     $chatDiv.empty().off('scroll.chatPicker');
@@ -5584,12 +5580,6 @@ async function displayChats(searchQuery, current, avatarImg, selected_group, hig
                 listedRows.add(chat.position);
                 const template = chatListRow(chat, current, avatarImg);
                 $chatDiv.append(template);
-
-                if (Array.isArray(highlighted) && chat.node_id !== null && highlighted.includes(chat.node_id)) {
-                    const templateOffset = template.offset().top - template.parent().offset().top;
-                    $chatDiv.scrollTop(templateOffset);
-                    flashHighlight(template, debounce_timeout.extended);
-                }
             }
             cursor = page.cursor;
             if (!readingChats) scanCursor = page.scan_cursor ?? null;
@@ -5985,36 +5975,6 @@ export async function deleteSwipe(swipeId = null, messageId = chat.length - 1, {
     await updateSwipeCounter(messageId);
     refreshSwipeButtons();
     return newSwipeId;
-}
-
-/**
- * Saves the chat to the server.
- * @param {FormData} formData Form data to send to the server.
- * @param {object} [options={}] Options for the import
- * @param {boolean} [options.refresh] Whether to refresh the group chat list after import
- * @returns {Promise<string[]>} List of imported file names.
- */
-export async function importCharacterChat(formData, { refresh = true } = {}) {
-    const fetchResult = await fetch('/api/chats/import', {
-        method: 'POST',
-        body: formData,
-        headers: getRequestHeaders({ omitContentType: true }),
-        cache: 'no-cache',
-    });
-
-    if (fetchResult.ok) {
-        const data = await fetchResult.json();
-        if (data.error) {
-            toastr.error(typeof data.message === 'string' ? data.message : t`The chat could not be imported.`, t`Import failed`, { timeOut: 0, extendedTimeOut: 0 });
-        }
-        const imported = Array.isArray(data.node_ids) ? data.node_ids : [];
-        if (imported.length && refresh) {
-            await displayPastChats(imported);
-        }
-        return imported;
-    }
-
-    return [];
 }
 
 export function updateViewMessageIds(startIndex = null) {
@@ -7876,58 +7836,6 @@ jQuery(async function () {
         // Clear the file input value to allow re-uploading the same file
         e.target.value = '';
     });
-    //**************************CHAT IMPORT EXPORT*************************//
-    $('#chat_import_button').on('click', function () {
-        $('#chat_import_file').trigger('click');
-    });
-
-    $('#chat_import_file').on('change', async function (e) {
-        const targetElement = e.target;
-        const formElement = document.getElementById('form_import_chat');
-        if (!(targetElement instanceof HTMLInputElement) || !(formElement instanceof HTMLFormElement)) {
-            return;
-        }
-
-        const importedEnds = [];
-
-        for (const file of targetElement.files) {
-            const ext = file.name.match(/\.(\w+)$/);
-            const format = ext?.[1]?.toLowerCase();
-
-            if (!['json', 'jsonl'].includes(format)) {
-                toastr.warning(t`Only JSON and JSONL files are supported for chat imports.`);
-                continue;
-            }
-
-            if (selected_group && format === 'json') {
-                toastr.warning(t`Only SillyTavern's own format is supported for group chat imports. Sorry!`);
-                continue;
-            }
-
-            const formData = new FormData(formElement);
-            formData.set('file_type', format);
-            formData.set('avatar', file);
-            formData.set('user_name', name1);
-            if (!selected_group) {
-                const character = getCurrentCharacter();
-                formData.set('avatar_url', character?.avatar ?? '');
-                formData.set('character_name', character?.name ?? '');
-            }
-
-            const importFn = selected_group ? importGroupChat : importCharacterChat;
-            const result = await importFn(formData, { refresh: false });
-            importedEnds.push(...result);
-        }
-
-        const owner = openChatOwner();
-        const last = importedEnds.at(-1);
-        if (owner && typeof last === 'string') await openChatAt(owner, last);
-        await displayPastChats(importedEnds);
-
-        targetElement.value = '';
-    });
-
-
     $(document).on('click', '.mes_stop', function () {
         stopGeneration();
     });
@@ -8176,14 +8084,6 @@ jQuery(async function () {
         }
         await processDroppedFiles(files);
     }, { noAnimation: true });
-
-    new DragAndDropHandler('#select_chat_popup', async (_, event) => {
-        const importFile = document.getElementById('chat_import_file');
-        if (importFile instanceof HTMLInputElement) {
-            importFile.files = event.originalEvent.dataTransfer.files;
-            $(importFile).trigger('change');
-        }
-    });
 
     initOverlayClip();
     initWidgetPopovers();
