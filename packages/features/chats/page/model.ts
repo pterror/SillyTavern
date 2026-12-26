@@ -74,17 +74,24 @@ export function chatPage(options: {
     };
     const [offer, setUndo] = options.undo;
     const undo = () => (offer()?.history === history ? offer() : null);
-    /** `run`: takes back what was done; the offer goes once it did. `now`: the history it took the tab to. */
+    /**
+     * `run`: takes back what was done; the offer goes once it did. `now`: the history it took the tab to. Returns what
+     * withdraws the offer.
+     */
     const offerUndo = (about: Text, run: () => Promise<unknown>, now = history) => {
+        const withdraw = () => {
+            setUndo((shown) => (shown === offered ? null : shown));
+        };
         const offered = {
             about,
             history: now,
             async run() {
                 await run();
-                setUndo((now) => (now === offered ? null : now));
+                withdraw();
             },
         };
         setUndo(offered);
+        return withdraw;
     };
     const questions = stateQuestions(done);
     const change = (message: string, patch: MessagePatch) =>
@@ -240,7 +247,7 @@ export function chatPage(options: {
     const unattach = (files: readonly Attached[]) =>
         done(box.changeFiles({ remove: files.map(({ entry }) => entry.url) }));
 
-    const edits = messageEdits({ client, line, page, track: options.track });
+    const edits = messageEdits({ client, line, page, track: options.track, done, offerUndo, questions });
 
     const [focused, setFocused] = createSignal<string | null>(null);
     const [revealed, setRevealed] = createSignal<{ id: string } | { end: true } | null>(null);

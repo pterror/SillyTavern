@@ -14,7 +14,7 @@ import type {
 } from './protocol.ts';
 import { contextKey, defineFeature, entity, patch, sessionState } from '@st/server-ui';
 import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-ui';
-import { sharedDocuments, textStepOf } from '@st/server-ui/documents';
+import { openEdit, sharedDocuments, textStepOf } from '@st/server-ui/documents';
 import type { DocumentPorts, History, ReverseReason } from '@st/server-ui/documents';
 import type { DraftChange } from '@st/protocol/documents';
 import type { Data } from '@st/protocol/text';
@@ -72,8 +72,7 @@ export type Ports = {
         op: GreetingChange,
     ): Promise<
         // `id`: the added greeting's.
-        | { ok: true; id?: number }
-        | { ok: false; reason: string; same?: { id: number; position: number } }
+        { ok: true; id?: number } | { ok: false; reason: string; same?: { id: number; position: number } }
     >;
     move(
         context: ActionContext,
@@ -104,6 +103,8 @@ const history = v.object({
     undo: v.array(textStepOf(v.string())),
     redo: v.array(textStepOf(v.string())),
     includes: v.record(v.string(), v.string()),
+    // Missing in what was stored before editing could be canceled.
+    edits: v.optional(v.record(v.string(), openEdit)),
 });
 
 const NO_CARD = 'No card to change.';
@@ -178,10 +179,7 @@ const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 const sameTarget = (a: Target, b: Target) => JSON.stringify(a) === JSON.stringify(b);
 
-const sameGreeting = (
-    a: { character: string; id: number } | null,
-    b: { character: string; id: number } | null,
-) =>
+const sameGreeting = (a: { character: string; id: number } | null, b: { character: string; id: number } | null) =>
     a !== null && b !== null && a.character === b.character && a.id === b.id;
 
 export function cardViewOf(card: ListedCard, hash: (text: string) => number): CardView {
@@ -243,13 +241,13 @@ export function swipesFeature(ports: Ports) {
     };
     const reverse = (
         context: ActionContext,
-        { character, id }: { character: string; id: number },
+        { character, id, edit }: { character: string; id: number; edit?: string | undefined },
         from: 'undo' | 'redo',
     ) =>
         documents.inLane(context.session, async (): Promise<ActionResult> => {
             const greeting = greetingOf(context, character, id);
             if (greeting === null) return { rejected: NO_CARD };
-            const done = await documents.reverse(context.session, greeting, greetingPart(character, id), from);
+            const done = await documents.reverse(context.session, greeting, greetingPart(character, id), from, edit);
             if ('done' in done) return { changed: [EDITS_VIEW], own: [...VIEWS, EDITS_VIEW] };
             if (done.rejected === 'nothing')
                 return { rejected: from === 'undo' ? 'Nothing to undo.' : 'Nothing to redo.' };
@@ -444,7 +442,14 @@ export function swipesFeature(ports: Ports) {
 
     return defineFeature({
         schemas: actions,
-        saves: { 'swipes.write': 'steps', 'swipes.add': 'steps', 'swipes.undo': 'steps', 'swipes.redo': 'steps' },
+        saves: {
+            'swipes.write': 'steps',
+            'swipes.add': 'steps',
+            'swipes.undo': 'steps',
+            'swipes.redo': 'steps',
+            'swipes.cancel': 'steps',
+            'swipes.finish': 'steps',
+        },
         views: {
             [LIST_VIEW]: readList,
             [COUNTS_VIEW]: readCounts,
@@ -494,7 +499,12 @@ export function swipesFeature(ports: Ports) {
                 documents.inLane(context.session, async (): Promise<ActionResult> => {
                     const greeting = greetingOf(context, character, id);
                     if (greeting === null) return { rejected: NO_CARD };
-                    const written = await documents.write(context.session, greeting, greetingPart(character, id), payload);
+                    const written = await documents.write(
+                        context.session,
+                        greeting,
+                        greetingPart(character, id),
+                        payload,
+                    );
                     if ('rejected' in written) return { rejected: REFUSED[written.rejected] };
                     const { outcome } = written;
                     if ('stored' in outcome) return { changed: [EDITS_VIEW], own: [...VIEWS, EDITS_VIEW], outcome };
@@ -517,6 +527,21 @@ export function swipesFeature(ports: Ports) {
                     state.set(context.session, { ...now, includes });
                     const outcome: AddOutcome = { stored: text, id: added.id };
                     return { changed: [EDITS_VIEW], own: [...VIEWS, EDITS_VIEW], outcome };
+                }),
+            'swipes.cancel': (context, { character, id, ...payload }) =>
+                documents.inLane(context.session, async (): Promise<ActionResult> => {
+                    const greeting = greetingOf(context, character, id);
+                    if (greeting === null) return { rejected: NO_CARD };
+                    const part = greetingPart(character, id);
+                    const done = await documents.cancel(context.session, greeting, part, payload);
+                    if ('rejected' in done) return { rejected: REFUSED[done.rejected] };
+                    if ('refused' in done) return { rejected: REFUSED['blank' in done.refused ? 'blank' : 'same'] };
+                    return { changed: [EDITS_VIEW], own: [...VIEWS, EDITS_VIEW], outcome: done.outcome };
+                }),
+            'swipes.finish': (context, { character, id, edit }) =>
+                documents.inLane(context.session, async (): Promise<ActionResult> => {
+                    documents.finish(context.session, greetingPart(character, id), edit);
+                    return { changed: [] };
                 }),
             'swipes.undo': (context, payload) => reverse(context, payload, 'undo'),
             'swipes.redo': (context, payload) => reverse(context, payload, 'redo'),

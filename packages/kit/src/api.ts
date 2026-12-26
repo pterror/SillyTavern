@@ -186,7 +186,8 @@ export type CheckboxProps = {
 };
 /**
  * `onConfirm`: Enter in the field, once what it holds is committed (a search's "go to the first match").
- * `placeholder`: of a `search` it defaults to the label.
+ * `onType`: for a field in an `Edit`: told each edit, and `value` is what is typed; nothing is committed. `placeholder`:
+ * of a `search` it defaults to the label.
  */
 export type TextFieldProps = {
     label?: Text | undefined;
@@ -197,6 +198,7 @@ export type TextFieldProps = {
     disabled?: boolean | undefined;
     onChange: OnChange<string>;
     onConfirm?: (() => void) | undefined;
+    onType?: ((typed: string) => void) | undefined;
 };
 /** `onConfirm`: Enter in the field, once the number typed is committed. */
 export type NumberFieldProps = {
@@ -668,6 +670,25 @@ export type UserTextEditorProps = {
     focus?: Focusable | undefined;
 };
 /**
+ * The editing of one text, from `begin` until it is canceled or done. `left`: the user went on elsewhere in the page,
+ * which keeps what was typed as `done` does, but there is no control to show a failure at. `pressed` settles once the press
+ * that did it is over: what moves before then would move from under the pointer.
+ */
+export type TextEdit = {
+    readonly isOpen: Accessor<boolean>;
+    readonly begin: () => void;
+    readonly cancel: (how: EditEnd) => PromiseLike<unknown> | void;
+    readonly done: (how: EditEnd) => PromiseLike<unknown> | void;
+    readonly left: (pressed: PromiseLike<void>) => void;
+};
+/** `byKey`: by a key in the text rather than its button. */
+export type EditEnd = { readonly byKey: boolean };
+/**
+ * Text being edited, with its Cancel and Done, whose room is kept while it isn't. Focus coming into the text begins the
+ * edit. `line`: a text of one line, which Enter is done with too; its buttons are beside it.
+ */
+export type EditProps = Children & { of: TextEdit; line?: boolean | undefined };
+/**
  * Which undoable part holds focus, from `undoScopes()`: the part of the innermost `UndoScope` given it as `of` that
  * focus is in, else null. A page's Undo and Redo act on it, as a text field's own undo acts on that field.
  */
@@ -756,6 +777,7 @@ export declare const piece: (child: Child) => Piece;
 export declare const focusable: () => Focusable;
 export declare const reference: () => Reference;
 export declare const undoScopes: <P>() => UndoScopes<P>;
+export declare const Edit: (props: EditProps) => View;
 export declare const UndoScope: <P>(props: UndoScopeProps<P>) => View;
 /**
  * Whether `query` (trimmed, ignoring case) is in the texts as the locale words them; empty matches everything. App

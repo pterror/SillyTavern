@@ -279,7 +279,7 @@ export async function* tabLine(context, before, nameStylesFor) {
         const shown = greeting ? [{ ...greeting, sibling_index: index, sibling_count: total }] : [];
         const speakers = shown.flatMap(m => idIn(m.speaker) ?? []);
         const known = await people.speakers(speakers, { shown: true });
-        const counted = shown.map(m => ({ node_id: greetingKey(m.greeting), text: tokenCountText(m.extra, m.mes) }));
+        const counted = shown.map(m => ({ node_id: m.node_id ?? greetingKey(m.greeting), text: tokenCountText(m.extra, m.mes) }));
         const { notes } = await lines.noted(counted, shown.map(m => m.mes ?? ''), sources);
         yield {
             ...await around({ speakers, macros: macrosIn(shown), entries: Object.keys(notes.entries ?? {}) }),

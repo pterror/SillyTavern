@@ -21,8 +21,12 @@ loaded: old code for replies, groups and extensions works on it.
   designed yet: nothing here may stand in its way, so no action lives in a button.
 - Opening a character and going to the last point with them are two actions. "Open" is kept for the place a character
   (a moment, a lorebook, an entry, a tag) will have.
-- An unfinished edit is a draft: it survives a reload, shows on other devices, and changes the message when finished.
-  A plain edit is in place.
+- Editing a message is editing any text. Cancel and Done stand at it from the start. Cancel or Escape puts the text back,
+  with Undo, which goes on with the edit; Done, `$mod+Enter` or going on elsewhere in the page keeps it. Leaving the
+  window, or using a menu or the formatting bar, isn't going on elsewhere. The character page and the list of greetings
+  work the same way (`Edit` in `@st/kit`).
+- What is typed is kept on the server until then, so it survives a reload: a message with such a draft shows its editor,
+  on other devices too, and nothing speaks of drafts. A plain edit is in place.
 - Any character can join or leave at any point; nothing is made for groups.
 - An open chat loads whole, newest messages first, and is kept on the device.
 - Several chats can be open in tabs. Selecting messages highlights the lorebook entries they brought up.
@@ -55,8 +59,8 @@ Easy to change.
   taken out of the middle of a line back in its place.
 - A change to a state that other lines go through is asked about at that state (`questions.ts`): how many other lines
   there are, and whether it is for all of them or only for this one. Every change to a state goes through
-  `questions.change`. Until the user says, nothing is stored, and what they chose stays in view. An unfinished edit
-  stays open. What is attached can't be for one line alone, as a message is told from its versions by what it says. A
+  `questions.change`. Until the user says, nothing is stored, and what they chose stays in view. An edit
+  stays open, and its Cancel takes the question away. What is attached can't be for one line alone, as a message is told from its versions by what it says. A
   version off the line shown is deleted from every line that goes through it, asking if there is more than one.
 - Deleting a character asks what goes along: the messages where nobody else ever was (chosen from the outset), those
   after some with others, those where others were there too, and lorebooks. The server names only the starts of those
@@ -139,8 +143,8 @@ message and at the text box are lists of command ids, held in one place, so choo
 | `chat.stop` | stops the replies in this line |
 | `chat.regenerate`, `chat.continue` | another reply in place of the last one; more of the last one |
 | `chat.swipeLeft`, `chat.swipeRight` | moves between the versions at that place; past the last one of a reply, asks for another |
-| `message.edit`, `message.acceptEdit` | starts and applies an edit |
-| `message.leaveEdit`, `message.dropEdit` | closes an edit and keeps it unfinished; throws it away |
+| `message.edit`, `message.acceptEdit`, `message.dropEdit` | starts an edit; is done with it; cancels it |
+| `chat.undo` | does what the Undo shown offers |
 | `message.delete` | deletes a message, with Undo |
 | `message.select` | selects or unselects a message |
 | `message.versions` | lists every version of a message, the greetings among those of the first |

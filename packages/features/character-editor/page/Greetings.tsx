@@ -5,6 +5,7 @@ import {
     Button,
     Deck,
     Dialog,
+    Edit,
     Field,
     Note,
     NumberField,
@@ -18,7 +19,7 @@ import {
 import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
 import { EDITS_VIEW, GREETINGS_PART, GREETINGS_VIEW, NEW_CHARACTER, cardVoice, greetingKey } from '../protocol.ts';
-import type { EditsView, Greeting, GreetingOutcome, GreetingsView, Part } from '../protocol.ts';
+import type { EditCanceled, EditsView, Greeting, GreetingOutcome, GreetingsView, Part } from '../protocol.ts';
 import type { Editing } from './editing.ts';
 import { fieldWriter } from '@st/page/shared-document';
 import type { FieldWriter, Held } from '@st/page/shared-document';
@@ -33,6 +34,7 @@ type Slot = {
     part: Accessor<Part>;
     held: Accessor<Held>;
     writer: FieldWriter;
+    isNew: boolean;
 };
 
 // Greeting pager: page, edit, add, delete and move greetings. Each shown greeting keeps its editor while it is in the
@@ -100,6 +102,8 @@ export function Greetings(props: {
         if (length > 0) show((to + length) % length);
     };
 
+    // The greeting shown before the new one, to go back to.
+    let shownBefore: number | null = null;
     let made = 0;
     const slots = new Map<number, Slot>();
     const slotFor = (first: number | null): Slot => {
@@ -124,11 +128,13 @@ export function Greetings(props: {
                 const sent = await props.editing.client.send('characterEditor.greetingAdd', {
                     text: payload.text,
                     change: payload.change,
+                    ...(payload.edit === undefined ? {} : { edit: payload.edit }),
                 });
                 const outcome = sent.ok ? (sent.outcome as GreetingOutcome) : null;
                 if (outcome && 'id' in outcome) {
                     setId(outcome.id);
                     slots.set(outcome.id, slot);
+                    props.editing.writers.set(greetingKey(outcome.id), slot.writer);
                     setPaged({ id: outcome.id, at: list().length });
                     setDraft(null);
                     const added = byId().get(outcome.id);
@@ -139,14 +145,38 @@ export function Greetings(props: {
                 }
                 return sent;
             },
+            cancel: async (payload) => {
+                const now = id();
+                // Nothing of it was stored.
+                if (now === null) return { ok: true, outcome: { overwrote: false, removed: true } };
+                return props.editing.client.send('characterEditor.cancel', { field: greetingKey(now), ...payload });
+            },
+            canceled: (outcome) => {
+                props.editing.canceled(outcome);
+                if (id() !== null && (outcome as EditCanceled | undefined)?.removed !== true) return;
+                if (id() !== null) props.editing.touched(GREETINGS_PART);
+                show(
+                    Math.max(
+                        0,
+                        list().findIndex((each) => each.id === shownBefore),
+                    ),
+                );
+            },
+            finish: (edit) => {
+                const field = greetingKey(id()!);
+                void props.editing.client.send('characterEditor.finish', { field, edit });
+            },
             undo: props.editing.undo,
             redo: props.editing.redo,
             edited: () => props.editing.touched(part()),
             held: setHeld,
             track: (run) => props.editing.writing(run),
         });
-        const slot: Slot = { key: String(made++), id, part, held, writer };
-        if (first !== null) slots.set(first, slot);
+        const slot: Slot = { key: String(made++), id, part, held, writer, isNew: first === null };
+        if (first !== null) {
+            slots.set(first, slot);
+            props.editing.writers.set(greetingKey(first), writer);
+        }
         return slot;
     };
     const current = (): Slot | null => {
@@ -167,7 +197,11 @@ export function Greetings(props: {
                 const id = slot.id();
                 return slot === making || (id !== null && all.has(id));
             };
-            for (const [id, slot] of slots) if (!kept(slot)) slots.delete(id);
+            for (const [id, slot] of slots) {
+                if (kept(slot)) continue;
+                slots.delete(id);
+                props.editing.writers.delete(greetingKey(id));
+            }
             setDrawn((before) => (before.every(kept) ? before : before.filter(kept)));
         },
     );
@@ -181,7 +215,9 @@ export function Greetings(props: {
     );
 
     const add = () => {
-        if (!draft()) setDraft(slotFor(null));
+        if (draft()) return;
+        shownBefore = shownGreeting()?.id ?? null;
+        setDraft(slotFor(null));
     };
     const [deleting, setDeleting] = createSignal<Greeting | null>(null);
     const remove = () => {
@@ -309,13 +345,16 @@ export function Greetings(props: {
                         );
                         return (
                             <UndoScope of={props.editing.scopes} part={slot.part()}>
-                                <UserTextEditor
-                                    label={text`Greeting`}
-                                    placeholder={text`What the character says first.`}
-                                    document={slot.writer.document}
-                                    voice={cardVoice(props.editing.character, 'greeting')}
-                                    find
-                                />
+                                <Edit of={slot.writer.editing}>
+                                    <UserTextEditor
+                                        label={text`Greeting`}
+                                        placeholder={text`What the character says first.`}
+                                        document={slot.writer.document}
+                                        voice={cardVoice(props.editing.character, 'greeting')}
+                                        find
+                                        at={slot.isNew ? 0 : undefined}
+                                    />
+                                </Edit>
                             </UndoScope>
                         );
                     }}

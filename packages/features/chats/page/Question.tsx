@@ -5,7 +5,9 @@ import { text } from '@st/protocol/text';
 import type { ChatPage } from './model.ts';
 
 /** Asks whether a change to the state `at` is for the other lines that go through it too. */
-export function Question(props: { page: ChatPage; at: string | null }): View {
+export function Question(props: { page: ChatPage; at: string | null; isEditing?: boolean }): View {
+    // Asked about an edit, it goes away with the edit's own Cancel.
+    const isOfEdit = () => props.isEditing === true && props.page.questions.at(props.at)?.removes === false;
     return (
         <Show when={props.page.questions.at(props.at)}>
             {(asked) => (
@@ -34,7 +36,9 @@ export function Question(props: { page: ChatPage; at: string | null }): View {
                             onPress={() => asked().choose({ how: 'beside' })}
                         />
                     </Show>
-                    <Button label={text`Cancel`} icon="close" onPress={() => props.page.questions.drop(props.at)} />
+                    <Show when={!isOfEdit()}>
+                        <Button label={text`Cancel`} icon="close" onPress={() => props.page.questions.drop(props.at)} />
+                    </Show>
                 </Row>
             )}
         </Show>

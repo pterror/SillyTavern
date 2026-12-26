@@ -37,7 +37,7 @@ export function kitOf(
     commands: Commands,
     t: (text: string | Text) => string,
     locale: string,
-    drawers: Pick<Kit, 'userText' | 'userTextEditor' | 'date' | 'iconsOnly'> = {},
+    drawers: Pick<Kit, 'userText' | 'userTextEditor' | 'editKeys' | 'date' | 'iconsOnly'> = {},
 ): Kit {
     return {
         ...drawers,

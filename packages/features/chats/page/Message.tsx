@@ -5,6 +5,7 @@ import {
     Badge,
     Button,
     DateTime,
+    Edit,
     For,
     MenuButton,
     Name,
@@ -17,7 +18,7 @@ import {
     UserText,
     UserTextEditor,
 } from '@st/kit';
-import type { View } from '@st/kit';
+import type { TextEdit, View } from '@st/kit';
 import type { Thumbnail } from '@st/protocol';
 import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
@@ -158,7 +159,6 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
     const running = () => (isTextShown(row().reply) ? row().reply : null);
     const continued = () => (running()?.type === 'continue' ? message() : null);
     const isEditing = () => message() !== null && running() === null && page.edits.isOpen(message()!);
-    const unfinished = () => (message() === null || isEditing() ? undefined : page.edits.unfinished(message()!));
 
     const source = (): Data => {
         const reply = running();
@@ -197,6 +197,21 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
     const edit = (at: number) => {
         page.edits.open(message()!, at);
     };
+    const editing: TextEdit = {
+        isOpen: isEditing,
+        begin: () => undefined,
+        async cancel({ byKey }) {
+            await page.edits.cancel(message()!);
+            if (byKey) page.boxFocus.focus();
+        },
+        async done({ byKey }) {
+            const isMade = await page.edits.finish(message()!);
+            if (byKey && isMade) page.boxFocus.focus();
+        },
+        left(pressed) {
+            page.attempt(row().key, () => page.edits.finishLeft(message()!, pressed));
+        },
+    };
     return (
         <>
             <Show when={row().number === 1}>
@@ -219,18 +234,18 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
                     />
                 }
             >
-                {(editing) => (
-                    <>
+                {(edited) => (
+                    <Edit of={editing}>
                         <UserTextEditor
-                            document={page.edits.document(editing)}
+                            document={page.edits.document(edited)}
                             label={text`Edit message`}
                             voice={voice()}
-                            at={page.edits.caretOf(editing)}
+                            at={page.edits.caretOf(edited)}
                         />
-                        <Line>
-                            <ActionButtons page={page} ids={PLACED.edit} row={row} />
-                        </Line>
-                    </>
+                        <Show when={isStored()}>
+                            <Question page={page} at={message()!.message} isEditing />
+                        </Show>
+                    </Edit>
                 )}
             </For>
             <Attachments
@@ -250,13 +265,6 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
             </Show>
             <Show when={message()?.damaged}>
                 <Status tone="warning" text={text`Part of this message can’t be read.`} />
-            </Show>
-            <Show when={unfinished() !== undefined}>
-                <Status
-                    tone="info"
-                    text={text`This message has an unfinished edit.`}
-                    action={{ label: text`Go on editing`, onPress: () => edit(unfinished()!.length) }}
-                />
             </Show>
             <Show when={row().reply?.error}>
                 {(error) => (
@@ -333,7 +341,9 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
                 </Line>
             </Show>
             <Show when={isStored()}>
-                <Question page={page} at={message()!.message} />
+                <Show when={!isEditing()}>
+                    <Question page={page} at={message()!.message} />
+                </Show>
                 <Changes page={page} at={message()!.message} />
             </Show>
         </>

@@ -222,6 +222,11 @@
         }
     }
 
+    /* The room kept for the buttons may be a line of its own under the text. */
+    [data-kit='field']:has([data-kit='edit'][data-line]) {
+        align-items: baseline;
+    }
+
     [data-kit='field'] > [data-part='label'] {
         grid-area: label;
     }
@@ -1530,6 +1535,13 @@
         border-radius: var(--st-radius);
     }
 
+    /* The text of a message stays where it is as its editor opens: the frame goes around it. */
+    [data-kit='feed'] [data-kit='user-text-editor'] [data-part='editor'] {
+        --st-frame: calc(var(--st-space-1) + 2 * var(--st-hairline));
+        min-block-size: 1lh;
+        margin: calc(-1 * var(--st-frame)) calc(-1 * var(--st-frame)) 0;
+    }
+
     [data-kit='user-text-editor'] textarea[data-part='editor'] {
         resize: vertical;
     }
@@ -1549,6 +1561,51 @@
     [data-kit='user-text-editor'] [data-part='error'] {
         margin: 0;
         color: var(--st-danger);
+    }
+
+    [data-kit='edit'] {
+        display: flex;
+        flex-direction: column;
+        gap: var(--st-space-1);
+    }
+
+    [data-kit='edit'][data-line] {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+    }
+
+    [data-kit='edit'] > [data-part='text'] {
+        min-inline-size: 0;
+    }
+
+    [data-kit='edit'][data-line] > [data-part='text'] {
+        flex: 1 1 12rem;
+    }
+
+    /* Below a text whose end is out of view, they stay at the bottom of the view. */
+    [data-kit='edit'] > [data-part='actions'] {
+        position: sticky;
+        inset-block-end: 0;
+        z-index: 1;
+        align-self: end;
+        display: flex;
+        gap: var(--st-space-1);
+        padding: var(--st-space-1) 0 var(--st-space-1) var(--st-space-1);
+        border-start-start-radius: var(--st-radius);
+        background: var(--st-surface);
+        visibility: hidden;
+    }
+
+    [data-kit='edit'][data-line] > [data-part='actions'] {
+        position: static;
+        align-self: center;
+        padding: 0;
+        background: none;
+    }
+
+    [data-kit='edit'][data-open] > [data-part='actions'] {
+        visibility: visible;
     }
 
     /* The grid scrolls itself and draws only the rows in view, which interact places absolutely within it; its height

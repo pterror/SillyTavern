@@ -134,6 +134,9 @@ test('an edited greeting takes the place of the card\'s there, whether or not so
     const edited = await shown();
     assert.ok(edited.message);
     assert.deepEqual([edited.text, edited.count], ['Hi there.', 2]);
+    const later = tab();
+    await later.act('chats.start', only(gil));
+    assert.deepEqual(await later.texts(), ['Hi there.']);
     await t.act('messages.edit', { history, edits: [{ message: edited.message, text: 'Hi again.' }] });
     assert.deepEqual([(await shown()).text, (await shown()).count], ['Hi again.', 2]);
     assert.equal((await lib.greetingModel(BigInt(gil))).greetings[0].text, 'Gil here.');

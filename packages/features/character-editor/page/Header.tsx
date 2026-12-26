@@ -1,25 +1,13 @@
 /** @jsxImportSource @st/kit */
 import { createEffect, createSignal } from 'solid-js';
-import {
-    Avatar,
-    Button,
-    Field,
-    Link,
-    MenuButton,
-    Note,
-    Row,
-    Show,
-    Stack,
-    Status,
-    TextField,
-    ToggleButton,
-} from '@st/kit';
+import { Avatar, Button, Link, MenuButton, Note, Row, Show, Stack, Status, ToggleButton } from '@st/kit';
 import type { MenuAction } from '@st/kit';
 import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
 import { CARD_VIEW } from '../protocol.ts';
 import type { CardView } from '../protocol.ts';
 import type { Editing } from './editing.ts';
+import { NameField } from './NameField.tsx';
 import { worldOf } from './WorldLink.tsx';
 
 const TOKEN_LIMITS = 'https://docs.sillytavern.app/usage/core-concepts/characterdesign/#character-tokens';
@@ -119,17 +107,7 @@ export function Header(props: {
         <Row>
             <Avatar label={text`Image`} of={picture()} animated={props.editing.old.animated()} />
             <Stack>
-                <Field label={text`Name`}>
-                    <TextField
-                        value={now()?.name ?? ''}
-                        onChange={(name) => {
-                            const trimmed = name.trim();
-                            return trimmed === '' || trimmed === now()?.name
-                                ? undefined
-                                : actions.rename(props.editing.character, trimmed);
-                        }}
-                    />
-                </Field>
+                <NameField name={props.editing.name} />
                 <Row>
                     <ToggleButton
                         label={text`Favorite`}

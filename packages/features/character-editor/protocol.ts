@@ -1,7 +1,8 @@
 import * as v from 'valibot';
 import type { ActionSchemas, PageSpec } from '@st/protocol';
 import type { Data } from '@st/protocol/text';
-import { documentWrite } from '@st/protocol/documents';
+import { documentCancel, documentWrite } from '@st/protocol/documents';
+import type { CancelOutcome } from '@st/protocol/documents';
 import { voice } from '@st/protocol/voice';
 import type { Voice } from '@st/protocol/voice';
 
@@ -98,8 +99,14 @@ export const cardVoice = (card: string, kind: CardTextKind): Voice => voice({ ca
 export type CardView = { card: Card | null };
 
 // `includes`: per part, the newest page edit id (a write's `change`) the stored text contains. `undo`, `redo`:
-// distinct parts with steps to undo or redo, next first.
-export type EditsView = { includes: Partial<Record<Part, string>>; undo: Part[]; redo: Part[] };
+// distinct parts with steps to undo or redo, next first. `typedName`: the name as typed so far while it is being edited, else
+// null.
+export type EditsView = {
+    includes: Partial<Record<Part, string>>;
+    undo: Part[];
+    redo: Part[];
+    typedName: string | null;
+};
 
 // `id`: a whole number, unique within the card and never reused for another of its greetings. `hash`: of the text;
 // operations name a greeting by id and hash.
@@ -122,6 +129,8 @@ export type SetOutcome = { stored: CardValue } | { stale: CardValue };
 // As `WriteOutcome` (`id`: the greeting's), plus refusals for blank text or a duplicate of greeting `same`; the page
 // keeps refused text as an unsaved draft.
 export type GreetingOutcome = { stored: string; id: number } | { stale: string } | { same: number } | { blank: true };
+// `removed`: the editing had added the greeting, so it was deleted.
+export type EditCanceled = CancelOutcome & { removed: boolean };
 // Undo/redo of a greeting list step. `show`: the greeting the pager should show: the one added or moved, or the one now
 // at a deleted greeting's place. Undefined if the list is empty.
 export type StepOutcome = { show: number } | undefined;
@@ -131,6 +140,7 @@ const cardValue = v.union([v.string(), v.number(), v.boolean(), v.null()]);
 const greetingId = v.pipe(v.number(), v.integer(), v.minValue(0));
 const hash = v.pipe(v.number(), v.finite());
 export const crop = v.object({ x: v.number(), y: v.number(), width: v.number(), height: v.number() });
+const textPart = v.union([v.picklist(TEXT_FIELDS), v.pipe(v.string(), v.regex(/^greeting:\d+$/))]);
 const part = v.union([v.picklist(FIELDS), v.pipe(v.string(), v.regex(/^greeting:\d+$/)), v.literal(GREETINGS_PART)]);
 
 export type { DraftChange } from '@st/protocol/documents';
@@ -175,13 +185,21 @@ export const actions = {
     // Undoes the tab's newest step on `field`, applying its inverse over the current value; refused if the part was
     // since changed where the step changed it. For the greeting list (`StepOutcome`): an add undoes by deleting, a
     // delete by re-adding the text at its position (under a new id), a move by moving back beside a former neighbor.
-    'characterEditor.undo': v.object({ field: part }),
+    // `edit`: the editing of the field going on (`documentWrite`), which canceling takes back with this in it.
+    'characterEditor.undo': v.object({ field: part, edit: v.optional(id) }),
     // Redoes the newest undone step on `field`; same rules as `characterEditor.undo`.
-    'characterEditor.redo': v.object({ field: part }),
+    'characterEditor.redo': v.object({ field: part, edit: v.optional(id) }),
+    // Takes back an editing of a field or greeting, as one undoable step (`EditCanceled`). A greeting it added is deleted, a
+    // step of the greeting list.
+    'characterEditor.cancel': v.object({ field: textPart, ...documentCancel }),
+    // Ends an editing, which can't be canceled any more.
+    'characterEditor.finish': v.object({ field: textPart, edit: id }),
+    // Keeps the name as typed while it is being edited (null: it no longer is), so that a reload doesn't lose it.
+    'characterEditor.typeName': v.object({ name: v.nullable(v.string()) }),
     // Writes a greeting's text like `characterEditor.write` (`GreetingOutcome`).
     'characterEditor.greetingWrite': v.object({ id: greetingId, ...documentWrite }),
-    // Appends a greeting; `change`: id of its first edit (`GreetingOutcome`).
-    'characterEditor.greetingAdd': v.object({ text: v.string(), change: id }),
+    // Appends a greeting; `change`: id of its first edit (`GreetingOutcome`); `edit`: the editing that adds it.
+    'characterEditor.greetingAdd': v.object({ text: v.string(), change: id, edit: v.optional(id) }),
     // Deletes, moves, or sets/unsets the default greeting, named by id and text hash.
     // Deletes and moves are undoable greeting list steps, as `characterEditor.greetingAdd` is.
     'characterEditor.greeting': greetingOp,
