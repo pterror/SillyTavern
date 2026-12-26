@@ -1476,8 +1476,8 @@ export class ChatEngine {
                 cursor = id;
             }
             const end = ids.at(-1);
-            const made = end !== undefined && records.some(r => /** @type {any} */ (r).kind === 'messageAppend' && /** @type {any} */ (r).id === end) ? end : null;
-            if (made !== null && draftSent !== null) {
+            // Sent again, the box may hold newer text; the same words said anew at the same place are one message, but sent.
+            if (end !== undefined && !already.includes(end) && draftSent !== null) {
                 const base = baseOf(draftSent.text, draftSent.changes);
                 const now = await this.draftAt(draftSent.owner);
                 const record = base === null ? null : draftRecord(draftSent.owner, now, draftAfterSend(base, now.text, draftSent.text), { user, ...(session === null ? {} : { session }) }, draftSent);
