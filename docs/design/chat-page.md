@@ -168,9 +168,9 @@ message and at the text box are lists of command ids, held in one place, so choo
 ## Drawing a message
 
 A message is a row: who speaks, its text, its state (being written, failed, edited), its actions. The text is drawn by
-`chat-text`, which gets everything it needs as arguments: the settings that shape text, the name styles, and the
-message's voice (speaker, role, macro values). No global says which chat is shown, so any number of chats can be drawn
-at once. A reply being written is drawn by the same component as a stored one, from `replies.running`. When the line
+`packages/features/texts`, as every text of the app is. It gets the settings and names of the tab the text is in, and
+the message's voice (`TextVoice`: what a model wrote, what its names stand for). No global says which chat is shown, so
+any number of chats can be drawn at once, and a text is drawn again only when something it uses changes. A reply being written is drawn by the same component as a stored one, from `replies.running`. When the line
 has the stored message, the row for the running one goes.
 
 ## New on the server
