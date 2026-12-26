@@ -1,22 +1,16 @@
-import { Fuse } from '../lib.js';
-
 import {
     saveSettingsDebounced,
     setAnimationDuration,
 } from '../script.js';
-import { printCharactersDebounced, refreshCharacterSearchControls } from './character-list.js';
-import { characters } from './character-store.js';
 import { isMobile } from './RossAscends-mods.js';
 import { initAppliedControls } from './applied-controls.js';
 import { loadInstructMode } from './instruct-mode.js';
 
-import { getTagsList, tagsStore } from './tags.js';
 import { renderTemplateAsync } from './templates.js';
 
 import { debounce, download, getFileText, getSanitizedFilename, resetScrollHeight } from './utils.js';
 import { POPUP_TYPE, callGenericPopup, fixToastrForDialogs } from './popup.js';
 import { loadSystemPrompts } from './sysprompt.js';
-import { fuzzySearchCategories } from './filters.js';
 import { DEFAULT_REASONING_SETTINGS } from './reasoning-defaults.js';
 import { t } from './i18n.js';
 import { initKeySettings } from './key-settings.js';
@@ -197,7 +191,6 @@ export async function loadPowerUserSettings(settings) {
     showAutoSwipe();
     $('#custom_stopping_strings').text(power_user.custom_stopping_strings);
     $('#custom_stopping_strings_macro').prop('checked', power_user.custom_stopping_strings_macro);
-    $('#fuzzy_search_checkbox').prop('checked', power_user.fuzzy_search);
     $('#encode_tags').prop('checked', power_user.encode_tags);
     $('#example_messages_behavior').val(getExampleMessagesBehavior());
     $(`#example_messages_behavior option[value="${getExampleMessagesBehavior()}"]`).prop('selected', true);
@@ -222,8 +215,6 @@ export async function loadPowerUserSettings(settings) {
     for (const show of pageControls) show();
 
     $('#download_linked_lorebooks').prop('checked', !power_user.forbid_linked_lorebooks);
-    refreshCharacterSearchControls();
-    updateRandomSortRerollVisibility();
     await loadInstructMode();
     await loadContextSettings();
     await loadSystemPrompts();
@@ -300,107 +291,6 @@ async function loadContextSettings() {
             $element.trigger('input');
         }
     });
-}
-
-
-/** @type {{ characters: import('fuse.js').default?, tags: import('fuse.js').default? }} */
-const persistentFuseIndexes = { characters: null, tags: null };
-const persistentFuseIndexesDirty = { characters: true, tags: true };
-
-export function invalidateCharactersFuseIndex() {
-    persistentFuseIndexesDirty.characters = true;
-}
-
-export function invalidateTagsFuseIndex() {
-    persistentFuseIndexesDirty.tags = true;
-}
-
-/**
- * @param {'characters'|'tags'} type
- * @param {any[]} data
- * @param {Array<{name: string, weight: number, getFn?: (obj: any) => string}>} keys
- * @returns {import('fuse.js').default}
- */
-function getPersistentFuseIndex(type, data, keys) {
-    if (!persistentFuseIndexes[type] || persistentFuseIndexesDirty[type]) {
-        persistentFuseIndexes[type] = new Fuse(data, {
-            keys: keys,
-            includeScore: true,
-            ignoreLocation: true,
-            useExtendedSearch: true,
-            threshold: 0.2,
-        });
-        persistentFuseIndexesDirty[type] = false;
-    }
-    return persistentFuseIndexes[type];
-}
-
-/**
- * Fuzzy search characters by a search term
- * @param {string} searchValue - The search term
- * @param {Object.<string, { resultMap: Map<string, any> }>} [fuzzySearchCaches=null] - Optional fuzzy search caches
- * @returns {import('fuse.js').FuseResult<any>[]} Results as items with their score
- */
-export function fuzzySearchCharacters(searchValue, fuzzySearchCaches = null) {
-    if (fuzzySearchCaches) {
-        const cache = fuzzySearchCaches[fuzzySearchCategories.characters];
-        if (cache?.resultMap.has(searchValue)) {
-            return cache.resultMap.get(searchValue);
-        }
-    }
-
-    const keys = [
-        { name: 'data.name', weight: 20 },
-        { name: '#tags', weight: 10, getFn: (character) => getTagsList(character.avatar).map(x => x.name).join('||') },
-        { name: 'data.description', weight: 3 },
-        { name: 'data.mes_example', weight: 3 },
-        { name: 'data.scenario', weight: 2 },
-        { name: 'data.personality', weight: 2 },
-        { name: 'data.first_mes', weight: 2 },
-        { name: 'data.creator_notes', weight: 2 },
-        { name: 'data.creator', weight: 1 },
-        { name: 'data.tags', weight: 1 },
-        { name: 'data.alternate_greetings', weight: 1 },
-    ];
-
-    const fuse = getPersistentFuseIndex(fuzzySearchCategories.characters, characters, keys);
-    const results = fuse.search(searchValue);
-
-    if (fuzzySearchCaches) {
-        fuzzySearchCaches[fuzzySearchCategories.characters].resultMap.set(searchValue, results);
-    }
-    return results;
-}
-
-/**
- * Fuzzy search tags by a search term
- * @param {string} searchValue - The search term
- * @param {Object.<string, { resultMap: Map<string, any> }>} [fuzzySearchCaches=null] - Optional fuzzy search caches
- * @returns {import('fuse.js').FuseResult<any>[]} Results as items with their score
- */
-export function fuzzySearchTags(searchValue, fuzzySearchCaches = null) {
-    if (fuzzySearchCaches) {
-        const cache = fuzzySearchCaches[fuzzySearchCategories.tags];
-        if (cache?.resultMap.has(searchValue)) {
-            return cache.resultMap.get(searchValue);
-        }
-    }
-
-    const keys = [
-        { name: 'name', weight: 1 },
-    ];
-
-    const fuse = getPersistentFuseIndex(fuzzySearchCategories.tags, tagsStore.getAll(), keys);
-    const results = fuse.search(searchValue);
-
-    if (fuzzySearchCaches) {
-        fuzzySearchCaches[fuzzySearchCategories.tags].resultMap.set(searchValue, results);
-    }
-    return results;
-}
-
-function updateRandomSortRerollVisibility() {
-    refreshCharacterSearchControls();
 }
 
 /**
@@ -614,7 +504,6 @@ jQuery(() => {
 
     bindPageControl(AUTO_SAVE_EDITS, '#auto_save_msg_edits', false);
 
-    updateRandomSortRerollVisibility();
 
     $('#auto_swipe').on('input', function () {
         setViewState(AUTO_SWIPE, !!$(this).prop('checked'));
@@ -695,11 +584,6 @@ jQuery(() => {
         saveSettingsDebounced('power_user.custom_stopping_strings_macro');
     });
 
-    $('#fuzzy_search_checkbox').on('input', function () {
-        power_user.fuzzy_search = !!$(this).prop('checked');
-        saveSettingsDebounced('power_user.fuzzy_search');
-    });
-
 
     $('#encode_tags').on('input', async function () {
         power_user.encode_tags = !!$(this).prop('checked');
@@ -712,11 +596,9 @@ jQuery(() => {
 
     $('#aux_field').on('change', function () {
         setViewState(AUX_FIELD, String($(this).val()));
-        printCharactersDebounced();
     });
     watchViewState(AUX_FIELD, () => {
         $('#aux_field').val(auxiliaryField());
-        printCharactersDebounced();
     });
 
     $('#download_linked_lorebooks').on('input', function () {

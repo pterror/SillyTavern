@@ -911,7 +911,11 @@ export function start({ session, notices, translation, placeNotices }: Connected
         listCharacter,
         personas: personasCompat(client),
         presets,
-        characterLists: { replaceFromFile: lists.replaceFromFile, replaceFromUrl: lists.replaceFromUrl },
+        characterLists: {
+            importFromUrls: lists.importFromUrls,
+            replaceFromFile: lists.replaceFromFile,
+            replaceFromUrl: lists.replaceFromUrl,
+        },
         textBox(host: HTMLElement, initial: string, placeholder: string, old: TextBoxPorts) {
             const state = createTextBox(initial);
             const dispose = mount(host, () => <TextBox state={state} placeholder={placeholder} old={old} />);

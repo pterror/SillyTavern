@@ -1559,10 +1559,6 @@
                                     <option data-i18n="Created by" value="creator">Created by</option>
                                 </select>
                             </div>
-                            <label class="checkbox_label" for="fuzzy_search_checkbox" title="Use fuzzy matching, and search characters in the list by all data fields, not just by a name substring." data-i18n="[title]Use fuzzy matching, and search characters in the list by all data fields, not just by a name substring">
-                                <input id="fuzzy_search_checkbox" type="checkbox" />
-                                <small data-i18n="Advanced Character Search">Advanced Character Search</small>
-                            </label>
                             <label for="prefer_character_prompt" title="If checked and the character card contains a prompt override (System Prompt), use that instead." data-i18n="[title]If checked and the character card contains a prompt override (System Prompt), use that instead" class="checkbox_label">
                                 <input id="prefer_character_prompt" type="checkbox" />
                                 <small data-i18n="Prefer Character Card Prompt">Prefer Char. Prompt</small>
@@ -1777,13 +1773,6 @@
                 </div>
             </div>
         </div>
-        <div id="rm_character_import" style="display: none;">
-            <form id="form_import" action="javascript:void(null);" method="post" enctype="multipart/form-data">
-                <input multiple type="file" id="character_import_file" accept=".json, image/png, image/webp, image/jpeg, .yaml, .yml, .charx, .byaf" name="avatar">
-                <input id="character_import_file_type" name="file_type" class="text_pole" value="" autocomplete="off">
-            </form>
-            <input type="file" id="character_replace_file" accept=".json, image/png, image/webp, image/jpeg, .yaml, .yml, .charx, .byaf" name="replace_avatar" hidden>
-        </div>
     </div>
     <!-- various fullscreen popups -->
     <div name="templatesAndPopupsWrapper"> <!--this div is just for IDE sanity for quick collapsing-->
@@ -1832,27 +1821,6 @@
             </div>
         </div>
         <!-- templates for JS to reuse when needed -->
-        <div id="character_template" class="template_element">
-            <div class="character_select entity_block flex-container wide100p alignitemsflexstart name-style-scope" id="">
-                <div class="avatar" title="">
-                    <img src="">
-                </div>
-                <div class="flex-container wide100pLess70px character_select_container">
-                    <div class="wide100p character_name_block">
-                        <span class="ch_name"></span>
-                        <small class="ch_additional_info ch_add_placeholder">+++</small>
-                        <small class="ch_assistant" title="This character will be used as a welcome page assistant." data-i18n="[title]This character will be used as a welcome page assistant.">
-                            <i class="fa-solid fa-sm fa-user-graduate"></i>
-                        </small>
-                        <small class="ch_additional_info character_version"></small>
-                    </div>
-                    <i class="ch_fav_icon fa-solid fa-star"></i>
-                    <input class="ch_fav" value="" hidden />
-                    <div class="ch_description"></div>
-                    <div class="tags tags_inline"></div>
-                </div>
-            </div>
-        </div>
         <div id="openai_logit_bias_template" class="template_element">
             <div class="openai_logit_bias_form">
                 <span class="drag-handle">☰</span>
@@ -1914,45 +1882,6 @@
                 <h4 data-i18n="Persona Name:">Persona Name:</h4>
             </div>
         </div>
-        <div id="group_list_template" class="template_element">
-            <div class="group_select entity_block flex-container wide100p alignitemsflexstart name-style-scope">
-                <div class="avatar">
-                    <img src="">
-                </div>
-                <div class="flex-container wide100pLess70px gap5px group_select_container">
-                    <div class="wide100p group_name_block character_name_block">
-                        <div class="ch_name"></div>
-                        <small class="ch_additional_info group_select_counter"></small>
-                    </div>
-                    <small class="character_name_block_sub_line" data-i18n="in this group">in this group</small>
-                    <i class='group_fav_icon fa-solid fa-star'></i>
-                    <input class="ch_fav" value="" hidden />
-                    <div class="group_select_block_list ch_description"></div>
-                    <div class="tags tags_inline"></div>
-                </div>
-            </div>
-        </div>
-        <div id="bogus_folder_template" class="template_element">
-            <div class="bogus_folder_select entity_block flex-container wide100p alignitemsflexstart name-style-scope">
-                <div class="avatar flex alignitemscenter textAlignCenter">
-                    <i class="bogus_folder_icon fa-solid fa-xl"></i>
-                </div>
-                <div class="flex-container wide100pLess70px character_select_container">
-                    <div class="wide100p character_name_block">
-                        <span class="ch_name"></span>
-                        <small class="ch_additional_info bogus_folder_counter"></small>
-                    </div>
-                    <small class="character_name_block_sub_line bogus_folder_hidden_counter"></small>
-                    <div class="bogus_folder_avatars_block avatars_inline avatars_inline_small tags tags_inline"></div>
-                </div>
-            </div>
-        </div>
-        <div id="inline_avatar_template" class="template_element">
-            <div class="avatar inline_avatar flex alignitemscenter textAlignCenter">
-                <img src="">
-            </div>
-        </div>
-
 
     </div>
     <div id="movingDivs">

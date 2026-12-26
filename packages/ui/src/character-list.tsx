@@ -161,6 +161,7 @@ export function characterLists(options: {
 
     return {
         page: () => <Page />,
+        importFromUrls: () => importUrls(dropped()),
         /** Asks for a card, and puts it in the place of `character`'s. */
         replaceFromFile: (character: string) => imports.choose({ over: character }),
         replaceFromUrl: (character: string, url: string) => imports.download([url], { over: character }),

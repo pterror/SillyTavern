@@ -6,8 +6,6 @@ import { ensureImageFormatSupported } from './utils.js';
 import { countWithConnection } from './tokenizers.js';
 import { getRequestHeaders, uncoverSheld } from '../script.js';
 import { forgetViewSession } from './view-state.js';
-import { charactersPage } from './characters-page.js';
-import { characterDeletionOldPage } from './character-deletion.js';
 import { characterEditorPage } from './character-editor-page.js';
 
 /** @type {import('/ui/entry.js').StartOptions['tabs']} */
@@ -17,9 +15,9 @@ const tabsOldPage = {
 };
 
 /**
- * @param {{ settingsStored: () => Promise<void>, presets:import('/ui/entry.js').StartOptions['presets'], tagManager: import('/ui/entry.js').StartOptions['tagManager'] }} options
+ * @param {{ settingsStored: () => Promise<void>, presets:import('/ui/entry.js').StartOptions['presets'] }} options
  */
-export function startNewUi({ settingsStored, presets, tagManager }) {
+export function startNewUi({ settingsStored, presets }) {
     if (newUiStarted()) return newUi();
     const element = (/** @type {string} */ id) => {
         const found = document.getElementById(id);
@@ -28,12 +26,9 @@ export function startNewUi({ settingsStored, presets, tagManager }) {
     };
     const started = start(connected, {
         presets,
-        tagManager,
         tabs: tabsOldPage,
-        characters: charactersPage,
         characterEditor: characterEditorPage,
         chats: { settingsStored },
-        characterDeletion: characterDeletionOldPage,
         personas: {
             async create(name, image) {
                 const form = new FormData();

@@ -1,13 +1,9 @@
-import { characterBasename } from './scripts/character-filename.js';
 import { registerPageCommands } from './scripts/page-commands.js';
 import { isMobile, initRossMods } from './scripts/RossAscends-mods.js';
-import { charactersStore, cacheCharacter, retainCachedCharacters } from './scripts/character-store.js';
+import { charactersStore, retainCachedCharacters } from './scripts/character-store.js';
 import {
-    getOneCharacter, getCharacterSource, startLibraryChangesAt, getCharacters, showCharacterSyncFailedToast,
-    characterSaved,
-    removeCharacterListRow, refreshCharacterListPages, onCharacterListsMaybeVisible, characterLists,
-} from './scripts/character-list.js';
-import { onSavedViewsChanged } from './scripts/saved-views.js';
+    characterSaved, getCharacterSource, getOneCharacter, startLibraryChangesAt, syncCharacters,
+} from './scripts/character-sync.js';
 import {
     kai_settings,
     loadKoboldSettings,
@@ -28,7 +24,6 @@ import {
 import {
     initWorldLinks,
     sendAuxBooksOp,
-    takeAuxBooks,
     takeCharLore,
 } from './scripts/world-links.js';
 
@@ -39,7 +34,6 @@ import {
     switchMaxContextSize,
     registerDebugFunction,
     resetMovableStyles,
-    invalidateCharactersFuseIndex,
     contextFromServer,
 } from './scripts/power-user.js';
 
@@ -72,27 +66,13 @@ import {
     ensureImageFormatSupported,
     copyText,
     escapeHtml,
-    importFromExternalUrl,
     getStringHash,
     cancelDebounce,
 } from './scripts/utils.js';
-import { getAtPath, seedKeyHashes, setAtPath, settingsWithoutCharLore, normalizeFav } from './scripts/hash-utils.js';
+import { getAtPath, seedKeyHashes, setAtPath, settingsWithoutCharLore } from './scripts/hash-utils.js';
 import { debounce_timeout, UNSET_VALUE } from './scripts/constants.js';
 
 import { extension_settings } from './scripts/extension-settings.js';
-import {
-    loadTagsFromServer,
-    reindexTagAssignments,
-    tagsStore,
-    assignOpenFolderTags,
-    mergeServerTagDefinitions,
-    initTags,
-    onTagsChanged,
-    onEntityTagsChanged,
-    onTagUsesChanged,
-    tagManagerUi,
-    onViewTagsListClick,
-} from './scripts/tags.js';
 import { authorizeOpenRouter, checkOpenRouterAuth, readSecretState } from './scripts/secrets.js';
 import { browseFeatherlessModels } from './scripts/connection-extras/featherless-browser.js';
 import { downloadOllamaModel } from './scripts/connection-extras/ollama-download.js';
@@ -100,18 +80,11 @@ import { downloadTabbyModel } from './scripts/connection-extras/tabby-download.j
 import { instructFromServer } from './scripts/instruct-mode.js';
 import { initLocales, t } from './scripts/i18n.js';
 import { countWithConnection, followTokenizerConnection, initTokenizers } from './scripts/tokenizers.js';
-import { user_avatar, initPersonas, personaThumbnail } from './scripts/personas.js';
+import { user_avatar, initPersonas } from './scripts/personas.js';
 import { displayedThumbnail } from './scripts/displayed-thumbnail.js';
 import { startNewUi, newUi, newUiStarted } from './scripts/new-ui.js';
-import {
-    charactersPageList,
-    revealInCharactersPage,
-    setCharactersPageActions,
-    takeCharactersPageStart,
-} from './scripts/characters-page.js';
 import { SERVER_OWNED, attachActions, onceStarted } from './scripts/new-ui-page.js';
 import { loader } from './scripts/action-loader.js';
-import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
 import { initChatUtilities, addDOMPurifyHooks } from './scripts/chats.js';
 import { initTextBoxes } from './scripts/text-box-editor.js';
 import { initPresetManager } from './scripts/preset-manager.js';
@@ -121,8 +94,7 @@ import { initMacroColorsEditor } from './scripts/macro-colors-editor.js';
 import { storedSetting } from './scripts/applied-controls.js';
 import { renderTemplateAsync } from './scripts/templates.js';
 import { assetUrl, fetchAsset } from './scripts/asset-url.js';
-import { DragAndDropHandler } from './scripts/dragdrop.js';
-import { INTERACTABLE_CONTROL_CLASS, initKeyboard } from './scripts/keyboard.js';
+import { initKeyboard } from './scripts/keyboard.js';
 import { initDynamicStyles } from './scripts/dynamic-styles.js';
 import { autosizeTextareas, initAutosizeTextareas } from './scripts/autosize-textareas.js';
 import { initWidgetPopovers } from './scripts/widget-popovers.js';
@@ -205,22 +177,12 @@ toastr.subscribe(function (args) {
     }
 });
 
-/**
- * @param {import('./scripts/character-list.js').CharacterList} list
- * @returns {BulkEditOverlay}
- */
-export function bulkSelectionFor(list) {
-    return new BulkEditOverlay(list);
-}
-
 // array for prompt token calculations
 
-let importFlashTimeout;
 let firstRun = false;
 let settingsReady = false;
 export let displayVersion = 'SillyTavern';
 
-charactersStore.onChange(() => invalidateCharactersFuseIndex());
 export const default_avatar = 'img/ai4.png';
 export const default_user_avatar = 'img/user-default.png';
 let dialogueResolve = null;
@@ -458,74 +420,19 @@ export function saveSettingsDebounced(...keys) {
     scheduleSettingsSave(noteSettingsKeys(keys));
 }
 
-/**
- * Each list's `fetchMark()` at the last character change message.
- * @type {Map<import('./scripts/character-list.js').CharacterList, number>}
- */
-let listMarksAtChange = new Map();
-
-/** Skips printing a list that fetched since the change message: that fetch already includes the change. */
-const getCharactersDebounced = debounce(() => getCharacters({ keepListPosition: true,
-    printIf: list => listMarksAtChange.has(list) && !list.fetchedSince(listMarksAtChange.get(list)) }), 2000);
-
-/**
- * Warning text for a `tag-move-failed` change message.
- * @param {{ tagId: string, tagName: string | null, anchorId: string | null, anchorName: string | null, rejectedId: string, reason: string }} message
- */
-function tagMoveFailedText({ tagId, tagName, anchorId, anchorName, rejectedId, reason }) {
-    const tag = tagName ?? tagId;
-    if (anchorId === null) return `Couldn't set the order of tag "${tag}": its stored data couldn't be read.`;
-    const anchor = anchorName ?? anchorId;
-    const prefix = `Couldn't move tag "${tag}" next to "${anchor}": `;
-    switch (reason) {
-        case 'deleted': return `${prefix}"${anchor}" was deleted.`;
-        case 'unreadable': return `${prefix}the stored data of "${rejectedId === tagId ? tag : rejectedId === anchorId ? anchor : rejectedId}" couldn't be read.`;
-        case 'unordered': return `${prefix}"${anchor}" is too far into the tags with no order.`;
-        case 'no-room': return `${prefix}there was no room left in the order.`;
-    }
-}
-
-function onCharacterChangeMessage() {
-    listMarksAtChange = new Map(characterLists().map(list => [list, list.fetchMark()]));
-    getCharactersDebounced();
-}
+const syncCharactersSoon = debounce(() => syncCharacters(), 2000);
 
 /**
  * What the server tells old code of changes: heard from the start on, and done once what they change is loaded.
  * @param {Promise<void>} loaded
  */
 function takeNotices(loaded) {
-    const receive = (/** @type {any} */ message) => {
-        switch (message.type) {
-            case 'tag-move-failed':
-                connected.notices.failed(tagMoveFailedText(message));
-                break;
-            case 'tags-changed':
-            case 'tag-order-settled':
-                onTagsChanged();
-                break;
-            case 'tag-assignments-changed':
-                onEntityTagsChanged();
-                break;
-            case 'tag-uses':
-                if (Array.isArray(message.ids)) onTagUsesChanged(message.ids.filter(id => typeof id === 'string'));
-                break;
-            case 'views-changed':
-                void onSavedViewsChanged();
-                break;
-            case undefined:
-                onCharacterChangeMessage();
-        }
-    };
-    const missed = () => {
-        onCharacterChangeMessage();
-        onEntityTagsChanged();
-        onTagsChanged();
-        onTagUsesChanged(null);
-    };
     connected.session.listen({
-        receive: message => void loaded.then(() => receive(message)),
-        fresh: () => void loaded.then(missed),
+        // A notice without a type: characters changed.
+        receive: message => {
+            if (message.type === undefined) void loaded.then(() => syncCharactersSoon());
+        },
+        fresh: () => void loaded.then(() => syncCharactersSoon()),
     });
 }
 
@@ -733,7 +640,6 @@ async function firstLoadInit() {
 
     setStage('Loading user data');
     startNewUi({
-        tagManager: tagManagerUi(),
         settingsStored,
     });
     followConnectionStatus();
@@ -760,14 +666,8 @@ async function firstLoadInit() {
     await checkOpenRouterAuth();
     initKeyboard();
     initDynamicStyles();
-    initTags();
 
-    let residencySettled = false;
-    const characterResidencyPromise = (async () => {
-        await getCharacters();
-        await reindexTagAssignments();
-    })();
-    characterResidencyPromise.then(() => { residencySettled = true; }, () => { residencySettled = true; });
+    const charactersSynced = syncCharacters();
 
     loaded.resolve();
 
@@ -800,18 +700,7 @@ async function firstLoadInit() {
 
     await initLoaderHandle.hide();
     await fixViewport();
-    try {
-        if (!residencySettled) {
-            const residencyWaitStart = performance.now();
-            await characterResidencyPromise;
-            console.log(`[Boot] Character residency resolved ${((performance.now() - residencyWaitStart) / 1000).toFixed(2)}s after splash`);
-        } else {
-            await characterResidencyPromise;
-        }
-    } catch (error) {
-        console.error('[Boot] Character residency failed:', error);
-        showCharacterSyncFailedToast();
-    }
+    await charactersSynced;
     await eventSource.emit(event_types.APP_READY);
 }
 
@@ -941,9 +830,6 @@ export async function duplicateCharacter({ character, silent = false }) {
 
     toastr.success(t`Character Duplicated`);
     const data = await response.json();
-    await getCharacters({ silent: true, skipPrint: true });
-    charactersStore.reportCreated(data.character);
-    await refreshCharacterListPages();
 
     return data.character;
 }
@@ -991,7 +877,7 @@ export async function openCharacterSource(character) {
  * @param {string} character its id
  */
 export async function replaceCharacter(character) {
-    let onlineUrl = getCharacterSource(charactersStore.get(character));
+    const onlineUrl = getCharacterSource(charactersStore.get(character));
 
     const POPUP_RESULT_URL = POPUP_RESULT.CUSTOM1, POPUP_RESULT_FILE = POPUP_RESULT.CUSTOM2;
     const result = await Popup.show.confirm(t`Replace Character`,
@@ -1014,19 +900,7 @@ export async function replaceCharacter(character) {
 
     switch (result) {
         case POPUP_RESULT_FILE: {
-            async function uploadReplacementCard(e) {
-                const file = e.target.files[0];
-                if (!file) {
-                    return;
-                }
-
-                try {
-                    await processDroppedFiles([file], { over: new Map([[file, character]]) });
-                } catch {
-                    toastr.error('Failed to replace the character card.', 'Something went wrong');
-                }
-            }
-            $('#character_replace_file').off('change').on('change', uploadReplacementCard).trigger('click');
+            await newUi().characterLists.replaceFromFile(character);
             break;
         }
         case POPUP_RESULT_URL: {
@@ -1037,8 +911,8 @@ export async function replaceCharacter(character) {
             if (!inputUrl) {
                 break;
             }
-            onlineUrl = inputUrl;
-            await importFromExternalUrl(onlineUrl, { over: character });
+            const failure = await newUi().characterLists.replaceFromUrl(character, inputUrl);
+            if (failure !== null) toastr.error(failure);
             break;
         }
     }
@@ -1195,46 +1069,6 @@ export function characterThumbnail(character) {
     return displayedThumbnail(thumbnail, thumbnail_still) ?? default_avatar;
 }
 
-export function buildAvatarList(block, entities, { templateId = 'inline_avatar_template', empty = true, interactable = false, highlightFavs = true } = {}) {
-    if (empty) {
-        block.empty();
-    }
-
-    for (const entity of entities) {
-        const id = entity.id;
-
-        // Populate the template
-        const avatarTemplate = $(`#${templateId} .avatar`).clone();
-
-        const this_avatar = characterThumbnail(entity.item);
-
-        avatarTemplate.attr('data-type', entity.type);
-        if (entity.type === 'character') {
-            avatarTemplate.attr('data-avatar', id);
-        }
-        avatarTemplate.find('img').attr('src', this_avatar).attr('loading', 'lazy').attr('alt', entity.item.name);
-        avatarTemplate.attr('title', `${entity.item.name}\nFile: ${entity.item.avatar}`);
-        if (highlightFavs) {
-            const isFav = normalizeFav(entity.item.fav);
-            avatarTemplate.toggleClass('is_fav', isFav);
-            avatarTemplate.find('.ch_fav').val(String(isFav));
-        }
-
-        if (entity.type === 'persona') {
-            avatarTemplate.attr({ 'data-pid': id });
-            avatarTemplate.find('img').attr('src', personaThumbnail(entity.item.avatar));
-            avatarTemplate.attr('title', `${entity.item.name}\nFile: ${entity.item.avatar}`);
-        }
-
-        if (interactable) {
-            avatarTemplate.addClass(INTERACTABLE_CONTROL_CLASS);
-            avatarTemplate.toggleClass('character_select', entity.type === 'character');
-        }
-
-        block.append(avatarTemplate);
-    }
-}
-
 ////////// OPTIMZED MAIN API CHANGE FUNCTION ////////////
 
 function changeMainAPI(api = main_api) {
@@ -1325,6 +1159,7 @@ function changeMainAPI(api = main_api) {
 
 async function doOnboarding() {
     const template = $('#onboarding_template .onboarding');
+    template.find('.external_import_button').on('click', () => void newUi().characterLists.importFromUrls());
     let userName = await callGenericPopup(template, POPUP_TYPE.INPUT, currentUser?.name || name1, { wider: true, cancelButton: false });
 
     if (userName) {
@@ -1446,9 +1281,6 @@ async function applySettings(data, initLoaderHandle = null, onStageChange = null
 
         // Load power user settings
         await loadPowerUserSettings(settings);
-
-        // Load character tags
-        await loadTagsFromServer();
 
         // Allow subscribers to mutate settings
 
@@ -1884,7 +1716,6 @@ function onDrawersChanged() {
 }
 
 function onDrawerVisibilityChanged() {
-    onCharacterListsMaybeVisible();
 }
 
 /**
@@ -1978,18 +1809,9 @@ function warnUnassignedCreateTags(header) {
         return;
     }
     if (!Array.isArray(ids) || ids.length === 0) return;
-    const names = ids.map(id => tagsStore.get(id)?.name ?? id);
-    toastr.warning(t`The character was created without these tags:` + ` ${names.join(', ')}`, t`Tags not added`);
+    toastr.warning(t`The character was created without ${ids.length} of its tags, which are gone.`, t`Tags not added`);
 }
 
-
-/**
- * @param {Event} [event] Ctrl, Alt, Cmd or middle click opens the editor in a new tab
- */
-export async function openNewCharacter(event) {
-    const error = await newUi().characterEditor.create(event);
-    if (error !== null) toastr.warning(error);
-}
 
 /**
  * Creates a character from the editor page's `MadeCharacter` (packages/features/character-editor/page/ports.ts) and
@@ -2071,10 +1893,6 @@ async function saveCharacterAvatar(id, file) {
             return false;
         }
 
-        $('#add_avatar_button').replaceWith(
-            $('#add_avatar_button').val('').clone(true),
-        );
-
         await getOneCharacter(id);
         await characterSaved(charactersStore.get(id));
         return true;
@@ -2085,228 +1903,6 @@ async function saveCharacterAvatar(id, file) {
     }
 }
 
-const IMPORTS_IN_FLIGHT = 4;
-const characterImportExtensions = new Set(['json', 'png', 'webp', 'jpg', 'jpeg', 'yaml', 'yml', 'charx', 'byaf']);
-
-/**
- * Imports supported files dropped into the app window. Up to `IMPORTS_IN_FLIGHT` uploads run at once in batch mode;
- * results are applied to charactersStore in file order; the server brings each card's tags in.
- * @param {File[]} files Array of files to process
- * @param {object} [options]
- * @param {Map<File, string>} [options.over] id of the character a file's card replaces the card of
- * @param {Map<File, string>} [options.sourceUrls] source URL or id per file, included in import errors
- */
-export async function processDroppedFiles(files, { over = new Map(), sourceUrls = new Map() } = {}) {
-    const importable = files.filter(file => {
-        const extension = file.name.split('.').pop().toLowerCase();
-        if (characterImportExtensions.has(extension)) {
-            return true;
-        }
-        toastr.warning(t`Unsupported file type: ` + file.name);
-        return false;
-    });
-
-    if (importable.length === 0) {
-        return;
-    }
-
-    const useBatchImportMode = importable.length > 1;
-    if (useBatchImportMode) {
-        await beginMetadataBatchImport();
-    }
-
-    /** @type {string | null} */
-    let lastImported = null;
-    let duplicateCount = 0;
-    let droppedGreetings = 0;
-    let cardsWithDroppedGreetings = 0;
-
-    const ahead = useBatchImportMode ? IMPORTS_IN_FLIGHT : 1;
-    /** @type {ReturnType<typeof importCharacter>[]} */
-    const started = [];
-    const start = (/** @type {number} */ i) => {
-        if (i >= importable.length) return;
-        const file = importable[i];
-        started[i] = importCharacter(file, { over: over.get(file), sourceUrl: sourceUrls.get(file) });
-        started[i].catch(() => {});
-    };
-
-    try {
-        for (let i = 0; i < ahead; i++) start(i);
-        for (let i = 0; i < importable.length; i++) {
-            const result = await started[i];
-            start(i + ahead);
-
-            if (!result) {
-                continue;
-            }
-
-            if (result.duplicate) {
-                duplicateCount++;
-                continue;
-            }
-
-            applyImportedCharacter(result.card);
-            lastImported = result.character;
-            if (result.droppedGreetings > 0) {
-                droppedGreetings += result.droppedGreetings;
-                cardsWithDroppedGreetings++;
-            }
-
-            mergeServerTagDefinitions(result.tagDefinitions, result.tagNameStyles);
-            await assignOpenFolderTags(result.character, charactersPageList()?.filter);
-            const tagsAdded = Array.isArray(result.card.tag_ids) && result.card.tag_ids.length > 0;
-
-            const charName = result.card.name || characterBasename(result.card.avatar);
-            const toastMessage = over.has(importable[i])
-                ? (tagsAdded ? t`Replaced character '${charName}' (tags imported)` : t`Replaced character '${charName}'`)
-                : (tagsAdded ? t`Imported character '${charName}' (tags imported)` : t`Imported character '${charName}'`);
-            toastr.success(toastMessage);
-        }
-    } finally {
-        if (useBatchImportMode) {
-            await endMetadataBatchImport();
-        }
-    }
-
-    if (lastImported !== null) {
-        const session = takeCharactersPageStart();
-        const revealed = lastImported;
-        // Set a timeout so multiple flashes don't overlap
-        clearTimeout(importFlashTimeout);
-        importFlashTimeout = setTimeout(() => void revealInCharactersPage(revealed, { session }), 250);
-    }
-
-    if (droppedGreetings > 0) {
-        toastr.info(cardsWithDroppedGreetings > 1
-            ? t`${cardsWithDroppedGreetings} cards had duplicate greetings (${droppedGreetings} in all); kept one of each.`
-            : droppedGreetings === 1
-                ? t`This card had a duplicate greeting; kept the first.`
-                : t`This card had ${droppedGreetings} duplicate greetings; kept one of each.`, t`Import`);
-    }
-
-    if (duplicateCount > 0) {
-        toastr.info(t`Skipped ${duplicateCount} duplicate character(s) already in your library.`, t`Import`);
-    }
-}
-
-async function beginMetadataBatchImport() {
-    try {
-        const result = await fetch('/api/characters/metadata/batch-import/begin', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-        });
-        if (!result.ok) {
-            throw new Error(`Failed to begin batch-import mode: ${result.statusText}`);
-        }
-    } catch (error) {
-        console.error('Error beginning metadata batch-import mode', error);
-    }
-}
-
-async function endMetadataBatchImport() {
-    try {
-        const result = await fetch('/api/characters/metadata/batch-import/end', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-        });
-        if (!result.ok) {
-            throw new Error(`Failed to end batch-import mode: ${result.statusText}`);
-        }
-    } catch (error) {
-        console.error('Error ending metadata batch-import mode', error);
-    }
-}
-
-function applyImportedCharacter(character) {
-    character.shallow = false;
-    if (charactersStore.has(character.id)) {
-        charactersStore.update(character.id, character);
-    } else {
-        cacheCharacter(character);
-    }
-}
-
-/**
- * @param {File} file File to import
- * @param {object} [options] - Options
- * @param {string} [options.over] id of the character whose card it replaces
- * @param {string} [options.sourceUrl] source URL or id, included in import errors
- * @returns {Promise<{ duplicate?: false, character: string, card: Record<string, any>, droppedGreetings: number, tagDefinitions: object[], tagNameStyles: any } | { duplicate: true } | undefined>} undefined for an unsupported extension or a hard failure (already toasted); `{ duplicate: true }` for exact byte-identical dedup.
- */
-async function importCharacter(file, { over = '', sourceUrl = '' } = {}) {
-    const ext = file.name.match(/\.(\w+)$/);
-    if (!ext || !characterImportExtensions.has(ext[1].toLowerCase())) {
-        return;
-    }
-
-    const formData = new FormData();
-    formData.append('avatar', file);
-    formData.append('file_type', ext[1].toLowerCase());
-    formData.append('user_name', name1);
-    if (over) formData.append('over', over);
-    if (sourceUrl) formData.append('source_url', sourceUrl);
-
-    try {
-        const result = await fetch('/api/characters/import', {
-            method: 'POST',
-            body: formData,
-            headers: getRequestHeaders({ omitContentType: true }),
-            cache: 'no-cache',
-        });
-
-        const data = await result.json().catch(() => ({}));
-
-        if (!result.ok || data.error) {
-            const message = typeof data.error === 'string' ? data.error : `Failed to import "${file.name}": ${result.statusText}`;
-            console.error('Error importing character', message);
-            toastr.error(message, t`Could not import character`);
-            return;
-        }
-
-        if (data.duplicate) {
-            return { duplicate: true };
-        }
-
-        if (Array.isArray(data.extra_books)) {
-            takeAuxBooks(characterBasename(data.card.avatar), data.extra_books);
-            toastr.success(t`Imported the lorebooks this character links to`);
-        }
-
-        return {
-            character: data.character, card: data.card,
-            droppedGreetings: Array.isArray(data.dropped_greetings) ? data.dropped_greetings.length : 0,
-            tagDefinitions: Array.isArray(data.tagDefinitions) ? data.tagDefinitions : [],
-            tagNameStyles: data.tag_name_styles,
-        };
-    } catch (error) {
-        console.error('Error importing character', error);
-        toastr.error(`Failed to import "${file.name}": ${error.message}`, t`Could not import character`);
-    }
-}
-
-async function importFromURL(items, files) {
-    for (const item of items) {
-        if (item.type === 'text/uri-list') {
-            const uriList = await new Promise((resolve) => {
-                item.getAsString((uriList) => { resolve(uriList); });
-            });
-            const uris = uriList.split('\n').filter(uri => uri.trim() !== '');
-            try {
-                for (const uri of uris) {
-                    const request = await fetch(uri);
-                    const data = await request.blob();
-                    const fileName = request.headers.get('Content-Disposition')?.split('filename=')[1]?.replace(/"/g, '') || uri.split('/').pop() || 'file.png';
-                    const file = new File([data], fileName, { type: data.type });
-                    files.push(file);
-                }
-            } catch (error) {
-                console.error('Failed to import from URL', error);
-            }
-        }
-    }
-}
-
 /**
  * Deletes characters, after asking what goes along if they are or were in any states, and offers Undo. Says why if it fails.
  * @param {string[]} ids
@@ -2314,19 +1910,6 @@ async function importFromURL(items, files) {
 export async function deleteCharacters(ids) {
     const failure = await newUi().deleteCharacters(ids);
     if (failure !== null) toastr.error(failure, t`Nothing was deleted`);
-}
-
-/**
- * Removes deleted characters' list rows.
- * @param {{id: string, entity: object}[]} [removedCharacters] lets charactersStore report specific removals instead of a full reset
- */
-export async function removeCharacterFromUI(removedCharacters = []) {
-    const knownRemovals = removedCharacters.length > 0;
-    await getCharacters({ silent: knownRemovals, skipPrint: knownRemovals });
-    for (const { id, entity } of removedCharacters) {
-        charactersStore.reportRemoved(id, entity);
-        removeCharacterListRow(id);
-    }
 }
 
 /**
@@ -2515,24 +2098,6 @@ jQuery(async function () {
 
     //////////////////////////////////////////////////////////////
 
-    //**************************CHARACTER IMPORT EXPORT*************************//
-
-    $('#character_import_file').on('change', async function (e) {
-        $('#rm_info_avatar').html('');
-
-        if (!(e.target instanceof HTMLInputElement)) {
-            return;
-        }
-
-        if (!e.target.files.length) {
-            return;
-        }
-
-        await processDroppedFiles(Array.from(e.target.files));
-
-        // Clear the file input value to allow re-uploading the same file
-        e.target.value = '';
-    });
     $(document).on('click', '.drawer-opener', doDrawerOpenClick);
 
     $('.drawer-toggle').on('click', doNavbarIconClick);
@@ -2648,39 +2213,6 @@ jQuery(async function () {
         }
         isManualInput = false;
     });
-
-    $(document).on('click', '.external_import_button', importFromExternalUrls);
-
-    setCharactersPageActions({
-        create: event => openNewCharacter(event),
-        import: () => $('#character_import_file').trigger('click'),
-        externalImport: importFromExternalUrls,
-        tags: onViewTagsListClick,
-    });
-
-    async function importFromExternalUrls() {
-        const html = await renderTemplateAsync('importCharacters');
-        const input = await callGenericPopup(html, POPUP_TYPE.INPUT, '', { allowVerticalScrolling: true, wider: true, okButton: $('#popup_template').attr('popup-button-import'), rows: 4 });
-
-        if (!input) {
-            console.debug('Custom content import cancelled');
-            return;
-        }
-
-        // break input into one input per line
-        const inputs = String(input).split('\n').map(x => x.trim()).filter(x => x.length > 0);
-
-        for (const url of inputs) {
-            await importFromExternalUrl(url);
-        }
-    }
-
-    new DragAndDropHandler('body', async (files, event) => {
-        if (!files.length) {
-            await importFromURL(event.originalEvent.dataTransfer.items, files);
-        }
-        await processDroppedFiles(files);
-    }, { noAnimation: true });
 
     initWidgetPopovers();
 

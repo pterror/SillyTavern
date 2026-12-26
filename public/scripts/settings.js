@@ -21,36 +21,6 @@ const SIDES = [option('top', text`Top`), option('bottom', text`Bottom`), option(
 
 // Setting declarations for the page (see packages/features/settings/setting.js). Declaration order is display order.
 
-// View settings for one character list (character_list, group_candidates, group_members). All are tab-level except
-// search_read_progress, which is per user.
-// - selection: `{ selecting, queryKey, all, ranges, excludeRanges, include, exclude }`, include/exclude as
-//   [avatar, position] pairs; `copied: false` so a tab opened from another starts with no selection.
-// - grid: gallery grid layout. search_sort: sort by relevance while searching.
-// `sortField` is the default sort_field; group_members uses `member` (order within the group).
-const listView = (/** @type {string} */ family, { sortField = 'name' } = {}) => [
-    setting(`${family}/search`, { view: true, editsAt: 'first', default: '' }),
-    setting(`${family}/search_sort`, { view: true, editsAt: 'first' }),
-    setting(`${family}/tag_filters`, { view: true, editsAt: 'first', default: { selected: [], excluded: [] } }),
-    setting(`${family}/tag_mode`, { view: true, editsAt: 'first', default: 'and' }),
-    setting(`${family}/ranges`, { view: true, editsAt: 'first' }),
-    setting(`${family}/folder_case`, { view: true, editsAt: 'first' }),
-    setting(`${family}/sort_field`, { view: true, editsAt: 'first', default: sortField }),
-    setting(`${family}/sort_order`, { view: true, editsAt: 'first', default: 'asc' }),
-    setting(`${family}/sort_rule`, { view: true, editsAt: 'first', default: null }),
-    setting(`${family}/random_seed`, { view: true, editsAt: 'first' }),
-    setting(`${family}/page`, { view: true, editsAt: 'first' }),
-    setting(`${family}/page_size`, { view: true, editsAt: 'first' }),
-    setting(`${family}/place`, { view: true, editsAt: 'first' }),
-    setting(`${family}/view_id`, { view: true, editsAt: 'first' }),
-    setting(`${family}/view_name`, { view: true, editsAt: 'first' }),
-    setting(`${family}/view_draft`, { view: true, editsAt: 'first' }),
-    setting(`${family}/view_applied`, { view: true, editsAt: 'first' }),
-    setting(`${family}/selection`, { view: true, editsAt: 'first', copied: false }),
-    setting(`${family}/grid`, { view: true, editsAt: 'first', default: true }),
-    setting(`${family}/tag_bar_shown`, { view: true, editsAt: 'first', default: false }),
-    setting(`${family}/search_form_visible`, { view: true, editsAt: 'first', default: false }),
-    setting(`${family}/search_read_progress`, { view: true, default: [] }),
-];
 
 // Protocol or service (CONNECTION_TYPES in public/scripts/connection-settings.js). Maps onto main_api,
 // chat_completion_source and the text completion type.
@@ -2584,13 +2554,6 @@ export const FORBID_LINKED_LOREBOOKS = setting('forbid_linked_lorebooks', {
     tags: ['lorebooks'],
     default: true,
 });
-export const FUZZY_SEARCH = setting('fuzzy_search', {
-    label: text`Fuzzy search`,
-    control: toggle(),
-    tags: ['characters'],
-    help: text`Finds names that are close to what you type.`,
-    default: false,
-});
 export const KEYBINDINGS = setting('keybindings', {
     label: text`Shortcuts`,
     control: editor('keybindings'),
@@ -2739,9 +2702,29 @@ export const ACTIVE_GROUP = setting('active_group', { state: true });
 export const CHAR_INFO_TAB = setting('char_info/tab', { editsAt: 'first', view: true });
 // `{ avatar, id, order }`: greeting shown in the tab's character editor (src/tab-views.js, `showEditorGreeting`).
 export const CHAR_INFO_GREETING = setting('char_info/greeting', { editsAt: 'first', view: true });
-export const CHARACTER_LIST = listView('character_list');
-export const GROUP_CANDIDATES = listView('group_candidates');
-export const GROUP_MEMBERS = listView('group_members', { sortField: 'member' });
-// Group id the group editor lists belong to ('' for a new group); a different id resets those lists.
-export const GROUP_EDITOR_GROUP = setting('group_editor/group', { editsAt: 'first', view: true });
+// The tab's character list. `copied: false`: a tab opened from another starts without a selection. `search_read_progress`
+// is the user's; what it holds is taken over by src/character-list-ports.js, which is where it is kept now.
+export const CHARACTER_LIST = [
+    setting('character_list/search', { view: true, editsAt: 'first', default: '' }),
+    setting('character_list/search_sort', { view: true, editsAt: 'first' }),
+    setting('character_list/tag_filters', { view: true, editsAt: 'first', default: { selected: [], excluded: [] } }),
+    setting('character_list/tag_mode', { view: true, editsAt: 'first', default: 'and' }),
+    setting('character_list/ranges', { view: true, editsAt: 'first' }),
+    setting('character_list/folder_case', { view: true, editsAt: 'first' }),
+    setting('character_list/sort_field', { view: true, editsAt: 'first', default: 'name' }),
+    setting('character_list/sort_order', { view: true, editsAt: 'first', default: 'asc' }),
+    setting('character_list/sort_rule', { view: true, editsAt: 'first', default: null }),
+    setting('character_list/random_seed', { view: true, editsAt: 'first' }),
+    setting('character_list/page', { view: true, editsAt: 'first' }),
+    setting('character_list/page_size', { view: true, editsAt: 'first' }),
+    setting('character_list/place', { view: true, editsAt: 'first' }),
+    setting('character_list/view_id', { view: true, editsAt: 'first' }),
+    setting('character_list/view_name', { view: true, editsAt: 'first' }),
+    setting('character_list/view_applied', { view: true, editsAt: 'first' }),
+    setting('character_list/selection', { view: true, editsAt: 'first', copied: false }),
+    setting('character_list/grid', { view: true, editsAt: 'first', default: true }),
+    setting('character_list/tag_bar_shown', { view: true, editsAt: 'first', default: false }),
+    setting('character_list/search_form_visible', { view: true, editsAt: 'first', default: false }),
+    setting('character_list/search_read_progress', { view: true, default: [] }),
+];
 export const FEATHERLESS_MODELS_PAGE_SIZE = setting('featherless_models/page_size', { editsAt: 'first', view: true });

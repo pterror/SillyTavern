@@ -2,7 +2,7 @@ import { displayedThumbnail } from './displayed-thumbnail.js';
 import { default_user_avatar, replaceDisplayedImage } from '../script.js';
 import { default_user_name, name1, setName1Raw } from './app-selection-state.js';
 import { getRequestHeaders } from './request-headers.js';
-import { characterRepository } from './character-repository.js';
+import { readCharacter } from './character-sync.js';
 import { escapeHtml } from './utils.js';
 import { POPUP_RESULT, POPUP_TYPE, callGenericPopup } from './popup.js';
 import { t } from './i18n.js';
@@ -35,7 +35,7 @@ async function takeInUse(inUse) {
         setName1Raw(name);
     }
     const before = personaThumbnail(id);
-    const row = id === '' ? undefined : await characterRepository.get(id);
+    const row = id === '' ? undefined : await readCharacter(id) ?? undefined;
     if (user_avatar !== id) return;
     played = row;
     replaceDisplayedImage(before, personaThumbnail(id));
@@ -86,65 +86,33 @@ async function askForOne(title, text, answers) {
     });
 }
 
-const COPY = POPUP_RESULT.CUSTOM1, AS_IS = POPUP_RESULT.CUSTOM2, COPY_ALL = POPUP_RESULT.CUSTOM3, ALL_AS_IS = POPUP_RESULT.CUSTOM4;
+const COPY = POPUP_RESULT.CUSTOM1, AS_IS = POPUP_RESULT.CUSTOM2;
 
 /**
- * Puts characters in the Personas list, asking what to do with those whose description names {{char}} or {{user}}.
- * @param {AsyncIterable<string[]> | Iterable<string[]>} batches of ids
- * @param {{ many?: boolean, onProgress?: (seen: number) => void }} [options] `many`: offer answers for all that follow
- * @returns {Promise<{ listed: number, already: number, failed: string[], cancelled: boolean }>} `failed`: names
- */
-export async function listAsPersonas(batches, { many = true, onProgress } = {}) {
-    /** @type {boolean | null} */
-    let swapAll = null;
-    let listed = 0;
-    let already = 0;
-    let seen = 0;
-    /** @type {string[]} */
-    const failed = [];
-    for await (const ids of batches) {
-        const found = await characterRepository.readFull(ids);
-        for (const id of ids) {
-            seen++;
-            const character = found.get(id);
-            if (!character || character.damaged) {
-                failed.push(character?.name ?? id);
-                continue;
-            }
-            if (character.lists.includes('personas')) {
-                already++;
-                continue;
-            }
-            let swap = false;
-            if (hasNameMacros(String(character.description ?? ''))) {
-                if (swapAll === null) {
-                    const answer = await askForOne(t`Put ${character.name} in Personas`,
-                        t`The description says {{char}} or {{user}}. When you play ${character.name}, {{user}} is ${character.name} and {{char}} is whom you talk to.`,
-                        [[t`Put in a copy with the two swapped`, COPY], [t`Put it in as it is`, AS_IS],
-                            ...(many ? /** @type {[string, number][]} */ ([[t`Copies for all`, COPY_ALL], [t`All as they are`, ALL_AS_IS]]) : [])]);
-                    if (![COPY, AS_IS, COPY_ALL, ALL_AS_IS].includes(answer)) return { listed, already, failed, cancelled: true };
-                    if (answer === COPY_ALL) swapAll = true;
-                    if (answer === ALL_AS_IS) swapAll = false;
-                    swap = answer === COPY || answer === COPY_ALL;
-                } else swap = swapAll;
-            }
-            const failure = await putInPersonas(character, swap).catch(String);
-            if (failure === null) listed++;
-            else failed.push(character.name);
-        }
-        onProgress?.(seen);
-    }
-    return { listed, already, failed, cancelled: false };
-}
-
-/**
+ * Puts a character in the Personas list, asking what to do if its description names {{char}} or {{user}}.
  * @param {string} id
  */
 export async function convertCharacterToPersona(id) {
-    const { listed, already, failed } = await listAsPersonas([[id]], { many: false });
-    if (listed > 0) toastr.success(t`You can pick it on the Personas page.`, t`It is in Personas now`);
-    if (already > 0) toastr.info(t`It is in Personas already.`);
-    if (failed.length > 0) toastr.error(t`It could not be put in Personas.`);
+    const character = await readCharacter(id);
+    if (!character) {
+        toastr.error(t`It could not be put in Personas.`);
+        return;
+    }
+    if (character.lists.includes('personas')) {
+        toastr.info(t`It is in Personas already.`);
+        return;
+    }
+    let swap = false;
+    if (hasNameMacros(String(character.description ?? ''))) {
+        const answer = await askForOne(t`Put ${character.name} in Personas`,
+            t`The description says {{char}} or {{user}}. When you play ${character.name}, {{user}} is ${character.name} and {{char}} is whom you talk to.`,
+            [[t`Put in a copy with the two swapped`, COPY], [t`Put it in as it is`, AS_IS]]);
+        if (answer !== COPY && answer !== AS_IS) return;
+        swap = answer === COPY;
+    }
+    const failure = await putInPersonas(character, swap).catch(String);
+    if (failure === null) toastr.success(t`You can pick it on the Personas page.`, t`It is in Personas now`);
+    else toastr.error(t`It could not be put in Personas.`);
 }
 
 export function initPersonas() {

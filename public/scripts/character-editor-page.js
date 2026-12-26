@@ -6,12 +6,11 @@ import {
     duplicateCharacter, openCharacterSource, removeCharacterAvatar, renameCharacter, replaceCharacter,
     saveCharacterField, uploadCharacterAvatar,
 } from '../script.js';
-import { characterSaved, getCharacterSource, getOneCharacter } from './character-list.js';
+import { characterSaved, getCharacterSource, getOneCharacter, readCharacter } from './character-sync.js';
 import { characterBasename } from './character-filename.js';
 import { cacheCharacter, charactersStore, retainCachedCharacters } from './character-store.js';
 import { convertCharacterToPersona } from './personas.js';
 import { openGlobalStylesPreferenceDialog } from './chats.js';
-import { applyTagsOnCharacterSelect, characterTagsOf, newCharacterTagsOf } from './tags.js';
 import { extraBooksOf, openWorld, sendAuxBooksOp, worldNames } from './world-links.js';
 import { getBase64Async, isValidUrl } from './utils.js';
 import { main_api, max_context } from './generation-params.js';
@@ -59,17 +58,9 @@ export const characterEditorPage = {
     openGreetings: (character, name) => newUi().swipes.openGreetings(character, name),
     hold(character, ready) {
         const release = hold(character);
-        void loaded(character).then(() => {
-            applyTagsOnCharacterSelect();
-            ready();
-        });
+        void loaded(character).then(ready);
         return release;
     },
-    tags(character, show) {
-        const list = characterTagsOf(character, show);
-        return { ...list, input: { ...list.input, choose: name => held(character, () => list.input.choose(name)) } };
-    },
-    newTags: newCharacterTagsOf,
     contextSize: () => (main_api === 'openai' ? oai_settings.openai_max_context : max_context),
     async cardCounts(character) {
         const body = JSON.stringify({ state: getTokenizerState(), displayed_card: character });
@@ -201,14 +192,10 @@ async function held(id, act) {
 async function loaded(id) {
     const cached = charactersStore.get(id);
     if (cached) return cached;
-    const body = JSON.stringify({ character: id });
-    const response = await fetch('/api/characters/get', { method: 'POST', headers: getRequestHeaders(), body });
-    if (!response.ok) return undefined;
-    const character = await response.json();
-    character.chat = character.chat ? String(character.chat) : '';
-    character.shallow = false;
-    return charactersStore.get(id) ?? cacheCharacter(character);
+    const character = await readCharacter(id);
+    return character ? charactersStore.get(id) ?? cacheCharacter(character) : undefined;
 }
+
 /**
  * Opens a file picker for an image.
  * @returns {Promise<File | null>} null if cancelled

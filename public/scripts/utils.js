@@ -1,12 +1,10 @@
 import { randomUuid } from './random-uuid.js';
 import { moment } from '../lib.js';
 
-import { processDroppedFiles } from '../script.js';
 import { getRequestHeaders } from './request-headers.js';
 import { isMobile } from './RossAscends-mods.js';
 import { debounce_timeout } from './constants.js';
 import { getCurrentLocale } from './i18n.js';
-import { importWorld } from './world-links.js';
 import { compareIgnoreCaseAndAccents, equalsIgnoreCaseAndAccents } from './util/string-args.js';
 
 
@@ -591,59 +589,6 @@ export function includesIgnoreCaseAndAccents(text, searchTerm) {
  * @property {string} text - The text for this option
  * @property {number?} [count] - Optionally show the count how often that option was chosen already
  */
-
-/**
- * Imports content from an external URL.
- * @param {string} url URL or UUID of the content to import.
- * @param {Object} [options={}] Options object.
- * @param {string|null} [options.over=null] id of the character whose card an imported one replaces
- * @returns {Promise<void>} A promise that resolves when the import is complete.
- */
-export async function importFromExternalUrl(url, { over = null } = {}) {
-    let request;
-
-    if (isValidUrl(url)) {
-        console.debug('Custom content import started for URL: ', url);
-        request = await fetch('/api/content/importURL', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ url }),
-        });
-    } else {
-        console.debug('Custom content import started for Char UUID: ', url);
-        request = await fetch('/api/content/importUUID', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ url }),
-        });
-    }
-
-    if (!request.ok) {
-        const { error } = await request.json().catch(() => ({}));
-        const message = typeof error === 'string' ? error : `Failed to import "${url}": ${request.statusText}`;
-        toastr.info(message, 'Custom content import failed');
-        console.error('Custom content import failed', request.status, message);
-        return;
-    }
-
-    const data = await request.blob();
-    const customContentType = request.headers.get('X-Custom-Content-Type');
-    const fileName = request.headers.get('Content-Disposition').split('filename=')[1].replace(/"/g, '');
-    const file = new File([data], fileName, { type: data.type });
-
-    switch (customContentType) {
-        case 'character':
-            await processDroppedFiles([file], { over: new Map(over === null ? [] : [[file, over]]), sourceUrls: new Map([[file, url]]) });
-            break;
-        case 'lorebook':
-            importWorld(file);
-            break;
-        default:
-            toastr.warning('Unknown content type');
-            console.error('Unknown content type', customContentType);
-            break;
-    }
-}
 
 /**
  * If value is less than min, it's set to min.

@@ -2105,9 +2105,11 @@ export async function wholeCharacter(request, character) {
 
 router.post('/get', requireCharacter, async function (request, response) {
     try {
-        const data = await wholeCharacter(request, characterOf(request));
+        const id = characterOf(request);
+        const data = await wholeCharacter(request, id);
         if (!data) return response.sendStatus(404);
-        return response.send(data);
+        const { lib } = await requestStore(request);
+        return response.send({ ...data, extra_books: await lib.extraBookNames(id) });
     } catch (err) {
         if (await sentDamaged(response, err, '')) return;
         console.error(err);

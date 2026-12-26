@@ -370,7 +370,6 @@ export const PAGE_PATHS = Object.freeze({
     'fastui_bg_color': ['power_user.fastui_bg_color'],
     'forbid_external_media': ['power_user.forbid_external_media'],
     'forbid_linked_lorebooks': ['power_user.forbid_linked_lorebooks'],
-    'fuzzy_search': ['power_user.fuzzy_search'],
     'keybindings': ['power_user.keybindings'],
     'markdown_escape_strings': ['power_user.markdown_escape_strings'],
     'media_autoplay': ['power_user.media_autoplay'],
