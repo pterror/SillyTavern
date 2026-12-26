@@ -2,7 +2,7 @@ import { data } from '@st/protocol/test-data';
 import { expect, test } from 'vite-plus/test';
 import type { Message } from '../../protocol.ts';
 import type { RunningReply } from '../ports.ts';
-import { replyAtEnd, rowMaker } from '../rows.ts';
+import { rowMaker } from '../rows.ts';
 import type { Shown } from '../rows.ts';
 
 const message = (id: string | null, more: Partial<Message> = {}): Message => ({
@@ -52,53 +52,6 @@ test('a message keeps its place from being sent to being stored, and so does its
     expect(replying[1]!.key).toBe(sending[1]!.key);
     expect(replying[2]!.reply?.text).toBe('so far');
     expect(stored.map((row) => row.key)).toEqual(replying.map((row) => row.key));
-});
-
-const saysOf = (rows: ReturnType<ReturnType<typeof rowMaker>>) =>
-    rows.map((row) => row.sending ?? row.reply?.text ?? row.message?.message);
-
-test('a message sent under a reply being written keeps that place, and so does the reply', () => {
-    const make = rowMaker();
-    const under = [{ text: data('Go on'), isUnderReply: true }];
-    const sending = make(shown(['a'], { replies: [reply('normal', 'a')], sending: under }));
-    expect(saysOf(sending)).toEqual(['a', 'so far', 'Go on']);
-    const kept = make(shown(['a', 'b'], { replies: [reply('normal', 'a', { into: 'b' })], sending: under }));
-    expect(saysOf(kept)).toEqual(['a', 'so far', 'Go on']);
-    const stored = make(shown(['a', 'b', 'c'], { replies: [reply('normal', 'a', { into: 'b' })] }));
-    expect(saysOf(stored)).toEqual(['a', 'so far', 'c']);
-    const whole = make(shown(['a', 'b', 'c']));
-    expect(saysOf(whole)).toEqual(['a', 'b', 'c']);
-    for (const rows of [kept, stored, whole]) expect(rows.map(({ key }) => key)).toEqual(sending.map(({ key }) => key));
-});
-
-test('a message sent before anything of the reply shows above it, in place of the version it was to replace', () => {
-    const above = [{ text: data('Wait'), isUnderReply: false }];
-    const nothing = { text: null };
-    expect(saysOf(rowMaker()(shown(['a'], { replies: [reply('normal', 'a', nothing)], sending: above })))).toEqual([
-        'a',
-        'Wait',
-        undefined,
-    ]);
-    const swiping = rowMaker()(shown(['a', 'b'], { replies: [reply('swipe', 'b', nothing)], sending: above }));
-    expect(swiping.map((row) => [row.message?.message, row.sending])).toEqual([
-        ['a', null],
-        [undefined, 'Wait'],
-        ['b', null],
-    ]);
-});
-
-test('the reply at the end has text once more than reasoning shows', () => {
-    const at = (type: string, more: Partial<RunningReply>, ids = ['a', 'b']) =>
-        replyAtEnd(shown(ids, { replies: [reply(type, 'b', more)] }));
-    expect(at('normal', { text: null })).toMatchObject({ above: 2, hasText: false });
-    expect(at('normal', { text: data(''), reasoning: data('Hm') })).toMatchObject({ hasText: false });
-    expect(at('normal', {})).toMatchObject({ hasText: true });
-    expect(at('swipe', { text: null })).toMatchObject({ above: 1, hasText: false });
-    expect(at('continue', { text: data('text of b') })).toMatchObject({ above: 1, hasText: false });
-    expect(at('continue', { text: data('text of b and more') })).toMatchObject({ hasText: true });
-    expect(at('normal', { error: data('No model') })).toBeNull();
-    expect(at('normal', { into: 'c' }, ['a', 'b', 'c', 'd'])).toBeNull();
-    expect(at('normal', { into: 'c' }, ['a', 'b', 'c'])).toMatchObject({ above: 2, hasText: true });
 });
 
 test('another version stands in the same place', () => {

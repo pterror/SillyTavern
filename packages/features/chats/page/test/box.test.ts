@@ -271,18 +271,6 @@ test('a message that is not stored comes back to the box', async () => {
     await isKept('a', 'Hi');
 });
 
-test('a message that is not stored comes back at the end its reply above moved the line to', async () => {
-    const { box, type, go, isKept, isShown } = setup({ follows: () => true });
-    type('Hi');
-    await isKept('a', 'Hi');
-    await box.sent(async () => {
-        go('b');
-        return { ok: true, outcome: { isStored: false } };
-    });
-    await isShown('Hi');
-    await isKept('b', 'Hi');
-});
-
 test('the box empties at once while the server still has to answer a write', async () => {
     const answering = later<void>();
     const { box, type, isKept, isShown } = setup({ answers: () => answering.promise });

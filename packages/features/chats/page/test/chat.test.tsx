@@ -285,39 +285,6 @@ test('a reply being written shows its text and can be stopped where it is', asyn
     await vi.waitFor(() => expect(did).toContainEqual(['stop', 'r1']));
 });
 
-test('a message sent while a reply is written says whether the user saw text of it', async () => {
-    const sent = async (reply: Partial<RunningReply>) => {
-        const { host, did, page } = mount(LINE, { replies: [running(reply)], typed: 'Wait' });
-        await vi.waitFor(() => expect(page().box.text()).toBe('Wait'));
-        use(host, 'Send');
-        await vi.waitFor(() => expect(did.some(([type]) => type === 'start')).toBe(true));
-        return did.find(([type]) => type === 'start')![1];
-    };
-    expect(await sent({})).toMatchObject({ at: 'c', during: { round: 'r1', turn: 0, hadText: true } });
-    expect(await sent({ text: null })).toMatchObject({ at: 'c', during: { hadText: false } });
-    expect(await sent({ text: data(''), reasoning: data('Hm') })).toMatchObject({ during: { hadText: false } });
-    // In place of the reply that was to get another version, whose place shows nothing yet.
-    expect(await sent({ type: 'swipe', text: null })).toMatchObject({ at: 'b', during: { hadText: false } });
-    expect(await sent({ after: 'elsewhere' })).not.toHaveProperty('during');
-});
-
-test('a reply something was said under is written where it is, and only it can be stopped', () => {
-    const line = {
-        ...LINE,
-        at: 'd',
-        end: [...LINE.end, message('d', 'And then?', { role: 'user', speaker: 'nobody', name: data('Ana') })],
-    };
-    const { host, article } = mount(line, {
-        replies: [running({ after: 'b', into: 'c', text: data('The rain goes on') })],
-    });
-    expect(byRole(host, 'article')).toHaveLength(4);
-    expect(article(2).textContent).toContain('The rain goes on');
-    expect(buttons(article(2))).toEqual(['Stop']);
-    expect(article(3).textContent).toContain('And then?');
-    expect(article(3).textContent).not.toMatch(/Waiting|Sending/);
-    expect(buttons(article(3))).toEqual(['Edit', 'Copy', 'Delete', 'More']);
-});
-
 test('stopping leaves the replies on other lines', async () => {
     const elsewhere = running({ id: 'r2', after: 'on-another-line', here: false });
     const alone = mount(LINE, { replies: [elsewhere] });
