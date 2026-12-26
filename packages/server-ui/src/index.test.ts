@@ -23,6 +23,11 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 const itemEntity = (item: Item) => entity(`item:${item.id}`, { ...item });
 
+// The view `slow` waits for it.
+let slowness = Promise.resolve();
+let slowReads = 0;
+let readsStoreSlowly = false;
+
 const feature = defineFeature({
     schemas: {
         'count.add': v.object({ by: v.number() }),
@@ -38,6 +43,12 @@ const feature = defineFeature({
         items: async () => {
             storeReads++;
             return { items: items.map(itemEntity), total: items.length };
+        },
+        slow: async () => {
+            slowReads++;
+            if (readsStoreSlowly) storeReads++;
+            await slowness;
+            return { slow: slowReads };
         },
         first: async () => {
             storeReads++;
@@ -517,4 +528,40 @@ test("an action's own views are pushed first, though it wrote the store before i
     expect(window.pushes[0]).toBe(countPush);
     await settled();
     expect(window.pushes.some((push) => rootKey(window.home, 'items') in push.read)).toBe(true);
+});
+
+test('a slow view holds up neither other views nor the answers to actions', async () => {
+    let finish = () => {};
+    slowness = new Promise((resolve) => {
+        finish = resolve;
+    });
+    const window = await windowOf();
+    const opening = send(window.home, 'view.open', { key: 'slow' });
+    await send(window.home, 'view.open', { key: 'count' });
+    expect(await send(window.home, 'count.add', { by: 1 })).toMatchObject({ ok: true });
+    expect(changesOf(window.pushes).map(({ k }) => k)).not.toContain(rootKey(window.home, 'slow'));
+    finish();
+    await opening;
+    expect(changesOf(window.pushes).map(({ k }) => k)).toContain(rootKey(window.home, 'slow'));
+});
+
+test('a view is read again after a change during its read only if it had read what changed', async () => {
+    for (const reads of [false, true]) {
+        readsStoreSlowly = reads;
+        let finish = () => {};
+        slowness = new Promise((resolve) => {
+            finish = resolve;
+        });
+        const window = await windowOf();
+        const opening = send(window.home, 'view.open', { key: 'slow' });
+        await settled();
+        const before = slowReads;
+        ui.storeChanged(alice, 'store');
+        ui.storeChanged(alice, 'store');
+        finish();
+        await opening;
+        await settled();
+        expect(slowReads).toBe(before + (reads ? 1 : 0));
+        window.connection.close();
+    }
 });

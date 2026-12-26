@@ -1556,6 +1556,7 @@ impl Loader {
         inner.prepare_act.kick();
         inner.clean_act.kick();
         inner.kick(super::background::Queue::Depths);
+        inner.kick(super::background::Queue::Starts);
         r
     }
 

@@ -36,14 +36,14 @@ const shown = (ids: string[], more: Partial<Shown> = {}): Shown => ({
     messages: ids.map((id) => message(id)),
     isWhole: true,
     replies: [],
-    sending: null,
+    sending: [],
     ...more,
 });
 
 test('a message keeps its place from being sent to being stored, and so does its reply', () => {
     const make = rowMaker();
     make(shown(['a']));
-    const sending = make(shown(['a'], { sending: data('Hi') }));
+    const sending = make(shown(['a'], { sending: [data('Hi')] }));
     expect(sending.map((row) => row.sending)).toEqual([null, 'Hi']);
     const replying = make(shown(['a', 'b'], { replies: [reply('normal', 'b')] }));
     const stored = make(shown(['a', 'b', 'c']));

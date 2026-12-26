@@ -5,14 +5,16 @@
 //! that isn't listed, unless the user wrote it: with long lines, those would be nearly all of the list.
 //!
 //! `after` keeps the messages' entries up to date from what a record's derivation has written to the lists of replies.
-//! Starts that nothing follows are few, since those that hold nothing of their own are erased, so whether one is listed is
-//! worked out when it is read.
+//! Starts that nothing follows have lists of their own: every chat that was only opened has one. `start_changed` keeps
+//! them up to date. Those that a bulk load made, and those of a store from before the lists, are put there in background
+//! steps (`list_step`); until then reads work them out.
 //!
 //! States in the bin leave the lists in background steps (`hidden_lines`); reads skip those still there.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::StoreError;
+use super::background::Picking;
 use super::chat;
 use super::chat_query::marks_at;
 use super::derive::{Out, Steps, View};
@@ -21,7 +23,7 @@ use super::library::{self, counter};
 use super::order::{self, List};
 use super::state::{self, Wanted};
 use super::{bin, drafts, prune, sessions, stats, who};
-use crate::keyspace::val::{counter_value, get_u64, put_u64};
+use crate::keyspace::val::{Val, counter_value, get_u64, put_u64};
 
 /// m → [history, split (`code`), time (`sessions::time_key`), 1 if listed], for each message m that nothing follows
 pub const END: u64 = 260;
@@ -39,6 +41,16 @@ pub const GROUP_ALL: u64 = 265;
 pub const GOING_ON: u64 = 266;
 /// history → 1 while nothing follows its start
 pub const EMPTY: u64 = 267;
+/// history → [time, characters as in `who::WHO`…]: how its start is listed, if nothing follows it
+pub const START_LISTED: u64 = 278;
+/// (time, history): the listed starts
+pub const START_ORDER: u64 = 279;
+/// (character, time, history) → [1 if the character is there only as played by the user]: the listed starts it is in
+pub const START_LINES: u64 = 280;
+/// → [history]: the starts from it on aren't in the lists yet; empty once all are. Without it, none are.
+pub const STARTS_FROM: u64 = 281;
+/// history: a bulk load made it, and its start isn't in the lists yet
+pub const START_WAITING: u64 = 282;
 /// (history, activity, b): a history's bookmarks, by the log position that last placed each
 pub const BOOKMARK_RECENT: u64 = 269;
 /// b → [history, activity]
@@ -362,6 +374,14 @@ impl Touched {
         self.places.is_empty() && self.links.is_empty() && self.messages.is_empty()
     }
 
+    /// Histories where what follows the start may have changed
+    pub fn starts(&self) -> impl Iterator<Item = &u64> {
+        self.places.iter().filter_map(|place| match place {
+            Place::Start(tree) => Some(tree),
+            Place::After(_) => None,
+        })
+    }
+
     /// Whether `m` is an end, or listed, may depend on something else about it than what follows it.
     pub fn message(&mut self, m: u64) {
         self.messages.insert(m);
@@ -536,6 +556,133 @@ fn start_time(view: &View, tree: u64) -> Result<Option<u64>, StoreError> {
     Ok(kept.then(|| sessions::time_key(time)))
 }
 
+/// The first history whose start `list_step` hasn't come to; None once it is through.
+fn starts_from(view: &View) -> Result<Option<u64>, StoreError> {
+    match view.get(&key::of(STARTS_FROM))? {
+        None => Ok(Some(0)),
+        Some(b) if b.is_empty() => Ok(None),
+        Some(b) => super::kinds::parse_varints::<1>(&b).map(|[tree]| Some(tree)),
+    }
+}
+
+/// Of the next `limit` entries of `EMPTY` from history `from` on, the histories whose start nothing follows, and where to
+/// go on from; None: there are no more.
+fn empty_from(view: &View, from: u64, limit: usize) -> Result<(Vec<u64>, Option<u64>), StoreError> {
+    let p = key::of(EMPTY);
+    let found = view.scan(&key::id(EMPTY, from), &key::prefix_end(&p), limit)?;
+    let next = match found.last() {
+        Some((k, _)) if found.len() == limit => Some(numbers::<1>(k, p.len())?[0] + 1),
+        _ => None,
+    };
+    let mut trees = Vec::new();
+    for (k, v) in found {
+        if counter_value(&v).unwrap_or(0) > 0 {
+            trees.push(numbers::<1>(&k, p.len())?[0]);
+        }
+    }
+    Ok((trees, next))
+}
+
+/// Histories whose start may belong in the lists but isn't there yet.
+fn unlisted(view: &View) -> Result<BTreeSet<u64>, StoreError> {
+    let mut trees = BTreeSet::new();
+    if let Some(from) = starts_from(view)? {
+        trees.extend(empty_from(view, from, usize::MAX)?.0);
+    }
+    let p = key::of(START_WAITING);
+    for (k, _) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
+        trees.insert(numbers::<1>(&k, p.len())?[0]);
+    }
+    Ok(trees)
+}
+
+/// What the start of `tree` is listed by may have changed.
+pub fn start_changed(view: &View, out: &mut Out, tree: u64) -> Result<(), StoreError> {
+    let waiting = key::id(START_WAITING, tree);
+    if view.is_bulk() {
+        // Some of what it is listed by is in other partitions.
+        out.put(waiting, Vec::new());
+        return Ok(());
+    }
+    if view.get(&waiting)?.is_some() {
+        return Ok(());
+    }
+    if view.get(&key::of(STARTS_FROM))?.is_none() && empty_from(view, 0, 2)?.0 == [tree] {
+        out.put(key::of(STARTS_FROM), Vec::new());
+    } else if starts_from(view)?.is_some_and(|from| tree >= from) {
+        return Ok(());
+    }
+    list_start(view, out, tree)
+}
+
+fn list_start(view: &View, out: &mut Out, tree: u64) -> Result<(), StoreError> {
+    let k = key::id(START_LISTED, tree);
+    let old = who::row_of(view, &k)?;
+    let mut row = Vec::new();
+    if counter(view, &key::id(EMPTY, tree))? > 0
+        && let Some(time) = start_time(view, tree)?
+    {
+        row.push(time);
+        row.extend(who::codes(&who::who(view, tree, None)?));
+    }
+    if old == row {
+        return Ok(());
+    }
+    if let [time, codes @ ..] = &old[..] {
+        out.del(key::ids(START_ORDER, *time, tree));
+        for c in codes {
+            out.del(key3(START_LINES, c / 2, *time, tree));
+        }
+    }
+    if let [time, codes @ ..] = &row[..] {
+        out.put(key::ids(START_ORDER, *time, tree), Vec::new());
+        for c in codes {
+            out.put(key3(START_LINES, c / 2, *time, tree), varints(&[c % 2]));
+        }
+    }
+    who::put_row(out, k, &row);
+    Ok(())
+}
+
+/// Starts to list in a step.
+const LIST_SLICE: usize = 256;
+
+pub fn list_step(view: &View, out: &mut Out, picking: &mut Picking) -> Result<bool, StoreError> {
+    if let Some(from) = starts_from(view)? {
+        let (trees, next) = empty_from(view, from, LIST_SLICE)?;
+        // The first history of a store without any writes that itself.
+        if from > 0 || next.is_some() || !trees.is_empty() {
+            for tree in trees {
+                list_start(view, out, tree)?;
+                let waiting = key::id(START_WAITING, tree);
+                if view.get(&waiting)?.is_some() {
+                    out.del(waiting);
+                }
+            }
+            out.put(
+                key::of(STARTS_FROM),
+                next.map_or_else(Vec::new, |tree| varints(&[tree])),
+            );
+            return Ok(true);
+        }
+    }
+    let waiting = picking.next(view, START_WAITING, LIST_SLICE, |_, _| false)?;
+    let any = !waiting.is_empty();
+    for (k, _) in waiting {
+        picking.pick(&k, None, "listing starts".into());
+        let [tree] = numbers(&k, key::of(START_WAITING).len())?;
+        picking.pick(&k, None, format!("listing the start of chat {tree}"));
+        list_start(view, out, tree)?;
+        out.del(k);
+    }
+    Ok(any)
+}
+
+#[cfg(test)]
+pub fn any_to_list(view: &View) -> Result<bool, StoreError> {
+    Ok(!unlisted(view)?.is_empty())
+}
+
 /// What a list of ends covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
@@ -570,6 +717,44 @@ impl Row {
     }
 }
 
+/// Up to `limit` listed starts after `after`, latest first.
+fn listed_starts(
+    view: &View,
+    scope: Scope,
+    after: Option<Cursor>,
+    limit: usize,
+) -> Result<Vec<Row>, StoreError> {
+    let p = match scope {
+        Scope::All => key::of(START_ORDER),
+        Scope::Character(c) => key::id(START_LINES, c),
+        Scope::History(_) | Scope::Line(..) => return Ok(Vec::new()),
+    };
+    let to = after.map_or_else(
+        || key::prefix_end(&p),
+        |[time, tree, code]| {
+            let mut k = p.clone();
+            put_u64(&mut k, time);
+            put_u64(&mut k, tree);
+            if code == 0 { k } else { key::prefix_end(&k) }
+        },
+    );
+    let mut out = Vec::new();
+    for (k, v) in view.scan_vals_rev(&p, &to, limit)? {
+        let [time, tree] = numbers(&k, p.len())?;
+        let played = matches!(scope, Scope::Character(_)) && v == Val::Put(varints(&[1]));
+        out.push(Row {
+            history: tree,
+            at: None,
+            split: None,
+            count: 1,
+            played,
+            cursor: [time, tree, 0],
+        });
+    }
+    Ok(out)
+}
+
+/// The starts that `listed_starts` doesn't have, the latest last. Of a line, its end if that splits off at the start.
 fn start_rows(view: &View, scope: Scope) -> Result<Vec<Row>, StoreError> {
     let trees = match scope {
         Scope::Line(tree, first) => {
@@ -592,16 +777,7 @@ fn start_rows(view: &View, scope: Scope) -> Result<Vec<Row>, StoreError> {
                 .collect());
         }
         Scope::History(tree) => vec![tree],
-        Scope::All | Scope::Character(_) => {
-            let p = key::of(EMPTY);
-            let mut trees = Vec::new();
-            for (k, v) in view.scan(&p, &key::prefix_end(&p), usize::MAX)? {
-                if counter_value(&v).unwrap_or(0) > 0 {
-                    trees.push(numbers::<1>(&k, p.len())?[0]);
-                }
-            }
-            trees
-        }
+        Scope::All | Scope::Character(_) => unlisted(view)?.into_iter().collect(),
     };
     let mut out = Vec::new();
     for tree in trees {
@@ -722,6 +898,8 @@ pub fn rows(view: &View, scope: Scope, after: Option<Cursor>, limit: usize) -> R
     const BATCH: usize = 64;
     let mut starts = start_rows(view, scope)?;
     starts.retain(|r| after.is_none_or(|a| r.cursor < a));
+    starts.extend(listed_starts(view, scope, after, limit)?);
+    starts.sort_unstable_by_key(|r| r.cursor);
     let p = prefix(scope);
     let mut to = after.map_or_else(|| key::prefix_end(&p), |a| cursor_key(scope, a));
     let mut out = Vec::new();

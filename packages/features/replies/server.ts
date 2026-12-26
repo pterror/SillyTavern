@@ -1,6 +1,6 @@
 import { actions, RUNNING_VIEW } from './protocol.ts';
 import type { RunningRound, RunningView, Start } from './protocol.ts';
-import { defineFeature } from '@st/server-ui';
+import { defineFeature, entity } from '@st/server-ui';
 import type { ActionContext, User, ViewContext } from '@st/server-ui';
 
 export type Ports = {
@@ -27,10 +27,13 @@ export function repliesFeature(ports: Ports, ownViews: string[] = []) {
     const running = async (context: ViewContext): Promise<RunningView> => {
         if (!context.chat) return { rounds: [], automatic: false };
         return {
-            rounds: (await ports.running(context)).map(({ session, ...round }) => ({
-                ...round,
-                here: session === context.actsFor,
-            })),
+            // An entity, so that a push has only what was written since the last.
+            rounds: (await ports.running(context)).map(({ session, ...round }) =>
+                entity(`${context.session} ${RUNNING_VIEW} ${round.id}`, {
+                    ...round,
+                    here: session === context.actsFor,
+                }),
+            ),
             automatic: await ports.automatic.in(context),
         };
     };

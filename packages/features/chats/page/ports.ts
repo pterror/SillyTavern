@@ -30,7 +30,7 @@ export type ReplyAsked = {
     message?: {
         text: string;
         sendKey: string;
-        draft: { owner: Draft['owner']; text: string; changes: DraftChange[] };
+        draft?: { owner: Draft['owner']; text: string; changes: DraftChange[] };
         extra?: Record<string, unknown>;
     };
 };

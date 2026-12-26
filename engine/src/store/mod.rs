@@ -1862,6 +1862,7 @@ impl Inner {
             {
                 self.kick(Queue::Depths);
             }
+            self.kick(Queue::Starts);
             let pending = key::of(prune::PRUNE);
             let purges = key::of(history::PURGE);
             let hides = key::of(hidden_lines::HIDE_STEP);
