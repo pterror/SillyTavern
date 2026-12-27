@@ -116,15 +116,12 @@ module.exports = {
             files: ['public/**/*.js'],
             env: {
                 browser: true,
-                jquery: true,
             },
             parserOptions: {
                 sourceType: 'module',
             },
-            // These scripts are loaded in HTML; tell ESLint not to complain about them being undefined
             globals: {
                 globalThis: 'readonly',
-                toastr: 'readonly',
             },
         },
         {
