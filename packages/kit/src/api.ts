@@ -699,6 +699,12 @@ export type UserTextEditorProps = {
     find?: boolean | undefined;
     grows?: boolean | undefined;
     focus?: Focusable | undefined;
+    /**
+     * The editor is of the `UserText` right before it, in its place: that text is read until the editor is drawn, which
+     * can take a while the first time, and unseen from then on. So the place is never empty, and what follows it never
+     * moves up and back.
+     */
+    replaces?: boolean | undefined;
 };
 /**
  * The editing of one text, from `begin` until it is canceled or done. `left`: the user went on elsewhere in the page,

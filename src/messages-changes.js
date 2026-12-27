@@ -132,9 +132,10 @@ export async function addSwipe(chat, { beside, message }) {
 /**
  * @param {ChatContext} chat
  * @param {Actions['messages.edit']} payload
+ * @param {{ ends?: boolean }} [beside] `ends`: as for `ChatEngine.editApart`
  * @returns {Promise<Written>} outcome: the messages not edited and why, and those that became one with another swipe
  */
-export async function editMessages(chat, { edits, how }) {
+export async function editMessages(chat, { edits, how }, { ends = false } = {}) {
     const { others, way } = await wayOf(
         chat,
         edits.map((edit) => edit.message),
@@ -149,7 +150,7 @@ export async function editMessages(chat, { edits, how }) {
         edits: edits.map(({ message, ...edit }) => ({ node_id: message, finished: true, ...patchOf(edit) })),
     };
     if (way === 'beside') {
-        const put = await filesFollow(chat.store, asked, () => chats.editApart(asked));
+        const put = await filesFollow(chat.store, asked, () => chats.editApart({ ...asked, ends }));
         return put.ok ? { outcome: { others, done: true, refused: [], merged: [] } } : refusedFor(put.reason);
     }
     const { rejected, sameTextSwipes } = await chats.editMessages(asked);

@@ -2,7 +2,7 @@
  * What pages do to unfinished edits of messages (`packages/features/chats`).
  */
 import { editKey } from '@st/chats/protocol';
-import { ChatEngine } from './chat-engine.js';
+import { ChatEngine, storedForm } from './chat-engine.js';
 import { NO_MESSAGE, refusedFor } from './chat-refusals.js';
 import { baseOf, mergeApart } from './draft-merge.js';
 import { writeGreeting } from './endpoints/characters.js';
@@ -27,6 +27,7 @@ const NO_EDIT = 'This edit was finished or dropped elsewhere.';
 const DONE = Object.freeze({ outcome: { others: 0, done: true } });
 const NOT_THE_CARDS = 'This is no longer the character’s greeting.';
 const SAME_AS_ANOTHER = 'The character has another greeting with this text.';
+const NOTHING_NEW = 'Nothing is changed yet.';
 
 /**
  * @param {ChatContext} chat
@@ -82,6 +83,19 @@ async function storeEdited(chat, greeting, text) {
     chat.pendingFirstMessage = { messages: [greeting], record: () => {} };
     const edited = { ...greeting, mes: text, extra: { ...greeting.extra, greeting_edited: true } };
     const stored = await appendUnderStart(chat, { contents: [], firstMessage: edited, writer: await chat.writer() });
+    return stored.ok ? DONE : refusedFor(stored.reason);
+}
+
+/**
+ * Stores a greeting with another text as a first message of this history beside the greeting, which stays.
+ * @param {ChatContext} chat
+ * @param {Record<string, any>} greeting
+ * @param {string} text
+ * @returns {Promise<Written>}
+ */
+async function storeBeside(chat, greeting, text) {
+    const { store: { chats }, tree, session } = chat;
+    const stored = await chats.appendMessages({ tree, after: null, contents: [storedForm({ ...greeting, mes: text })], actor: session.actor(), writer: await chat.writer() });
     return stored.ok ? DONE : refusedFor(stored.reason);
 }
 
@@ -161,7 +175,7 @@ export async function greetingText(chat, { of, text, how }, context) {
  *   wins. The edit stays unfinished if nothing was changed: because other lines have the message too, or because it is
  *   the card's greeting and `card` doesn't say whether the card's changes
  */
-export function finishEdit(chat, { of, how, card }, context) {
+export function finishEdit(chat, { of, how, card, branch }, context) {
     const key = editKey(of);
     return changingEdits(chat.store.lib, chat.tree, async (edits, write) => {
         const edit = edits[key];
@@ -171,6 +185,13 @@ export function finishEdit(chat, { of, how, card }, context) {
         const { message, content } = shown;
         const text = mergeApart(edit.from, String(content.mes ?? ''), edit.text) ?? edit.text;
         if (text === '' && content.mes !== '') return refusedFor('refused to blank stored text');
+        if (branch) {
+            if (text === content.mes) return { refused: NOTHING_NEW };
+            const put = message === null ? await storeBeside(chat, content, text)
+                : await editMessages(chat, { history: String(chat.tree), edits: [{ message, text }], how: 'beside' }, { ends: true });
+            if ('outcome' in put) await write(without(edits, key));
+            return put;
+        }
         const greeting = text === content.mes ? null : await cardGreetingOf(chat, of, shown);
         if (greeting !== null && card === undefined) return { outcome: { others: 0, done: false, greeting: true } };
         if (greeting === null && card === true && text !== content.mes) return { refused: NOT_THE_CARDS };

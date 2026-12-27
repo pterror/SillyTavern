@@ -213,7 +213,7 @@ test('shows the messages in order, with what can be done at each', () => {
 });
 
 test('every action on a message has a control at the message', () => {
-    const { reply, versionBefore, versionAfter, message: buttonsOf, messageMenu, outside } = PLACED;
+    const { reply, versionBefore, versionAfter, message: buttonsOf, messageMenu, outside, editingEnd } = PLACED;
     // The editor's own buttons.
     const edit = ['message.acceptEdit', 'message.dropEdit'];
     const placed: string[] = [
@@ -223,6 +223,7 @@ test('every action on a message has a control at the message', () => {
         ...buttonsOf,
         ...messageMenu,
         ...edit,
+        ...editingEnd,
         ...outside,
     ];
     const missing = CHAT_ACTIONS.filter(({ id, about }) => about === 'message' && !placed.includes(id));
@@ -377,7 +378,7 @@ test('a reply that failed says why, until it is dismissed', async () => {
 
 test('an edit begun before a reload is still open; canceling it leaves the message, with Undo', async () => {
     const { did, article, host } = mount(LINE, { edits: { b: 'What then?' } });
-    expect(buttons(article(1))).toEqual(['Done', 'Cancel', 'Copy', 'Bookmark', 'Delete this message']);
+    expect(buttons(article(1))).toEqual(['Done', 'Cancel', 'Save to New Branch', 'Copy', 'Delete this message']);
     use(article(1), 'Cancel');
     await vi.waitFor(() => expect(did).toContainEqual(['messages.dropEdit', { history: '1', of: { message: 'b' } }]));
     expect(did.map(([type]) => type)).not.toContain('messages.finishEdit');
@@ -391,6 +392,25 @@ test('an edit begun before a reload is still open; canceling it leaves the messa
     );
 });
 
+test('an edit is saved to a new branch, whoever else has the message, and Undo goes back to where the line ended', async () => {
+    const { did, article, host } = mount(LINE, { edits: { b: 'What then?' }, others: 2 });
+    use(article(1), 'Save to New Branch');
+    await vi.waitFor(() => theOne(host, 'button', 'Undo'));
+    // The view here keeps the edit, which a page then goes on finishing.
+    expect(did).toContainEqual(['messages.finishEdit', { history: '1', of: { message: 'b' }, branch: true }]);
+    expect(host.textContent).toContain('Saved to a new branch.');
+    use(host, 'Undo');
+    await vi.waitFor(() => expect(did.at(-1)).toEqual(['chats.open', { history: '1', at: LINE.at }]));
+
+    // Without anything typed there is nothing to save, and the message says so.
+    const unchanged = mount(LINE);
+    use(unchanged.article(1), 'Edit');
+    await vi.waitFor(() => theOne(unchanged.article(1), 'button', 'Save to New Branch'));
+    use(unchanged.article(1), 'Save to New Branch');
+    await vi.waitFor(() => expect(unchanged.article(1).textContent).toContain('Nothing is changed yet.'));
+    expect(unchanged.did).toEqual([]);
+});
+
 test('a greeting nobody has replied to is edited like any message, and stored only once it is changed', async () => {
     const greeting = { speaker: '7', id: 0 };
     const line = {
@@ -401,7 +421,9 @@ test('a greeting nobody has replied to is edited like any message, and stored on
     };
     const unchanged = mount(line);
     use(unchanged.article(0), 'Edit');
-    await vi.waitFor(() => expect(buttons(unchanged.article(0))).toEqual(['Done', 'Cancel', 'Copy']));
+    await vi.waitFor(() =>
+        expect(buttons(unchanged.article(0))).toEqual(['Done', 'Cancel', 'Save to New Branch', 'Copy']),
+    );
     use(unchanged.article(0), 'Done');
     await vi.waitFor(() => expect(buttons(unchanged.article(0))).toContain('Edit'));
     expect(unchanged.did).toEqual([]);
@@ -425,7 +447,13 @@ test('an edit of what still is the card’s greeting asks there whether the card
     const { did, article, host } = mount(line, { edits, isOfCard: true });
     use(article(0), 'Done');
     await vi.waitFor(() => expect(article(0).textContent).toContain('This is Mira’s greeting.'));
-    expect(buttons(article(0))).toEqual(['Done', 'Cancel', 'Change Character’s Greeting', 'Change Here Only']);
+    expect(buttons(article(0))).toEqual([
+        'Done',
+        'Cancel',
+        'Save to New Branch',
+        'Change Character’s Greeting',
+        'Change Here Only',
+    ]);
     expect(did).toEqual([['messages.finishEdit', { history: '1', of: { greeting } }]]);
     use(article(0), 'Change Character’s Greeting');
     await vi.waitFor(() => theOne(host, 'button', 'Undo'));

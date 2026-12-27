@@ -26,8 +26,14 @@ loaded: old code for replies, groups and extensions works on it.
   window, or using a menu or the formatting bar, isn't going on elsewhere. The character page and the list of greetings
   work the same way (`Edit` in `@st/kit`).
 - Nothing moves as an edit of a message begins or ends, unless its source has other lines than its drawn text. The row
-  under the message stays: Done and Cancel are where Edit was, then Copy and Delete, and the swipe controls keep their
-  room. The question which lines a change is for is asked in that row.
+  under the message stays: Done and Cancel are where Edit was, then Save to New Branch, Copy and Delete, and the swipe
+  controls keep their room. With Done and Cancel, the row has no more controls than while the message is read, or a
+  row as wide as its controls would wrap as an edit begins; so a bookmark isn't set from it. The question which lines a
+  change is for is asked in that row, after Save to New Branch.
+- Save to New Branch (`$mod+shift+Enter` in the text) is done with an edit without changing the message: what was
+  typed is a new message beside it, which the tab's line ends at, and the message keeps what followed it. Nothing is
+  asked, whoever else has the message and whether it is a card's greeting, as nothing else changes. Undo goes back to
+  where the line ended; the new message stays beside the old one, as a swipe of it.
 - What is typed is kept on the server until then, so it survives a reload: a message with such a draft shows its editor,
   on other devices too, and nothing speaks of drafts. A plain edit is in place.
 - Any character can join or leave at any point; nothing is made for groups.
@@ -178,6 +184,7 @@ message and at the text box are lists of command ids, held in one place, so choo
 | `chat.sendTo` | sends, and asks who replies |
 | `chat.automatic`, `chat.notAutomatic` | has replies go on by themselves; ends that |
 | `message.branch` | ends the tab's line at a message, so that what is sent next starts a branch there; what followed stays |
+| `message.saveBranch` | is done with an edit by leaving the message as it is, with what follows it: what was typed is a new message beside it, which the tab's line ends at; Undo goes back to where the line ended |
 | `message.character` | opens the editor of the character who wrote a message |
 | `message.showOutside` | shows what other sites hold, from a message on |
 | `message.prompt`, `chat.prompt` | the prompt a reply was written with; the one the next would get |

@@ -191,8 +191,16 @@ export const actions = {
     // its place in this history; the card keeps its own. `card`: for what still is the card's greeting (the one shown
     // that nothing is written under, or a first message with the text of the greeting it was stored from), whether the
     // card's changes too, as `messages.greetingText`. Left out, nothing is changed if it is one, and the outcome says
-    // so (`Changed`).
-    'messages.finishEdit': v.object({ history: id, of: reached, how, card: v.optional(v.boolean()) }),
+    // so (`Changed`). `branch`: the message stays as it is, with what follows it, and the edit's text is a new message
+    // beside it, which the tab's line ends at from then on. Nothing else changes, the card neither, so nothing is asked;
+    // refused if the text is the message's.
+    'messages.finishEdit': v.object({
+        history: id,
+        of: reached,
+        how,
+        card: v.optional(v.boolean()),
+        branch: v.optional(v.literal(true)),
+    }),
     // Gives the card's greeting that `of` still is another text, as the character editor does, and with it the message
     // stored from it, as `messages.edit`. Of a greeting nothing is written under, the history stores nothing.
     'messages.greetingText': v.object({ history: id, of: reached, text: v.string(), how }),
