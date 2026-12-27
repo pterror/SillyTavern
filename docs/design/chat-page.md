@@ -200,21 +200,30 @@ find reaches every message, and none changes size as it comes into view. It is t
 - **The controls of a message rest until it is in reach.** Each button is one of interact's widgets, with listeners
   at the window, sizes it watches and state of its own: five of them and a menu a message cost more than everything
   else in it, in memory, in the time to draw it, and for every event and frame after. The feed says which articles
-  are in reach (the one under the pointer, the one holding focus, and the last): the kit's `Button` and
-  `MenuButton` draw the same elements elsewhere without the widget, and a press does the same (`reach.ts`). Focus
-  that comes to a resting button goes on to the widget in its place.
+  are in reach (the one under a mouse, and the last): the kit's `Button` and `MenuButton` draw the same elements
+  elsewhere without the widget, and a press does the same, by pointer or key (`reach.ts`); a menu button becomes
+  the widget as it is pressed. The two are different elements, so an article changes only while no press can be
+  under way on it: a mouse is over it before it presses, a finger isn't, and neither is focus.
 - **A closed menu holds no items.** `MenuButton` makes them once the button is under the pointer, holds focus or is
   open: each item costs as much as a button, and every message has a menu of 17.
 - **A tab that isn't shown keeps its layout** (`public/css/tabs.css`). The tabs of a group lie over one another and
   only `visibility` tells them apart, so going back to one lays nothing out and it is scrolled where it was.
 
 What still grows with the number of messages, measured in Firefox with 100, 1,000 and 10,000 messages of about 60
-words (`MEASURED` in `whole-feed.tsx`; past it the feed warns in the console):
+words (`MEASURED` in `whole-feed.tsx`; past it the feed warns in the console). A measurement must not look
+through the document while the page works: at 10,000 messages one `querySelectorAll` a frame took more time than
+the page did.
 
-- Memory: about half a megabyte a message, 4.7 GB for 10,000.
-- The time until all are drawn: 2 s, 6 s and under 4 minutes. The newest are on screen within a second at any length.
-- Showing or hiding the tab, which restyles its elements for `visibility`: 0.2 ms a message.
-- A reply that begins or ends, which tells the button for another version at every reply: 0.2 s at 10,000.
+- Memory: about half a megabyte a message, 0.2, 0.6 and 4.8 GB.
+- The time until all are drawn: 0.8 s, 6 s and 98 s, in slices of 8 ms a frame. The newest are on screen at once
+  at any length, and nothing in view moves while the others are drawn.
+- Showing or hiding the tab: 0.05, 0.2 and 1.7 s, nearly all of it the browser restyling every element for
+  `visibility`, which is inherited. Whatever else hides a tab from the screen, from focus and from the search of
+  the page is inherited too, or lays the tab out again.
+- A reply that begins or ends, which every button for another version is told of: a frame of 0.2 s at 10,000.
+- An edit that begins: 0.03, 0.04 and 0.2 s.
+- Closing the tab: 0.4 s at 1,000 and 5 s at 10,000. Loading the page again with 10,000 drawn, Firefox frees the
+  old page in a pause of 20 s some time after.
 - A change of the width, which lays every message out again.
 
 ## New on the server
