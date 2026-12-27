@@ -13,7 +13,7 @@ import { getUserDirectories, toAvatarKey, toKey } from './users.js';
 import { idIn, resolveSettingsFor } from './settings-reads.js';
 import { originalNamed, sendThumbnail } from './endpoints/thumbnails.js';
 
-const DEFAULT_AVATAR = '/img/default-user.png';
+const DEFAULT_AVATAR = '/img/user-default.png';
 const FILE = 'account-avatar';
 
 /**

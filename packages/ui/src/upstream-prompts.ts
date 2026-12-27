@@ -114,14 +114,15 @@ export function upstreamPromptsImport(how: { view: Window; post: Post; notices: 
         }
         // oxlint-disable-next-line no-restricted-globals -- what this browser was told, like the prompts it holds
         const told = view.localStorage;
-        closeWarning();
         if (leftOut.length === 0) {
+            closeWarning();
             told.removeItem(WARNED_KEY);
             return;
         }
         const lines = leftOut.join('\n');
         console.warn(`Upstream itemized prompts not imported:\n${lines}`);
         if (told.getItem(WARNED_KEY) === lines) return;
+        closeWarning();
         told.setItem(WARNED_KEY, lines);
         closeWarning = notices.show({
             tone: 'warning',

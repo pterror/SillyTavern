@@ -38,6 +38,7 @@ test.describe('settings places', () => {
         await page.locator('#rail [data-command="page.open.backgrounds"]').click();
         const backgrounds = page.locator('.page-tab[data-page="backgrounds"]:not([hidden])');
         await expect(backgrounds.getByRole('slider', { name: 'Narrowest level', exact: true })).toBeVisible();
+        await expect(backgrounds.locator('[data-kit="level-range"] [data-stop="tab"]')).toBeAttached();
         const stops = await backgrounds.locator('[data-kit="level-range"] [data-stop]').evaluateAll(stops => stops.map(stop => stop.getAttribute('data-stop')));
         expect(stops).toEqual(expect.arrayContaining(['default', 'user', 'tab']));
         expect(stops.some(level => level?.startsWith('preset:'))).toBe(false);

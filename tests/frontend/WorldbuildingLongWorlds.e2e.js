@@ -76,7 +76,7 @@ test.describe('long worlds', () => {
     test.setTimeout(120_000);
     test.beforeEach(async ({ page }) => {
         await page.goto('/');
-        const onboarding = page.locator('dialog[open] .onboarding');
+        const onboarding = page.locator('[data-kit=dialog]', { hasText: 'Welcome to SillyTavern!' });
         if (await onboarding.waitFor({ timeout: 5000 }).then(() => true, () => false)) {
             await testSetup.awaitFreshST({ page });
         } else {

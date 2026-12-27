@@ -33,12 +33,12 @@ export default async function globalSetup() {
         try {
             const page = await browser.newPage({ baseURL: server.baseURL, storageState });
             await page.goto('/');
-            await page.locator('dialog[open] .onboarding').waitFor({ state: 'visible' });
+            await page.locator('[data-kit=dialog]', { hasText: 'Welcome to SillyTavern!' }).waitFor({ state: 'visible' });
             const saved = page.waitForResponse(response => {
                 if (!response.ok() || new URL(response.url()).pathname !== '/api/settings/save-partial') return false;
                 return JSON.parse(response.request().postData() ?? '{}').keys?.firstRun === false;
             });
-            await page.locator('dialog[open] .popup-button-ok').click();
+            await page.locator('[data-kit=dialog]').getByRole('button', { name: 'OK', exact: true }).click();
             await saved;
         } finally {
             await browser.close();

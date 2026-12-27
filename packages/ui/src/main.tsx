@@ -930,6 +930,9 @@ export function start({ session, device, notices, translation, placeNotices }: C
             ),
     );
     applyBrowserFixes(document);
+    // Message text is drawn in this weight, which no element of the start page uses: loaded late, it moves the first
+    // text drawn.
+    void document.fonts.load('500 1em "Noto Sans"').catch(() => {});
     followNumberWheel(document);
     followClassButtons(document, focusActions.attach);
     followFocusStyles(document);
