@@ -176,7 +176,6 @@ export function MenuButton(props: MenuButtonProps): JSX.Element {
                                 </button>
                                 <div role="menu" hidden popover="manual" data-part="menu" />
                             </div>
-                            <div role="status" data-part="resting-status" />
                         </>
                     }
                 >

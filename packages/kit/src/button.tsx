@@ -107,7 +107,6 @@ export function Button(props: ButtonProps & { state?: Settled | undefined }): JS
                             >
                                 <span style="display: contents">{content()}</span>
                             </button>
-                            <div role="status" data-part="resting-status" />
                         </>
                     }
                 >
