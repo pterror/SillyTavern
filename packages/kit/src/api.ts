@@ -463,10 +463,10 @@ export type TreeGridProps = {
     onLoadMore?: (() => void) | undefined;
 };
 /**
- * Articles read in turn (the APG feed: a chat's messages, a message's swipes), only those near the view drawn: each
- * named by its `title` and holding `article`, its content and its own controls. Page Down and Page Up move to the next
- * article and the one before. `start`: the article focused first and scrolled into view as the feed opens. What is
- * in view stays in place as articles above it are measured.
+ * Articles read in turn (the APG feed: a chat's messages, a message's swipes), each named by its `title` and holding
+ * `article`, its content and its own controls. Page Down and Page Up move to the next article and the one before.
+ * `start`: the article focused first and scrolled into view as the feed opens. Only those near the view are drawn,
+ * and what is in view stays in place as articles above it are measured; `whole` draws all of them instead.
  */
 export type FeedProps = {
     label: Text;
@@ -474,6 +474,12 @@ export type FeedProps = {
     title: (id: string) => Child;
     article: (id: string) => Child;
     start?: string | null | undefined;
+    /**
+     * Every article is in the document and stays there, laid out by the browser, so its own find reaches each one
+     * and none changes size as it comes into view. Those at the view are drawn first and the rest in slices, the view
+     * staying where it is. Set as the feed is drawn; `items` is a new list whenever it changes.
+     */
+    whole?: boolean | undefined;
     /**
      * Scrolled into view, without focus, each time a new object is given (so one article can be revealed again); one
      * in view already stays where it is.

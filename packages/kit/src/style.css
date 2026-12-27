@@ -968,6 +968,12 @@
         overflow-anchor: none;
     }
 
+    /* A whole feed lays its articles out in the flow, so the browser keeps what is in view in place as articles above
+       it come or change. */
+    [data-kit='feed'][data-whole] [role='feed'] {
+        overflow-anchor: auto;
+    }
+
     /* As tall as all the articles, also those not drawn. Without a width a browser doesn't count it as something to
        scroll to, and the feed could go to its end only a few articles at a time. */
     [data-kit='feed'] [data-part='sizer'] {

@@ -1,20 +1,13 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Feed as InteractFeed } from '@pterror/interact-solid/2/feed';
 import { feedLayout } from './feed-layout.ts';
+import { END, FeedMarks, feedDrag, idOf, isInView, isSameList } from './feed-parts.tsx';
 import { Icon } from './icons.tsx';
 import { useTextString } from './text.tsx';
 import { drawChild } from './view.ts';
+import { WholeFeed } from './whole-feed.tsx';
 import type { FeedProps } from './api.ts';
-
-// How near the feed's top or bottom edge a drag scrolls it, and by how much per move, in CSS pixels.
-const EDGE = 40;
-const EDGE_STEP = 20;
-
-type Drop = { id: string; side: 'before' | 'after' };
-
-// How far from its end a feed still counts as at it, in CSS pixels.
-const END = 16;
 
 /** Keeps `feed` scrolled to its end while it was there before it grew. `toEnd` takes it there. */
 function followEnd(feed: HTMLElement): { toEnd: () => void; stop: () => void } {
@@ -55,33 +48,24 @@ function followEnd(feed: HTMLElement): { toEnd: () => void; stop: () => void } {
     };
 }
 
-/** Whether all of `article` is in its feed's view, or it fills the view: revealing it then moves nothing. */
-function isInView(article: HTMLElement): boolean {
-    const view = article.closest('[role=feed]')?.getBoundingClientRect();
-    if (view === undefined) return false;
-    const { top, bottom } = article.getBoundingClientRect();
-    return (top >= view.top && bottom <= view.bottom) || (top <= view.top && bottom >= view.bottom);
+/** The APG feed pattern: articles, each named by its title and holding its own controls. */
+export function Feed(props: FeedProps): JSX.Element {
+    return untrack(() => props.whole === true) ? WholeFeed(props) : NearFeed(props);
 }
 
 /**
- * Articles in interact's feed (the APG feed pattern), each named by its title and holding its own controls; only
- * those near the view are drawn, and what is in view stays in place as articles above it are measured. `start` is the
- * article active, and revealed, when it opens.
+ * Articles in interact's feed, only those near the view drawn; what is in view stays in place as articles above it are
+ * measured. `start` is the article active, and revealed, when it opens.
  */
-export function Feed(props: FeedProps): JSX.Element {
+function NearFeed(props: FeedProps): JSX.Element {
     const string = useTextString();
-    const items = createMemo(() => [...props.items], {
-        equals: (a, b) => a.length === b.length && a.every((id, at) => id === b[at]),
-    });
+    const items = createMemo(() => [...props.items], { equals: isSameList });
     let root: HTMLElement | undefined;
     const feedElement = () => root?.querySelector<HTMLElement>('[role=feed]') ?? null;
     const articleOf = (id: string) =>
         root
             ?.querySelector(`[data-part=heading][data-item="${CSS.escape(id)}"]`)
             ?.closest<HTMLElement>('[role=article]') ?? null;
-    const idOf = (article: Element | null) =>
-        article?.querySelector<HTMLElement>('[data-part=heading][data-item]')?.dataset['item'] ?? null;
-
     // interact's feed takes the article active only as it starts, so an article not drawn is revealed by starting the
     // feed again with it active.
     const [opened, setOpened] = createSignal({ active: untrack(() => props.start ?? null) });
@@ -118,53 +102,7 @@ export function Feed(props: FeedProps): JSX.Element {
         },
     );
 
-    const [drop, setDrop] = createSignal<Drop | null>(null);
-    let stopDrag: (() => void) | null = null;
-    onCleanup(() => stopDrag?.());
-    const drag = (id: string, event: PointerEvent) => {
-        const reorder = props.reorder;
-        if (!reorder || event.button !== 0) return;
-        event.preventDefault();
-        const handle = event.currentTarget as HTMLElement;
-        handle.setPointerCapture(event.pointerId);
-        const move = (at: PointerEvent) => {
-            const article = document.elementFromPoint(at.clientX, at.clientY)?.closest('[role=article]') ?? null;
-            const target = idOf(article);
-            if (article && target !== null && target !== id && reorder.onto(id, target)) {
-                const box = article.getBoundingClientRect();
-                setDrop({ id: target, side: at.clientY < box.top + box.height / 2 ? 'before' : 'after' });
-            } else if (target === id) {
-                setDrop(null);
-            }
-            const feed = feedElement();
-            const box = feed?.getBoundingClientRect();
-            if (feed && box) {
-                if (at.clientY < box.top + EDGE) feed.scrollBy(0, -EDGE_STEP);
-                else if (at.clientY > box.bottom - EDGE) feed.scrollBy(0, EDGE_STEP);
-            }
-        };
-        const stop = () => {
-            handle.removeEventListener('pointermove', move);
-            handle.removeEventListener('pointerup', up);
-            handle.removeEventListener('pointercancel', stop);
-            stopDrag = null;
-            setDrop(null);
-        };
-        const up = () => {
-            const target = drop();
-            stop();
-            if (target) void reorder.move(id, target.side === 'before' ? { before: target.id } : { after: target.id });
-        };
-        stopDrag?.();
-        stopDrag = stop;
-        handle.addEventListener('pointermove', move);
-        handle.addEventListener('pointerup', up);
-        handle.addEventListener('pointercancel', stop);
-    };
-    const dropAt = (id: string, side: Drop['side']) => {
-        const now = drop();
-        return now?.id === id && now.side === side ? '' : undefined;
-    };
+    const { drag, dropAt } = feedDrag(props, feedElement);
 
     // interact draws the article itself, which is known only from what is drawn in it.
     const namesArticle = (id: string) => {
@@ -183,20 +121,6 @@ export function Feed(props: FeedProps): JSX.Element {
             heading = element;
         };
     };
-
-    const rankOf = createMemo(() => new Map(items().map((id, at) => [id, at])));
-    const marks = createMemo(() => {
-        const count = items().length;
-        if (count === 0) return [];
-        const at = new Map<number, boolean>();
-        for (const mark of props.marks ?? []) {
-            const rank = rankOf().get(mark.id);
-            if (rank === undefined) continue;
-            const top = Math.round((rank / count) * 1000) / 10;
-            at.set(top, (at.get(top) ?? false) || mark.current === true);
-        }
-        return [...at].map(([top, current]) => ({ top, current }));
-    });
 
     return (
         <div
@@ -250,19 +174,7 @@ export function Feed(props: FeedProps): JSX.Element {
                     />
                 )}
             </For>
-            <Show when={marks().length > 0}>
-                <span data-part="marks" aria-hidden="true">
-                    <For each={marks()}>
-                        {(mark) => (
-                            <span
-                                data-part="mark"
-                                data-current={mark.current ? '' : undefined}
-                                style={{ 'inset-block-start': `${mark.top}%` }}
-                            />
-                        )}
-                    </For>
-                </span>
-            </Show>
+            <FeedMarks items={items()} marks={props.marks} />
         </div>
     );
 }
