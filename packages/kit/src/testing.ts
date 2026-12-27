@@ -4,7 +4,9 @@ import { flush } from 'solid-js';
 
 export const press = (element: Element, key: string, init: KeyboardEventInit = {}): void => {
     (element as HTMLElement).focus();
-    element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }));
+    // A key goes to what holds focus: a button that focus brought into reach is another element than it was.
+    const target = element.isConnected ? element : (element.ownerDocument.activeElement ?? element);
+    target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }));
     flush();
 };
 

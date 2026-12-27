@@ -4,6 +4,7 @@ import { MenuButton as InteractMenuButton } from '@pterror/interact-solid/2/menu
 import type { Text } from '@st/protocol/text';
 import { Standalone, createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
+import { STATUS_STYLE, useReach } from './reach.ts';
 import { TextView, useKit, useTextString } from './text.tsx';
 import { showTips } from './tooltip.ts';
 import type { IconName, MenuButtonProps, Tone } from './api.ts';
@@ -33,6 +34,7 @@ export function MenuButton(props: MenuButtonProps): JSX.Element {
     const kit = useKit();
     const string = useTextString();
     const control = createSettle();
+    const isRowInReach = useReach();
     // Ids are positions: an item has no identity of its own, and the menu never changes the items.
     const entries = createMemo((): readonly Entry[] =>
         props.items.map((item, at): Entry => {
@@ -88,6 +90,16 @@ export function MenuButton(props: MenuButtonProps): JSX.Element {
             if (until !== undefined) control.settle(until);
         });
     };
+    const content = () => (
+        <>
+            <Show when={control.busy() ? 'busy' : props.icon}>{(name) => <Icon name={name()} />}</Show>
+            <Show when={props.iconOnly !== true}>
+                <span data-part="label">
+                    <TextView text={props.label} />
+                </span>
+            </Show>
+        </>
+    );
     showTips();
     return (
         <Standalone state={control} kit="menu-button">
@@ -102,56 +114,72 @@ export function MenuButton(props: MenuButtonProps): JSX.Element {
                 onPointerOut={left}
                 onFocusOut={left}
             >
-                <InteractMenuButton
-                    {...{
-                        get items() {
-                            return shown().map((entry) => entry.id);
-                        },
-                        get itemLabels() {
-                            return Object.fromEntries(
-                                shown().map((entry) => [
-                                    entry.id,
-                                    entry.label === undefined ? '' : string(entry.label),
-                                ]),
-                            );
-                        },
-                        get disabledItems() {
-                            return shown()
-                                .filter((entry) => entry.disabled)
-                                .map((entry) => entry.id);
-                        },
-                        get label() {
-                            return string(props.label);
-                        },
-                        get disabled() {
-                            return props.disabled === true || control.busy();
-                        },
-                        item: (id: string | number) => {
-                            const entry = entryOf(id);
-                            return (
-                                <span data-part="item" data-tone={entry?.tone} data-command={entry?.command}>
-                                    <Show when={entry?.icon}>{(name) => <Icon name={name()} />}</Show>
-                                    <Show when={entry?.label}>{(label) => <TextView text={label()} />}</Show>
-                                    <Show when={entry?.command === undefined ? undefined : kit.keys(entry.command)}>
-                                        {(keys) => (
-                                            <kbd data-part="keys" aria-hidden="true">
-                                                {keys()}
-                                            </kbd>
-                                        )}
-                                    </Show>
-                                </span>
-                            );
-                        },
-                        onAction: choose,
-                    }}
+                <Show
+                    when={isRowInReach()}
+                    fallback={
+                        <>
+                            <div data-part="menus">
+                                <button
+                                    type="button"
+                                    aria-expanded="false"
+                                    aria-haspopup="menu"
+                                    aria-label={string(props.label)}
+                                    data-part="trigger"
+                                >
+                                    <span style="display: contents">{content()}</span>
+                                </button>
+                                <div role="menu" hidden popover="manual" data-part="menu" />
+                            </div>
+                            <div role="status" style={STATUS_STYLE} />
+                        </>
+                    }
                 >
-                    <Show when={control.busy() ? 'busy' : props.icon}>{(name) => <Icon name={name()} />}</Show>
-                    <Show when={props.iconOnly !== true}>
-                        <span data-part="label">
-                            <TextView text={props.label} />
-                        </span>
-                    </Show>
-                </InteractMenuButton>
+                    <InteractMenuButton
+                        {...{
+                            get items() {
+                                return shown().map((entry) => entry.id);
+                            },
+                            get itemLabels() {
+                                return Object.fromEntries(
+                                    shown().map((entry) => [
+                                        entry.id,
+                                        entry.label === undefined ? '' : string(entry.label),
+                                    ]),
+                                );
+                            },
+                            get disabledItems() {
+                                return shown()
+                                    .filter((entry) => entry.disabled)
+                                    .map((entry) => entry.id);
+                            },
+                            get label() {
+                                return string(props.label);
+                            },
+                            get disabled() {
+                                return props.disabled === true || control.busy();
+                            },
+                            item: (id: string | number) => {
+                                const entry = entryOf(id);
+                                return (
+                                    <span data-part="item" data-tone={entry?.tone} data-command={entry?.command}>
+                                        <Show when={entry?.icon}>{(name) => <Icon name={name()} />}</Show>
+                                        <Show when={entry?.label}>{(label) => <TextView text={label()} />}</Show>
+                                        <Show when={entry?.command === undefined ? undefined : kit.keys(entry.command)}>
+                                            {(keys) => (
+                                                <kbd data-part="keys" aria-hidden="true">
+                                                    {keys()}
+                                                </kbd>
+                                            )}
+                                        </Show>
+                                    </span>
+                                );
+                            },
+                            onAction: choose,
+                        }}
+                    >
+                        {content()}
+                    </InteractMenuButton>
+                </Show>
             </span>
         </Standalone>
     );

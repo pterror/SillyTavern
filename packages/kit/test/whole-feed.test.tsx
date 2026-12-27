@@ -6,7 +6,7 @@ import { Button } from '../src/button.tsx';
 import { Feed } from '../src/feed.tsx';
 import { component } from '../src/view.ts';
 import { grouping, stretchIn } from '../src/whole-feed.tsx';
-import { mount, nameOf } from './mount.tsx';
+import { mount, nameOf, press } from './mount.tsx';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -191,4 +191,47 @@ test('a whole feed gives its articles the attributes custom CSS knows them by', 
     setLast('a');
     flush();
     expect(articlesIn(m.host).map((each) => each.className)).toEqual(['mes last_mes', 'mes']);
+});
+
+test('the buttons of an article are widgets only while it is in reach, and a press does the same either way', async () => {
+    const pressed: string[] = [];
+    const m = mount(() => (
+        <Feed
+            label={text`Chat`}
+            items={ids(3)}
+            title={(id) => text`${id as Data}`}
+            article={(id) => ButtonView({ label: text`Copy ${id as Data}`, onPress: () => void pressed.push(id) })}
+            whole
+            follows
+        />
+    ));
+    cleanups.push(m.dispose);
+    await whole(m.host);
+    const buttons = () => [...m.host.querySelectorAll('button')];
+    // The last article of a feed that follows its end is in reach; interact gives its widgets an id.
+    expect(buttons().map((button) => button.id !== '')).toEqual([false, false, true]);
+    expect(buttons().map((button) => button.getAttribute('aria-label'))).toEqual(['Copy 0', 'Copy 1', 'Copy 2']);
+    // The same elements either way, so that coming into reach changes no layout.
+    const drawn = (button: Element) => ({
+        attributes: Object.fromEntries(
+            [...button.attributes]
+                .filter(({ name }) => name !== 'id' && name !== 'aria-label')
+                .map(({ name, value }) => [name, value]),
+        ),
+        inside: [...button.querySelectorAll('*')].map((each) => each.getAttribute('data-part')),
+        holder: (button.firstElementChild as HTMLElement).style.display,
+        after: button.nextElementSibling?.getAttribute('role'),
+    });
+    const resting = buttons()[0]!;
+    expect(drawn(resting)).toEqual(drawn(buttons()[2]!));
+    expect(drawn(resting).holder).toBe('contents');
+    resting.click();
+    expect(pressed).toEqual(['0']);
+
+    // Focus brings an article into reach, and goes on to the button in the place of the one it came to.
+    buttons()[1]!.focus();
+    expect(buttons()[1]!.id).not.toBe('');
+    expect(document.activeElement).toBe(buttons()[1]);
+    press(buttons()[1]!, 'Enter');
+    await vi.waitFor(() => expect(pressed).toEqual(['0', '1']));
 });

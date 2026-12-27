@@ -2,6 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, createUniqueId, flus
 import type { JSX } from '@solidjs/web';
 import { END, FeedMarks, feedDrag, idOf, isInView, isSameList } from './feed-parts.tsx';
 import { Icon } from './icons.tsx';
+import { ReachProvider } from './reach.ts';
 import { useTextString } from './text.tsx';
 import { drawChild } from './view.ts';
 import type { FeedProps } from './api.ts';
@@ -20,6 +21,9 @@ const UNSEEN_MS = 50;
 // the articles are siblings a group at a time: one more then moves those of its group and the groups after, not
 // every article of the feed.
 const GROUP = 32;
+// How long an article stays in reach once the pointer and focus have left it, in milliseconds: a pointer that
+// crosses the feed doesn't make and unmake the controls of each article it passes.
+const REST_MS = 2000;
 /** How many articles a whole feed is measured with (docs/design/chat-page.md); past it, it says so. */
 export const MEASURED = 10_000;
 
@@ -296,6 +300,62 @@ export function WholeFeed(props: FeedProps): JSX.Element {
         },
     );
 
+    // The articles in reach (reach.ts): the one under the pointer, the one holding focus and, in a feed that follows
+    // its end, the last one, whose controls are what a reader uses next. The others rest: their buttons are drawn
+    // without what makes them widgets, which is most of what an article costs.
+    const reaches = new Map<string, (isIn: boolean) => void>();
+    const resting = new Map<string, ReturnType<typeof setTimeout>>();
+    let hovered: string | null = null;
+    let focused: string | null = null;
+    let last: string | null = null;
+    const isHeld = (id: string) => id === hovered || id === focused || id === last;
+    const wake = (id: string) => {
+        clearTimeout(resting.get(id));
+        resting.delete(id);
+        reaches.get(id)?.(true);
+    };
+    const rest = (id: string | null) => {
+        if (id === null || isHeld(id) || resting.has(id)) return;
+        resting.set(
+            id,
+            setTimeout(() => {
+                resting.delete(id);
+                if (!isHeld(id)) reaches.get(id)?.(false);
+            }, REST_MS),
+        );
+    };
+    const hover = (id: string | null) => {
+        if (id === hovered) return;
+        const before = hovered;
+        hovered = id;
+        if (id !== null) wake(id);
+        rest(before);
+    };
+    // A button that comes into reach is another element: focus that woke it goes on to the one in its place.
+    const focus = (id: string | null, target: Element) => {
+        if (id === focused) return;
+        const before = focused;
+        focused = id;
+        rest(before);
+        if (id === null) return;
+        const article = articles.get(id);
+        const at = article === undefined ? -1 : [...article.querySelectorAll('button')].indexOf(target as never);
+        wake(id);
+        if (at < 0) return;
+        flush();
+        if (!target.isConnected) article!.querySelectorAll('button')[at]?.focus();
+    };
+    onCleanup(() => {
+        for (const timer of resting.values()) clearTimeout(timer);
+    });
+    // Told once for an article: focus that goes on to a button come into reach is still in it.
+    let told: string | null = null;
+    const tell = (id: string | null) => {
+        if (id === told) return;
+        told = id;
+        props.onFocused?.(id);
+    };
+
     // The one article in the tab order.
     let active: HTMLElement | null = null;
     const activate = (article: HTMLElement | null) => {
@@ -348,6 +408,13 @@ export function WholeFeed(props: FeedProps): JSX.Element {
             start = null;
         }
         if (active === null) activate((follows ? lastArticle() : firstArticle()) as HTMLElement | null);
+        const end = follows && to === known.length ? (known[to - 1] ?? null) : null;
+        if (end !== last) {
+            const before = last;
+            last = end;
+            if (end !== null) wake(end);
+            rest(before);
+        }
         if (wanted !== null && show(wanted)) wanted = null;
     });
 
@@ -413,12 +480,24 @@ export function WholeFeed(props: FeedProps): JSX.Element {
             ref={(element: HTMLElement) => (root = element)}
             onFocusIn={(event) => {
                 const article = event.target.closest<HTMLElement>('[role=article]');
-                if (article !== null && article.parentElement?.parentElement === all) activate(article);
-                props.onFocused?.(idOf(article));
+                const isOwn = article !== null && article.parentElement?.parentElement === all;
+                if (isOwn) activate(article);
+                tell(idOf(article));
+                focus(isOwn ? idOf(article) : null, event.target);
             }}
             onFocusOut={(event) => {
-                if (!(event.relatedTarget instanceof Node && root.contains(event.relatedTarget)))
-                    props.onFocused?.(null);
+                if (event.relatedTarget instanceof Node && root.contains(event.relatedTarget)) return;
+                tell(null);
+                const before = focused;
+                focused = null;
+                rest(before);
+            }}
+            onPointerOver={(event) => {
+                const article = event.target.closest<HTMLElement>('[role=article]');
+                hover(article !== null && article.parentElement?.parentElement === all ? idOf(article) : null);
+            }}
+            onPointerOut={(event) => {
+                if (!(event.relatedTarget instanceof Node && root.contains(event.relatedTarget))) hover(null);
             }}
         >
             <div
@@ -462,9 +541,14 @@ export function WholeFeed(props: FeedProps): JSX.Element {
                                                     };
                                                 },
                                             );
+                                        const [isInReach, setInReach] = createSignal(isHeld(id));
+                                        reaches.set(id, setInReach);
                                         onCleanup(() => {
                                             if (article === active) active = null;
                                             articles.delete(id);
+                                            reaches.delete(id);
+                                            clearTimeout(resting.get(id));
+                                            resting.delete(id);
                                         });
                                         return (
                                             <div
@@ -478,11 +562,13 @@ export function WholeFeed(props: FeedProps): JSX.Element {
                                                     articles.set(id, element);
                                                 }}
                                             >
-                                                <span id={title} data-part="heading" data-item={id}>
-                                                    {handle}
-                                                    {drawChild(props.title(id))}
-                                                </span>
-                                                <span data-part="body">{drawChild(props.article(id))}</span>
+                                                <ReachProvider value={isInReach}>
+                                                    <span id={title} data-part="heading" data-item={id}>
+                                                        {handle}
+                                                        {drawChild(props.title(id))}
+                                                    </span>
+                                                    <span data-part="body">{drawChild(props.article(id))}</span>
+                                                </ReachProvider>
                                             </div>
                                         );
                                     }}
