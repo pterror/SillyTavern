@@ -1,4 +1,4 @@
-import { createEffect, onSettled, untrack } from 'solid-js';
+import { Show, createEffect, onSettled, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { text } from '@st/protocol/text';
 import { Button } from './button.tsx';
@@ -40,12 +40,14 @@ function scrollerOf(element: HTMLElement): HTMLElement | null {
     return null;
 }
 
-/** Text being edited, with its Cancel and Done, whose room is kept while it isn't. */
+/** Text being edited, with its Cancel and Done, whose room is kept while it isn't: their own, or in the text's row. */
 export function Edit(props: EditProps): JSX.Element {
     const kit = useKit();
     const states = { cancel: createSettle(), done: createSettle() };
+    // Whether there is one doesn't change: an Edit is drawn with a row or without.
+    const hasRow = 'row' in props;
     let root!: HTMLDivElement;
-    let actions!: HTMLSpanElement;
+    let actions!: HTMLElement;
     // Whether focus came in and hasn't gone elsewhere in the page since.
     let isIn = false;
     let isPressed = false;
@@ -96,7 +98,9 @@ export function Edit(props: EditProps): JSX.Element {
 
     onSettled(() => {
         const came = (event: FocusEvent) => {
-            if (holds(root, event.target)) isIn = true;
+            // While the text is read, the controls of its row are no part of an edit: focus there isn't in one that
+            // begins meanwhile.
+            if (holds(root, event.target)) isIn = !hasRow || props.of.isOpen();
             else if (isIn && event.target instanceof Element && !isOverPage(event.target)) leave();
         };
         // A press on nothing that takes focus only takes it away. Focus gone to another window comes back.
@@ -162,26 +166,56 @@ export function Edit(props: EditProps): JSX.Element {
         },
     );
 
+    const cancel = (iconOnly: boolean) => (
+        <Button
+            label={text`Cancel`}
+            icon="close"
+            iconOnly={iconOnly}
+            state={states.cancel}
+            onPress={() => end('cancel', false)}
+        />
+    );
+    const done = (iconOnly: boolean) => (
+        <Button
+            label={text`Done`}
+            icon="check"
+            tone="primary"
+            iconOnly={iconOnly}
+            state={states.done}
+            onPress={() => end('done', false)}
+        />
+    );
     return (
         <div
             ref={root}
             data-kit="edit"
             data-line={props.line === true ? '' : undefined}
+            data-row={hasRow ? '' : undefined}
             data-open={props.of.isOpen() ? '' : undefined}
         >
             <div data-part="text" onFocusIn={() => props.of.begin()} onInput={uncover}>
                 {drawChild(props.children)}
             </div>
-            <span ref={actions} data-part="actions">
-                <Button label={text`Cancel`} icon="close" state={states.cancel} onPress={() => end('cancel', false)} />
-                <Button
-                    label={text`Done`}
-                    icon="check"
-                    tone="primary"
-                    state={states.done}
-                    onPress={() => end('done', false)}
-                />
-            </span>
+            {hasRow ? (
+                <div ref={(element: HTMLElement) => (actions = element)} data-part="row">
+                    <Show when={props.of.isOpen()} fallback={drawChild(props.row)}>
+                        {/* Done first: where the control that began the edit was. */}
+                        <span data-part="editing">
+                            {done(true)}
+                            {cancel(true)}
+                            {drawChild(props.rowMore)}
+                        </span>
+                    </Show>
+                    <span data-part="end" inert={props.of.isOpen()}>
+                        {drawChild(props.rowEnd)}
+                    </span>
+                </div>
+            ) : (
+                <span ref={(element: HTMLElement) => (actions = element)} data-part="actions">
+                    {cancel(false)}
+                    {done(false)}
+                </span>
+            )}
         </div>
     );
 }

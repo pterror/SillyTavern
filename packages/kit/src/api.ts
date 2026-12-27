@@ -475,7 +475,8 @@ export type FeedProps = {
     article: (id: string) => Child;
     start?: string | null | undefined;
     /**
-     * Scrolled into view, without focus, each time a new object is given (so one article can be revealed again).
+     * Scrolled into view, without focus, each time a new object is given (so one article can be revealed again); one
+     * in view already stays where it is.
      * `end`: the feed's end, where a feed that `follows` then stays.
      */
     reveal?: { readonly id: string } | { readonly end: true } | null | undefined;
@@ -708,8 +709,19 @@ export type EditEnd = { readonly byKey: boolean };
 /**
  * Text being edited, with its Cancel and Done, whose room is kept while it isn't. Focus coming into the text begins the
  * edit. `line`: a text of one line, which Enter is done with too; its buttons are beside it.
+ *
+ * `row`: for a text with a row of controls under it while it is read (a message), these controls. The row is where it
+ * was and as tall while the text is edited, so that nothing moves as an edit begins or ends: Done and Cancel take the
+ * controls' place, as icons, with `rowMore` after them; `rowEnd`, at the row's end, keeps its room, unseen. Given
+ * `row` (empty for none yet), the Edit takes no room of its own: its children are laid out as they would be without it.
  */
-export type EditProps = Children & { of: TextEdit; line?: boolean | undefined };
+export type EditProps = Children & {
+    of: TextEdit;
+    line?: boolean | undefined;
+    row?: Child;
+    rowMore?: Child;
+    rowEnd?: Child;
+};
 /**
  * Which undoable part holds focus, from `undoScopes()`: the part of the innermost `UndoScope` given it as `of` that
  * focus is in, else null. A page's Undo and Redo act on it, as a text field's own undo acts on that field.

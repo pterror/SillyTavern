@@ -75,6 +75,21 @@ test.describe('clip_behind_overlays', () => {
         expect(await clip()).not.toBe(before);
     });
 
+    test('clips #sheld under the name of a button that is pointed at', async ({ page }) => {
+        await setClipBehindOverlays(page, true);
+        await settle(page);
+        const clip = () => page.locator('#sheld').evaluate(el => el.style.clipPath);
+        const before = await clip();
+        await messagesTab(page).getByRole('button', { name: 'More', exact: true }).last().hover();
+        await expect(page.locator('[data-kit=tooltip]')).toHaveText('More');
+        await settle(page);
+        expect(await stackMismatches(page, { layers: LAYERS, overlays: '[data-kit=tooltip]' })).toEqual([]);
+        expect(await clip()).not.toBe(before);
+        await page.mouse.move(0, 0);
+        await expect(page.locator('[data-kit=tooltip]')).toBeHidden();
+        await expect.poll(clip).toBe(before);
+    });
+
     test('sets no clipPath while off', async ({ page }) => {
         await setClipBehindOverlays(page, false);
         await openAPopoverOverTheChat(page);

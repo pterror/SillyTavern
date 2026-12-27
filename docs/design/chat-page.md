@@ -25,6 +25,9 @@ loaded: old code for replies, groups and extensions works on it.
   with Undo, which goes on with the edit; Done, `$mod+Enter` or going on elsewhere in the page keeps it. Leaving the
   window, or using a menu or the formatting bar, isn't going on elsewhere. The character page and the list of greetings
   work the same way (`Edit` in `@st/kit`).
+- Nothing moves as an edit of a message begins or ends, unless its source has other lines than its drawn text. The row
+  under the message stays: Done and Cancel are where Edit was, then Copy and Delete, and the swipe controls keep their
+  room. The question which lines a change is for is asked in that row.
 - What is typed is kept on the server until then, so it survives a reload: a message with such a draft shows its editor,
   on other devices too, and nothing speaks of drafts. A plain edit is in place.
 - Any character can join or leave at any point; nothing is made for groups.

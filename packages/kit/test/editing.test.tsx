@@ -9,6 +9,7 @@ import {
     Avatar,
     Button,
     Deck,
+    Edit,
     Section,
     Show,
     Stack,
@@ -21,7 +22,7 @@ import {
     undoScopes,
 } from '../src/index.ts';
 import type { DocumentEdits, TextDocument } from '../src/index.ts';
-import { deferred, mount, nameOf, press, view } from './mount.tsx';
+import { deferred, mount, nameOf, press, tipOf, view } from './mount.tsx';
 import { descriptionOf } from '../src/testing.ts';
 
 const cleanups: (() => void)[] = [];
@@ -331,6 +332,47 @@ test('undoScopes reports the part of the innermost UndoScope focus is in, and nu
     expect(scopes.focused()).toBeNull();
 });
 
+test('an Edit with a row draws Done and Cancel in place of its controls while the text is edited, its end kept, inert', async () => {
+    const [isOpen, setOpen] = createSignal(false);
+    const done = vi.fn();
+    const button = (label: ReturnType<typeof text>) => view(Button, { label, onPress: () => undefined });
+    const m = mounted(() =>
+        toElement(
+            view(Edit, {
+                of: { isOpen, begin: () => undefined, cancel: () => undefined, done, left: () => undefined },
+                get row() {
+                    return button(text`Edit`);
+                },
+                get rowMore() {
+                    return button(text`Copy`);
+                },
+                get rowEnd() {
+                    return button(text`Next`);
+                },
+            }),
+        ),
+    );
+    const end = m.host.querySelector('[data-kit=edit] > [data-part=row] > [data-part=end]')!;
+    const pressable = () => [...m.host.querySelectorAll('button')].filter((each) => !end.contains(each)).map(nameOf);
+    expect(pressable()).toEqual(['Edit']);
+    expect([end.hasAttribute('inert'), nameOf(end.querySelector('button')!)]).toEqual([false, 'Next']);
+    setOpen(true);
+    flush();
+    expect(pressable()).toEqual(['Done', 'Cancel', 'Copy']);
+    expect([end.hasAttribute('inert'), nameOf(end.querySelector('button')!)]).toEqual([true, 'Next']);
+    // Once the buttons have dropped what the edit before left them with, which they do as an Edit is drawn too.
+    await Promise.resolve();
+    flush();
+    press(
+        [...m.host.querySelectorAll('button')].find((each) => nameOf(each) === 'Done')!,
+        'Enter',
+    );
+    expect(done).toHaveBeenCalledWith({ byKey: false });
+    setOpen(false);
+    flush();
+    expect(pressable()).toEqual(['Edit']);
+});
+
 test('Toolbar is one tab stop of named tools: a press runs an action, or asks a toggle for its other state', async () => {
     const [bold, setBold] = createSignal(false);
     const saving = deferred();
@@ -535,10 +577,10 @@ test('Tabs show icons only while the kit’s iconsOnly setting is on, each label
     );
     const root = m.host.querySelector('[data-kit=tabs]')!;
     expect(root.hasAttribute('data-icons-only')).toBe(false);
-    expect(m.host.querySelector('[role=tab] [data-part=tooltip]')).toBeNull();
+    expect(tipOf(m.host.querySelector('[role=tab]')!)).toBeNull();
     setIconsOnly(true);
     await vi.waitFor(() => expect(root.hasAttribute('data-icons-only')).toBe(true));
-    expect(m.host.querySelector('[role=tab] [data-part=tooltip]')?.textContent).toBe('Description');
+    expect(tipOf(m.host.querySelector('[role=tab]')!)).toBe('Description');
     expect(nameOf(m.host.querySelector('[role=tab]')!)).toBe('Description');
 });
 

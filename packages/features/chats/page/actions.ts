@@ -121,6 +121,7 @@ const isOwn = (message: Message) => message.role === 'user';
 const lastRow = (page: ChatPage, isIt: (message: Message) => boolean) =>
     page.rows().findLast(({ message }) => message !== null && isIt(message));
 
+// Revealing it brings one that is out of view into it: the last message, edited by a key in the text box.
 const editRow = (page: ChatPage, row: Row | null | undefined) => {
     if (row?.message == null) return;
     page.edits.open(row.message);
@@ -356,7 +357,8 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         label: text`Copy`,
         icon: 'copy',
         applies: (_page, row) => row?.message != null,
-        run: (page, row) => page.ports.copy(row!.message!.text),
+        // What the message shows: while it is edited, what is typed.
+        run: async (page, row) => page.ports.copy(await page.edits.shown(row!.message!)),
     },
     onStored({
         id: 'message.select',
@@ -688,6 +690,8 @@ export function runByKey(page: ChatPage, action: ChatAction, place: Place): bool
 /** Which actions have a control where, by id. Only those that apply are drawn. */
 export const PLACED = {
     message: ['message.edit', 'message.copy', 'message.delete', 'message.deleteOne'],
+    /** While the message is edited, after Done and Cancel. */
+    editing: ['message.copy', 'message.delete', 'message.deleteOne'],
     messageMenu: [
         'message.branch',
         'message.select',

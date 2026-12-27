@@ -6,7 +6,7 @@ import { KitProvider } from '../src/text.tsx';
 import type { Kit, KitCommand } from '../src/text.tsx';
 import type { View } from '../src/view.ts';
 
-export { nameOf, press, settle, type } from '../src/testing.ts';
+export { nameOf, press, settle, tipOf, type } from '../src/testing.ts';
 
 /** Mounts kit content with a translation the test can switch. */
 // `services`: what the root gives the kit besides words and commands (`userText`, `userTextEditor`, `date`, `iconsOnly`).

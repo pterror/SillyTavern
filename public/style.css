@@ -448,6 +448,15 @@ input[type='checkbox']:focus-visible {
     white-space: pre-wrap;
 }
 
+/* A text begins and ends where its box does, read as edited: the editor's blocks have no margins. */
+.chat-text > :first-child {
+    margin-block-start: 0;
+}
+
+.chat-text > :last-child {
+    margin-block-end: 0;
+}
+
 .chat-text .html-block {
     display: contents;
     white-space: normal;
@@ -2137,6 +2146,14 @@ input[type="range"]::-webkit-slider-thumb {
 .cm-content.chat-text :not(.cm-line):has(.cm-line) {
     display: flow-root;
     margin: 0;
+}
+
+/* The editor draws a code block line by line, each in a `code` of its own: the block's padding and border above and
+ * below each would part the lines. */
+.cm-content.chat-text pre code {
+    padding-block: 0;
+    border-block: none;
+    border-radius: 0;
 }
 
 /* CodeMirror's <br> in an empty line gives it height; page rules for <br> in read text must not apply. */

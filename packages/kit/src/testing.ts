@@ -8,6 +8,17 @@ export const press = (element: Element, key: string, init: KeyboardEventInit = {
     flush();
 };
 
+/** The name drawn beside a control while the pointer is on it (tooltip.ts); null for a control that draws none. */
+export const tipOf = (element: Element): string | null => {
+    // A press anywhere takes away the name of a control focused before, which a test may have taken out since.
+    element.ownerDocument.dispatchEvent(new Event('pointerdown'));
+    element.dispatchEvent(new Event('pointerover', { bubbles: true }));
+    const tip = element.ownerDocument.querySelector<HTMLElement>('[data-kit=tooltip]');
+    const shown = tip === null || tip.hidden !== false ? null : tip.textContent;
+    element.dispatchEvent(new Event('pointerout', { bubbles: true }));
+    return shown;
+};
+
 /**
  * Replaces the text of a field with `typed`. An editable element (a `TextEditor`) takes it as the platform reports
  * typing over a selection of all its text, `beforeinput`; it is sent once focus leaves (`blur()`).

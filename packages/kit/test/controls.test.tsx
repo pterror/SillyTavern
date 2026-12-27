@@ -16,7 +16,7 @@ import type { Where } from '../src/api.ts';
 import { Badge, Field, Select, Switch, TextField as KitTextField } from '../src/index.ts';
 import { TextEditor } from '../src/text-editor.tsx';
 import { TextField } from '../src/text-field.tsx';
-import { deferred, mount, nameOf, press, settle, type, view } from './mount.tsx';
+import { deferred, mount, nameOf, press, settle, tipOf, type, view } from './mount.tsx';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -418,7 +418,11 @@ test('Button is busy while its press runs, ignores presses meanwhile, and shows 
     ));
     const button = m.host.querySelector('button')!;
     expect(nameOf(button)).toBe('Delete preset');
-    expect(m.host.querySelector('[data-part=tooltip]')?.textContent).toBe('Delete preset');
+    // Its name is drawn while it is pointed at, by the one element the page has for that, and not otherwise.
+    expect(tipOf(button)).toBe('Delete preset');
+    expect(document.querySelectorAll('[data-kit=tooltip]')).toHaveLength(1);
+    expect(document.querySelector<HTMLElement>('[data-kit=tooltip]')!.hidden).toBe(true);
+    expect(m.host.querySelector('[data-kit=tooltip]')).toBeNull();
     press(button, 'Enter');
     press(button, 'Enter');
     expect(presses).toBe(1);

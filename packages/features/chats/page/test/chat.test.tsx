@@ -166,7 +166,11 @@ function mount(
 const use = (root: ParentNode, button: string) => {
     press(theOne(root, 'button', button), 'Enter');
 };
-const buttons = (root: ParentNode) => byRole(root, 'button').map(nameOf);
+// Those that can be pressed: the end of a message's row keeps its room while the message is edited, unseen and inert.
+const buttons = (root: ParentNode) =>
+    byRole(root, 'button')
+        .filter((button) => button.closest('[inert]') === null)
+        .map(nameOf);
 const running = (more: Partial<RunningReply>): RunningReply => ({
     id: 'r1',
     turn: 0,
@@ -337,7 +341,7 @@ test('a reply that failed says why, until it is dismissed', async () => {
 
 test('an edit begun before a reload is still open; canceling it leaves the message, with Undo', async () => {
     const { did, article, host } = mount(LINE, { edits: { b: 'What then?' } });
-    expect(buttons(article(1))).toEqual(['Cancel', 'Done']);
+    expect(buttons(article(1))).toEqual(['Done', 'Cancel', 'Copy', 'Delete this message']);
     use(article(1), 'Cancel');
     await vi.waitFor(() => expect(did).toContainEqual(['messages.dropEdit', { history: '1', of: { message: 'b' } }]));
     expect(did.map(([type]) => type)).not.toContain('messages.finishEdit');
@@ -361,7 +365,7 @@ test('a greeting nobody has replied to is edited like any message, and stored on
     };
     const unchanged = mount(line);
     use(unchanged.article(0), 'Edit');
-    await vi.waitFor(() => expect(buttons(unchanged.article(0))).toEqual(['Cancel', 'Done']));
+    await vi.waitFor(() => expect(buttons(unchanged.article(0))).toEqual(['Done', 'Cancel', 'Copy']));
     use(unchanged.article(0), 'Done');
     await vi.waitFor(() => expect(buttons(unchanged.article(0))).toContain('Edit'));
     expect(unchanged.did).toEqual([]);

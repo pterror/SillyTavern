@@ -105,7 +105,8 @@ test.describe('tabs', () => {
         await expect.poll(() => page.evaluate(async () => (await import('/ui/entry.js')).newUi().settings.value('tab_icons_only'))).toBe(true);
         for (const each of await titles.all()) await expect.poll(async () => (await each.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
         await expect(tabs(page).first().locator('[data-part=picture] img')).toBeVisible();
-        await expect(page.getByRole('tab', { name: 'Seraphina', exact: true }).locator('[data-part=tooltip]')).toHaveText('Seraphina');
+        await page.getByRole('tab', { name: 'Seraphina', exact: true }).hover();
+        await expect(page.locator('[data-kit=tooltip]')).toHaveText('Seraphina');
         await expect(page.getByRole('tab', { name: 'Recent history', exact: true })).toHaveCount(1);
         await expect(page.getByRole('tab', { name: 'New tab' })).toHaveCount(1);
 

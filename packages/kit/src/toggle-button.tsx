@@ -5,16 +5,19 @@ import { held } from './change.ts';
 import { Standalone, createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
 import { TextView, useTextString } from './text.tsx';
+import { showTips } from './tooltip.ts';
 import type { ToggleButtonProps } from './api.ts';
 
 /** A pressed or unpressed tool (interact's toggle button); the new state shows until its promise settles. */
 export function ToggleButton(props: ToggleButtonProps): JSX.Element {
     const string = useTextString();
     const control = createSettle();
+    showTips();
     return (
         <Standalone state={control} kit="toggle-button">
             <span
                 data-icon-only={props.iconOnly === true ? '' : undefined}
+                data-tip={props.iconOnly === true ? '' : undefined}
                 data-pressed={props.value ? '' : undefined}
                 data-busy={control.busy() ? '' : undefined}
             >
@@ -39,11 +42,6 @@ export function ToggleButton(props: ToggleButtonProps): JSX.Element {
                         </span>
                     </Show>
                 </InteractToggleButton>
-                <Show when={props.iconOnly === true}>
-                    <span data-part="tooltip" aria-hidden="true">
-                        <TextView text={props.label} />
-                    </span>
-                </Show>
             </span>
         </Standalone>
     );

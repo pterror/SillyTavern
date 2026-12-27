@@ -5,6 +5,7 @@ import type { Text } from '@st/protocol/text';
 import { Standalone, createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
 import { TextView, useKit, useTextString } from './text.tsx';
+import { showTips } from './tooltip.ts';
 import type { IconName, MenuButtonProps, Tone } from './api.ts';
 
 export type { MenuAction, MenuButtonProps } from './api.ts';
@@ -66,9 +67,14 @@ export function MenuButton(props: MenuButtonProps): JSX.Element {
             if (until !== undefined) control.settle(until);
         });
     };
+    showTips();
     return (
         <Standalone state={control} kit="menu-button">
-            <span data-icon-only={props.iconOnly === true ? '' : undefined} data-busy={control.busy() ? '' : undefined}>
+            <span
+                data-icon-only={props.iconOnly === true ? '' : undefined}
+                data-tip={props.iconOnly === true ? '' : undefined}
+                data-busy={control.busy() ? '' : undefined}
+            >
                 <InteractMenuButton
                     {...{
                         get items() {
@@ -119,11 +125,6 @@ export function MenuButton(props: MenuButtonProps): JSX.Element {
                         </span>
                     </Show>
                 </InteractMenuButton>
-                <Show when={props.iconOnly === true}>
-                    <span data-part="tooltip" aria-hidden="true">
-                        <TextView text={props.label} />
-                    </span>
-                </Show>
             </span>
         </Standalone>
     );

@@ -7,6 +7,7 @@ import { Standalone, createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
 import { idOf } from './reference.ts';
 import { TextView, useTextString } from './text.tsx';
+import { showTips } from './tooltip.ts';
 import { drawChild } from './view.ts';
 import type { ToolbarItem, ToolbarProps } from './api.ts';
 
@@ -38,6 +39,7 @@ const flippedIn = (
 export function Toolbar(props: ToolbarProps): JSX.Element {
     const string = useTextString();
     const control = createSettle();
+    showTips();
     // How many tools the row shows; null: all of them.
     const [fit, setFit] = createSignal<number | null>(null);
     const inRow = createMemo(() => {
@@ -224,12 +226,9 @@ function onButton(attributes: () => Record<string, string | undefined>): (tool: 
 
 function MoreTool(): JSX.Element {
     return (
-        <span data-tool={MORE} data-icon-only="">
+        <span data-tool={MORE} data-icon-only="" data-tip="">
             <Icon name="more" />
             <span data-part="label" data-hidden="">
-                <TextView text={MORE_LABEL} />
-            </span>
-            <span data-part="tooltip" aria-hidden="true">
                 <TextView text={MORE_LABEL} />
             </span>
         </span>
@@ -259,6 +258,7 @@ function Tool(props: { item: ToolbarItem }): JSX.Element {
         <span
             data-tool={props.item.id}
             data-icon-only={hidden() ? '' : undefined}
+            data-tip={hidden() ? '' : undefined}
             data-pressed={props.item.pressed === true ? '' : undefined}
             ref={ref}
         >
@@ -275,11 +275,6 @@ function Tool(props: { item: ToolbarItem }): JSX.Element {
             <span data-part="label" data-hidden={hidden() ? '' : undefined}>
                 <TextView text={props.item.label} />
             </span>
-            <Show when={hidden()}>
-                <span data-part="tooltip" aria-hidden="true">
-                    <TextView text={props.item.label} />
-                </span>
-            </Show>
             <Show when={props.item.description}>
                 {(said) => (
                     <span id={description} hidden>
