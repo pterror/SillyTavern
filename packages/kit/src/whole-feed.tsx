@@ -212,15 +212,21 @@ export function WholeFeed(props: FeedProps): JSX.Element {
     // As they were when the feed was last looked at while it was shown.
     let isShown = false;
     let top = 0;
+    // `top` with it: the scroll that follows is told from one upwards by where the view was put, also before the
+    // browser has said that it moved.
+    const pin = () => {
+        feed.scrollTop = feed.scrollHeight;
+        top = feed.scrollTop;
+    };
     const toEnd = () => {
         atEnd = true;
-        feed.scrollTop = feed.scrollHeight;
+        pin();
     };
     const resized = () => {
         const wasShown = isShown;
         isShown = feed.clientHeight > 0;
         if (!isShown) return;
-        if (atEnd) feed.scrollTop = feed.scrollHeight;
+        if (atEnd) pin();
         // A browser forgets how far a box was scrolled while it isn't shown.
         else if (!wasShown && feed.scrollTop === 0 && top > 0) feed.scrollTop = top;
     };
@@ -352,7 +358,7 @@ export function WholeFeed(props: FeedProps): JSX.Element {
             sized.observe(feed);
             sized.observe(all);
             feed.addEventListener('scroll', scrolled, { passive: true });
-            if (follows) feed.scrollTop = feed.scrollHeight;
+            if (follows) pin();
             const began = performance.now();
             while (
                 !untrack(isWhole) &&
@@ -361,7 +367,7 @@ export function WholeFeed(props: FeedProps): JSX.Element {
                 performance.now() - began < OPEN_MS
             )
                 grow(FIRST);
-            if (follows) feed.scrollTop = feed.scrollHeight;
+            if (follows) pin();
             isShown = feed.clientHeight > 0;
             return () => {
                 sized.disconnect();
