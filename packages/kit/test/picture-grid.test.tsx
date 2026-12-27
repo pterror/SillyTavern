@@ -41,7 +41,7 @@ function grid(
             }}
             actions={(id) => [
                 { label: text`Rename`, onPress: () => renamed(id) },
-                { label: text`Delete`, tone: 'danger', onPress: () => undefined },
+                { label: text`Delete`, onPress: () => undefined },
             ]}
         />
     ));

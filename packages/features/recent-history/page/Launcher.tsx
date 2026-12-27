@@ -117,7 +117,6 @@ export function Launcher(props: {
         {
             label: text`Delete`,
             icon: 'delete',
-            tone: 'danger',
             onPress: () => {
                 setAsking({ kind: 'delete', line });
             },
@@ -180,7 +179,6 @@ export function Launcher(props: {
                                 <Button
                                     label={text`Delete`}
                                     icon="delete"
-                                    tone="danger"
                                     onPress={async () => {
                                         await send('messages.delete', { ...lineEnd(now().line), what: 'line' });
                                         setAsking(null);

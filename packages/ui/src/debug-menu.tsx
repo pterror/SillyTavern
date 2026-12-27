@@ -58,7 +58,6 @@ export function DebugMenu(props: { ports: DebugPorts; onClose: () => void }): Vi
                 <Show when={reply()}>{(got) => <Note text={text`${got() as Data}`} />}</Show>
                 <Button
                     label={text`Delete Itemized Prompts`}
-                    tone="danger"
                     onPress={async () => {
                         const cleared = await props.ports.post('/api/itemized-prompts/clear');
                         if (!cleared.ok) throw text`The prompt breakdowns were not deleted.`;

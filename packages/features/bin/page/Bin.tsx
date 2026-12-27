@@ -164,10 +164,7 @@ export function Bin(props: {
         >
             <Show when={items()} fallback={<Note text={text`Loading…`} />}>
                 {(all) => (
-                    <Show
-                        when={all().length > 0}
-                        fallback={<Note text={text`The recycle bin is empty.`} />}
-                    >
+                    <Show when={all().length > 0} fallback={<Note text={text`The recycle bin is empty.`} />}>
                         <TreeGrid
                             label={text`Deleted`}
                             rows={all().map((item) => item.cursor)}
@@ -183,7 +180,6 @@ export function Bin(props: {
                                     {
                                         label: text`Delete Permanently…`,
                                         icon: 'delete',
-                                        tone: 'danger',
                                         onPress: () => ask({ erase: item }),
                                     },
                                 ];
@@ -209,7 +205,6 @@ export function Bin(props: {
                             <Button
                                 label={text`Delete Permanently…`}
                                 icon="delete"
-                                tone="danger"
                                 onPress={() => ask({ erase: item() })}
                             />,
                         ]}
@@ -242,7 +237,6 @@ export function Bin(props: {
                             <Button
                                 label={what() === 'all' ? text`Delete All` : text`Delete Permanently`}
                                 icon="delete"
-                                tone="danger"
                                 onPress={() => erase(what())}
                             />,
                             <Button label={text`Cancel`} onPress={() => void setAsked(null)} />,

@@ -180,7 +180,10 @@ function SectionFields(props: {
                         </Field>
                     </Show>
                     <Show when={!own() || section().format !== undefined}>
-                        <Field label={text`Format Template`} help={text`What is sent goes where ${CONTENT as Data} is.`}>
+                        <Field
+                            label={text`Format Template`}
+                            help={text`What is sent goes where ${CONTENT as Data} is.`}
+                        >
                             <TextEditor
                                 syntax="prompt"
                                 value={section().format ?? CONTENT}
@@ -223,7 +226,6 @@ function SectionFields(props: {
                     <Button
                         label={text`Delete`}
                         icon="delete"
-                        tone="danger"
                         onPress={() => props.onChange(withoutSection(props.layout, id()))}
                     />
                 </Show>

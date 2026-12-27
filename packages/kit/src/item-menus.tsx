@@ -4,6 +4,7 @@ import type { Text } from '@st/protocol/text';
 import type { createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
 import { TextView, useKit, useTextString } from './text.tsx';
+import { toneOf } from './tone.ts';
 import type { IconName, MenuAction, Tone } from './api.ts';
 
 type Entry = {
@@ -41,7 +42,7 @@ export function itemMenus(
                     entries.set(id, {
                         label: command?.label,
                         icon: command?.icon,
-                        tone: 'normal',
+                        tone: toneOf(command?.label),
                         command: action.command,
                         disabled: command === undefined,
                         run: () => command?.run(),
@@ -50,7 +51,7 @@ export function itemMenus(
                     entries.set(id, {
                         label: action.label,
                         icon: action.icon,
-                        tone: action.tone ?? 'normal',
+                        tone: toneOf(action.label, action.tone),
                         command: undefined,
                         disabled: action.disabled === true,
                         run: action.onPress,

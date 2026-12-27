@@ -506,14 +506,13 @@ function List(props: {
                     icon: 'edit',
                     onPress: () => edit(item, item.text.length),
                 },
-                { label: text`Delete from card`, icon: 'delete', tone: 'danger', onPress: () => removeGreeting(item) },
+                { label: text`Delete from card`, icon: 'delete', onPress: () => removeGreeting(item) },
             );
         }
         if (canRemove(item))
             actions.push({
                 label: text`Delete Message`,
                 icon: 'delete',
-                tone: 'danger',
                 onPress: () => removeSwipe(item),
             });
         if (canReorder(item)) {

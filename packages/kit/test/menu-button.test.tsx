@@ -55,7 +55,7 @@ test('a MenuButton whose chosen action is refused shows why at the button', asyn
     const m = mount(() => (
         <MenuButton
             label={text`Actions`}
-            items={[{ label: text`Delete`, tone: 'danger', onPress: () => Promise.reject(text`It is in use.`) }]}
+            items={[{ label: text`Delete`, onPress: () => Promise.reject(text`It is in use.`) }]}
         />
     ));
     cleanups.push(m.dispose);
@@ -64,6 +64,8 @@ test('a MenuButton whose chosen action is refused shows why at the button', asyn
     await reach(button);
     press(button, 'ArrowDown');
     await vi.waitFor(() => expect(document.activeElement).toBe(itemsOf(m.host)[0]));
+    // Red by its word: no tone was given.
+    expect(itemsOf(m.host)[0]!.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('danger');
     press(document.activeElement!, 'Enter');
     await vi.waitFor(() => expect(m.host.querySelector('[data-part=note]')?.textContent).toBe('It is in use.'));
 });

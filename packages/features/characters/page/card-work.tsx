@@ -81,7 +81,6 @@ export function createCardWork(options: {
                     title={text`Remove the character's avatar?`}
                     what={text`It will show the default image until you upload a new one.`}
                     label={text`Remove`}
-                    danger
                     answer={answer}
                 />
             ));

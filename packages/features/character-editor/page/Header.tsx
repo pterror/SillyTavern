@@ -80,7 +80,6 @@ export function Actions(props: { editing: Editing; can: (which: 'undo' | 'redo')
                 label={text`Delete Character`}
                 icon="delete"
                 iconOnly
-                tone="danger"
                 onPress={() => props.editing.ports.actions.remove(props.editing.character)}
             />
         </Row>

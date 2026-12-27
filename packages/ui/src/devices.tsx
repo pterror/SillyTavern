@@ -107,7 +107,6 @@ export function DeviceList(props: { ports: DevicePorts; own: OwnDevice; onClose:
                                 <Button
                                     label={text`Delete`}
                                     icon="delete"
-                                    tone="danger"
                                     onPress={() => change(device.id, { deleted: true })}
                                 />
                             </Show>

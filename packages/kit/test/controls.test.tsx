@@ -401,6 +401,22 @@ test('TextEditor takes its syntax’s check from the SyntaxProvider', () => {
     expect(notes).toEqual(['Not a rule.', 'Not valid JSON.']);
 });
 
+test('a Button that deletes or removes is drawn in the danger tone by its label alone', () => {
+    const name = text`Ada`;
+    const m = mounted(() => (
+        <>
+            <Button label={text`Delete`} />
+            <Button label={text`Delete Permanently…`} tone="primary" />
+            <Button label={text`Remove ${name}`} icon="close" iconOnly />
+            <Button label={text`Deleted`} />
+            <Button label={text`Restore`} />
+            <Button label={text`Replace`} tone="danger" />
+        </>
+    ));
+    const tones = [...m.host.querySelectorAll('[data-tone]')].map((button) => button.getAttribute('data-tone'));
+    expect(tones).toEqual(['danger', 'danger', 'danger', 'normal', 'normal', 'danger']);
+});
+
 test('Button is busy while its press runs, ignores presses meanwhile, and shows a refusal', async () => {
     const running = deferred();
     let presses = 0;
@@ -409,7 +425,6 @@ test('Button is busy while its press runs, ignores presses meanwhile, and shows 
             label={text`Delete preset`}
             icon="delete"
             iconOnly
-            tone="danger"
             onPress={() => {
                 presses += 1;
                 return running.promise;

@@ -36,7 +36,6 @@ export function DeleteTag(props: {
                     <Button
                         label={text`Delete`}
                         icon="delete"
-                        tone="danger"
                         onPress={async () => {
                             await props.remove(target());
                             close();

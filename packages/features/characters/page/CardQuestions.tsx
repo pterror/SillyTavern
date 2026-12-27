@@ -49,7 +49,6 @@ export function Confirmation(props: {
     title: Text;
     what: Text;
     label: Text;
-    danger?: boolean;
     act?: () => void;
     answer: (goOn: boolean) => void;
 }): View {
@@ -64,7 +63,7 @@ export function Confirmation(props: {
                 <>
                     <Button
                         label={props.label}
-                        tone={props.danger === true ? 'danger' : 'primary'}
+                        tone="primary"
                         onPress={() => {
                             props.act?.();
                             props.answer(true);
@@ -152,9 +151,7 @@ export function ReplaceQuestion(props: {
                 <Show when={props.source}>
                     {(source) => <Note text={text`This character was downloaded from: ${source() as Data}`} />}
                 </Show>
-                <Note
-                    text={text`Your history with this character is kept. Edits made to its card are lost.`}
-                />
+                <Note text={text`Your history with this character is kept. Edits made to its card are lost.`} />
                 <TextField
                     label={text`URL of the character card`}
                     value={url()}

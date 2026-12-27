@@ -361,7 +361,9 @@
         color: var(--st-surface);
     }
 
-    [data-kit='button'] [data-tone='danger'] button {
+    /* A disabled one is drawn as any disabled control. */
+    [data-kit='button'] [data-tone='danger'] button:not([aria-disabled='true'], :disabled),
+    [data-kit='toolbar'] :is(button, [role^='menuitem']):not([aria-disabled='true'], :disabled) [data-tone='danger'] {
         color: var(--st-danger);
     }
 
@@ -441,7 +443,8 @@
         gap: var(--st-space-2);
     }
 
-    :is([data-kit='menu-button'] [data-part='item'], [data-part='item-label'])[data-tone='danger'] {
+    [role^='menuitem']:not([aria-disabled='true'])
+        :is([data-kit='menu-button'] [data-part='item'], [data-part='item-label'])[data-tone='danger'] {
         color: var(--st-danger);
     }
 

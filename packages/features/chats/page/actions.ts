@@ -458,7 +458,6 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'message.delete',
         label: text`Delete`,
         icon: 'delete',
-        tone: 'danger',
         applies: (page, { message }) => page.line.isAt(message),
         run: (page, { message }) => removeOne(page, message),
     }),
@@ -466,7 +465,6 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'message.deleteOne',
         label: text`Delete this message`,
         icon: 'delete',
-        tone: 'danger',
         applies: (page, { message }) => !page.line.isAt(message),
         run: (page, { message }) => removeOne(page, message),
     }),
@@ -474,7 +472,6 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'message.deleteFrom',
         label: text`Delete From Here`,
         icon: 'delete',
-        tone: 'danger',
         applies: (page, { message }) => !page.line.isAt(message),
         // One change, whatever the number of messages: they go as one item, which Undo brings back.
         run: (page, { message }) => remove(page, message, 'swipe', text`Messages deleted.`),

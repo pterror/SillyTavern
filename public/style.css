@@ -1309,7 +1309,16 @@ select,
 button {
     font-family: var(--mainFontFamily), sans-serif;
     font-size: var(--mainFontSize);
-    color: var(--SmartThemeBodyColor);
+}
+
+/* In a layer, and the first one, so below the kit's (packages/kit/src/style.css): unlayered, this default would win
+   over every color the kit gives its own controls (a tone, a disabled one). Any unlayered rule still wins over it. */
+@layer upstream-controls {
+    input,
+    select,
+    button {
+        color: var(--SmartThemeBodyColor);
+    }
 }
 
 body {

@@ -230,12 +230,11 @@ export function Personas(props: PersonasProps) {
         {
             label: isElsewhere(character) ? text`Delete Character…` : text`Delete…`,
             icon: 'delete',
-            tone: 'danger',
             onPress: () => props.characters.remove([character]),
         },
     ];
     const bulkActions = (picked: readonly string[]): MenuAction[] => [
-        { label: text`Delete…`, icon: 'delete', tone: 'danger', onPress: () => props.characters.remove(picked) },
+        { label: text`Delete…`, icon: 'delete', onPress: () => props.characters.remove(picked) },
     ];
 
     const grid = (): Child => (

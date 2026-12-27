@@ -57,7 +57,7 @@ export function DeletionQuestion(props: {
             onClose={props.onClose}
             actions={
                 <>
-                    <Button label={text`Delete`} icon="delete" tone="danger" onPress={choose} />
+                    <Button label={text`Delete`} icon="delete" onPress={choose} />
                     <Button label={text`Cancel`} onPress={props.onClose} />
                 </>
             }

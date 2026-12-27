@@ -114,7 +114,6 @@ function Detail(props: {
                     <Button
                         label={text`Delete`}
                         icon="delete"
-                        tone="danger"
                         onPress={() => {
                             props.remove();
                         }}

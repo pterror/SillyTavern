@@ -6,6 +6,7 @@ import { Standalone, createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
 import { useReach } from './reach.ts';
 import { TextView, useKit, useTextString } from './text.tsx';
+import { toneOf } from './tone.ts';
 import { showTips } from './tooltip.ts';
 import type { IconName, MenuButtonProps, Tone } from './api.ts';
 
@@ -49,7 +50,7 @@ export function MenuButton(props: MenuButtonProps): JSX.Element {
                     id,
                     label: command?.label,
                     icon: command?.icon,
-                    tone: 'normal',
+                    tone: toneOf(command?.label),
                     command: item.command,
                     disabled: command === undefined,
                     run: () => command?.run(),
@@ -59,7 +60,7 @@ export function MenuButton(props: MenuButtonProps): JSX.Element {
                 id,
                 label: item.label,
                 icon: item.icon,
-                tone: item.tone ?? 'normal',
+                tone: toneOf(item.label, item.tone),
                 command: undefined,
                 disabled: item.disabled === true,
                 run: item.onPress,

@@ -313,7 +313,6 @@ export function Greetings(props: {
                         label={text`Delete greeting`}
                         icon="delete"
                         iconOnly
-                        tone="danger"
                         disabled={!draft() && list().length === 0}
                         onPress={remove}
                     />
@@ -393,12 +392,7 @@ export function Greetings(props: {
                             title={text`Delete greeting`}
                             onClose={() => setDeleting(null)}
                             actions={[
-                                <Button
-                                    label={text`Delete`}
-                                    icon="delete"
-                                    tone="danger"
-                                    onPress={() => confirmRemove(greeting())}
-                                />,
+                                <Button label={text`Delete`} icon="delete" onPress={() => confirmRemove(greeting())} />,
                                 <Button
                                     label={text`Cancel`}
                                     onPress={() => {

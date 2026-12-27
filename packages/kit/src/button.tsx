@@ -7,6 +7,7 @@ import { Icon } from './icons.tsx';
 import { Look } from './name.tsx';
 import { useReach } from './reach.ts';
 import { TextView, useKit, useTextString } from './text.tsx';
+import { toneOf } from './tone.ts';
 import { showTips } from './tooltip.ts';
 import { openPresses } from './where.ts';
 import type { ButtonProps, Where } from './api.ts';
@@ -65,7 +66,7 @@ export function Button(props: ButtonProps & { state?: Settled | undefined }): JS
     return (
         <Standalone state={control} kit="button">
             <span
-                data-tone={props.tone ?? 'normal'}
+                data-tone={toneOf(label(), props.tone)}
                 data-command={props.command}
                 data-icon-only={props.iconOnly === true ? '' : undefined}
                 data-tip={props.iconOnly === true && label() !== undefined ? '' : undefined}

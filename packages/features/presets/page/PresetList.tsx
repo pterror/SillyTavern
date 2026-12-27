@@ -196,7 +196,6 @@ export function PresetList(props: {
                         <Button
                             label={text`Delete`}
                             icon="delete"
-                            tone="danger"
                             onPress={() => {
                                 setDeleting(detail.preset);
                             }}
@@ -284,7 +283,6 @@ export function PresetList(props: {
                             <Button
                                 label={text`Delete`}
                                 icon="delete"
-                                tone="danger"
                                 onPress={async () => {
                                     await send('presets.all.delete', { name: preset().name });
                                     if (selected() === preset().key) setSelected(null);

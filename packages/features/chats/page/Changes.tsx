@@ -61,17 +61,12 @@ function OneChange(props: { page: ChatPage; id: string }): View {
                 <Show
                     when={isHeld()}
                     fallback={
-                        <Button
-                            label={text`Keep`}
-                            icon="undo"
-                            onPress={() => set(changes.above(id), text`Kept.`)}
-                        />
+                        <Button label={text`Keep`} icon="undo" onPress={() => set(changes.above(id), text`Kept.`)} />
                     }
                 >
                     <Button
                         label={text`Remove From Here`}
                         icon="delete"
-                        tone="danger"
                         onPress={() => set(undefined, text`Removed.`)}
                     />
                 </Show>
@@ -175,9 +170,7 @@ export function Adding(props: {
                             {({ id, name }) => (
                                 <Button
                                     label={text`${name}`}
-                                    onPress={() =>
-                                        add(`${LOREBOOK}${id}`, true, name, text`${name} added.`)
-                                    }
+                                    onPress={() => add(`${LOREBOOK}${id}`, true, name, text`${name} added.`)}
                                 />
                             )}
                         </For>

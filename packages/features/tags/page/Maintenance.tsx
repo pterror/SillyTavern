@@ -17,7 +17,6 @@ export function PruneTags(props: { count: number; prune: () => Promise<unknown>;
                 <>
                     <Button
                         label={text`Remove ${props.count} tags`}
-                        tone="danger"
                         onPress={async () => {
                             await props.prune();
                             close();

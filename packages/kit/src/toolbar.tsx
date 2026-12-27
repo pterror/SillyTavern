@@ -7,6 +7,7 @@ import { Standalone, createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
 import { idOf } from './reference.ts';
 import { TextView, useTextString } from './text.tsx';
+import { toneOf } from './tone.ts';
 import { showTips } from './tooltip.ts';
 import { drawChild } from './view.ts';
 import type { ToolbarItem, ToolbarProps } from './api.ts';
@@ -238,7 +239,7 @@ function MoreTool(): JSX.Element {
 // A tool listed in the More menu: its icon and label.
 function MenuEntry(props: { item: ToolbarItem }): JSX.Element {
     return (
-        <span data-part="entry">
+        <span data-part="entry" data-tone={toneOf(props.item.label)}>
             <Show when={props.item.icon}>{(name) => <Icon name={name()} />}</Show>
             <TextView text={props.item.label} />
         </span>
@@ -257,6 +258,7 @@ function Tool(props: { item: ToolbarItem }): JSX.Element {
     return (
         <span
             data-tool={props.item.id}
+            data-tone={toneOf(props.item.label)}
             data-icon-only={hidden() ? '' : undefined}
             data-tip={hidden() ? '' : undefined}
             data-pressed={props.item.pressed === true ? '' : undefined}

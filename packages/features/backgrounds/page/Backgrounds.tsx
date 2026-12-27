@@ -273,7 +273,7 @@ export function Backgrounds(props: BackgroundsProps) {
                         send('backgrounds.folders.set', { file, folders: ids }),
                     ),
             },
-            { label: text`Delete…`, icon: 'delete', tone: 'danger', onPress: () => remove([file], false) },
+            { label: text`Delete…`, icon: 'delete', onPress: () => remove([file], false) },
         ];
     };
     const chatActions = (file: string): MenuAction[] => {
@@ -281,7 +281,7 @@ export function Backgrounds(props: BackgroundsProps) {
         if (background === undefined) return [];
         return [
             { label: text`Copy to the library…`, icon: 'copy', onPress: () => copyToLibrary(background) },
-            { label: text`Delete…`, icon: 'delete', tone: 'danger', onPress: () => remove([file], true) },
+            { label: text`Delete…`, icon: 'delete', onPress: () => remove([file], true) },
         ];
     };
     const bulkActions = (picked: readonly string[]): MenuAction[] => {
@@ -302,7 +302,7 @@ export function Backgrounds(props: BackgroundsProps) {
                           onPress: () => send('backgrounds.folders.remove', { files: [...picked], folder: open.id }),
                       },
                   ]),
-            { label: text`Delete…`, icon: 'delete', tone: 'danger', onPress: () => remove(picked, false) },
+            { label: text`Delete…`, icon: 'delete', onPress: () => remove(picked, false) },
         ];
     };
     const folderOptions = (): SelectOption[] => [
@@ -324,7 +324,6 @@ export function Backgrounds(props: BackgroundsProps) {
                       {
                           label: text`Delete folder…`,
                           icon: 'delete',
-                          tone: 'danger',
                           onPress: () => deleteFolder(open),
                       } satisfies MenuAction,
                   ]),
@@ -472,7 +471,7 @@ function Confirm(props: { title: Text; question: Text; confirm: Text; onDone: (c
             title={props.title}
             onClose={() => void props.onDone(false)}
             actions={[
-                <Button label={props.confirm} icon="delete" tone="danger" onPress={() => props.onDone(true)} />,
+                <Button label={props.confirm} icon="delete" onPress={() => props.onDone(true)} />,
                 <Button label={text`Cancel`} onPress={() => props.onDone(false)} />,
             ]}
         >
@@ -501,7 +500,6 @@ function DeleteDialog(props: {
                 <Button
                     label={text`Delete`}
                     icon="delete"
-                    tone="danger"
                     onPress={() => props.onDone(true, props.chat && deleteFile())}
                 />,
                 <Button label={text`Cancel`} onPress={() => props.onDone(false, false)} />,

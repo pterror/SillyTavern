@@ -98,7 +98,7 @@ test('Dialog is a named modal; what it focuses as it opens takes keys; Escape cl
             view(Dialog, {
                 title: text`Delete tag`,
                 onClose: closed,
-                actions: view(Button, { label: text`Delete`, tone: 'danger', onPress: pressed }),
+                actions: view(Button, { label: text`Delete`, onPress: pressed }),
                 children: view(Name, { name: 'Fantasy' as Data, thing: 'tag:1' }),
             }),
         ),
