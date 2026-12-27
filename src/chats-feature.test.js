@@ -134,7 +134,7 @@ test('an edited greeting takes the place of the card\'s there, whether or not so
     assert.deepEqual([(await t.edits()).edits, (await shown()).message], [{}, null], 'an edit that changes nothing stores nothing');
 
     await t.act('messages.draftEdit', typed('Gil here.', 'Hi there.'));
-    await t.act('messages.finishEdit', { history, of });
+    await t.act('messages.finishEdit', { history, of, card: false });
     const edited = await shown();
     assert.ok(edited.message);
     assert.deepEqual([edited.text, edited.count], ['Hi there.', 2]);
@@ -151,6 +151,63 @@ test('an edited greeting takes the place of the card\'s there, whether or not so
     const { greeting: stored } = await t.act('messages.add', { history, after: null, greeting: second.greeting, messages: [{ text: 'Gil?' }] });
     await t.act('messages.edit', { history, edits: [{ message: stored, text: 'Gil once more.' }] });
     assert.deepEqual([(await shown()).text, (await shown()).count], ['Gil once more.', 2]);
+});
+
+test('an edit of what still is the card\'s greeting asks whether the card\'s changes too', async () => {
+    const hal = await character('Hob', ['Hal here.', 'Hal again.']);
+    const [t, other] = [tab(), tab()];
+    await t.act('chats.start', only(hal));
+    await other.act('chats.start', only(hal));
+    const { history } = t;
+    const [{ greeting }] = (await t.line()).messages;
+    const cards = async () => (await lib.greetingModel(BigInt(hal))).greetings.map((/** @type {any} */ g) => g.text);
+    const first = async (/** @type {ReturnType<typeof tab>} */ of = t) => {
+        const { message, text } = (await of.line()).messages.at(-1);
+        return [message, text];
+    };
+    const typed = (/** @type {any} */ of, /** @type {string} */ from, /** @type {string} */ text) =>
+        t.act('messages.draftEdit', { history, of, text, changes: [{ from: 0, to: from.length, insert: text, deleted: from }], change: 'page/1' });
+    const asked = { others: 0, done: false, greeting: true };
+
+    // Nothing is written under it: the history stores nothing.
+    await typed({ greeting }, 'Hal here.', 'Hal now.');
+    assert.deepEqual(await t.act('messages.finishEdit', { history, of: { greeting } }), asked);
+    assert.deepEqual([await first(), await cards()], [[null, 'Hal here.'], ['Hal here.', 'Hal again.']], 'nothing changes until it is said');
+    assert.deepEqual(Object.values((await t.edits()).edits), ['Hal now.']);
+    assert.equal((await t.act('messages.finishEdit', { history, of: { greeting }, card: true })).done, true);
+    assert.deepEqual([await first(), await first(other), await cards()], [[null, 'Hal now.'], [null, 'Hal now.'], ['Hal now.', 'Hal again.']]);
+    assert.deepEqual((await t.edits()).edits, {});
+    await assert.rejects(t.act('messages.greetingText', { history, of: { greeting }, text: 'Hal again.' }), /another greeting/);
+    await t.act('messages.greetingText', { history, of: { greeting }, text: 'Hal here.' });
+    assert.deepEqual([await first(), await cards()], [[null, 'Hal here.'], ['Hal here.', 'Hal again.']]);
+
+    // Written under, with the card's text still: the message changes with the card.
+    const { greeting: message } = await t.act('messages.add', { history, after: null, greeting, messages: [{ text: 'Hi.' }] });
+    const of = { message };
+    await typed(of, 'Hal here.', 'Hal now.');
+    assert.deepEqual(await t.act('messages.finishEdit', { history, of }), asked);
+    // Another line goes through it, so which lines it is for is asked before anything changes.
+    assert.deepEqual(await other.act('messages.finishEdit', { history, of, card: true }), { others: 1, done: false });
+    assert.deepEqual([await first(other), await cards()], [[message, 'Hal here.'], ['Hal here.', 'Hal again.']]);
+    assert.equal((await other.act('messages.finishEdit', { history, of, card: true, how: 'inPlace' })).done, true);
+    assert.deepEqual([await first(), await first(other), await cards()], [[message, 'Hal now.'], [message, 'Hal now.'], ['Hal now.', 'Hal again.']]);
+    assert.equal((await t.line()).messages.at(-1).count, 2, 'it stays in the greeting\'s place');
+
+    // Still the card's, so it is asked again, and can be taken back.
+    await typed(of, 'Hal now.', 'Hal later.');
+    assert.deepEqual(await t.act('messages.finishEdit', { history, of }), asked);
+    await t.act('messages.dropEdit', { history, of });
+    await t.act('messages.greetingText', { history, of, text: 'Hal here.', how: 'inPlace' });
+    assert.deepEqual([await first(), await cards()], [[message, 'Hal here.'], ['Hal here.', 'Hal again.']]);
+
+    // Only here: the card keeps its own, and the message is no longer its greeting.
+    await typed(of, 'Hal here.', 'Only here.');
+    assert.equal((await t.act('messages.finishEdit', { history, of, card: false, how: 'inPlace' })).done, true);
+    assert.deepEqual([await first(), await cards()], [[message, 'Only here.'], ['Hal here.', 'Hal again.']]);
+    await typed(of, 'Only here.', 'Here.');
+    await assert.rejects(t.act('messages.finishEdit', { history, of, card: true, how: 'inPlace' }), /no longer the character/);
+    assert.equal((await t.act('messages.finishEdit', { history, of, how: 'inPlace' })).done, true);
+    await assert.rejects(t.act('messages.greetingText', { history, of, text: 'Hal.', how: 'inPlace' }), /no longer the character/);
 });
 
 test('a change to a greeting for one line alone leaves the greeting the others start with', async () => {

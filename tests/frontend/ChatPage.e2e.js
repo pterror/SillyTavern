@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { characterRows, newTabButton, openCharactersPage, testSetup, windowTabs } from './frontent-test-utils.js';
+import { beginWith, characterRows, newTabButton, openCharactersPage, testSetup, windowTabs } from './frontent-test-utils.js';
 import { connectLlamaCpp, createCharacter, startLlamaCpp } from './llamacpp-mock.js';
 import { connectOpenAICompat, startOpenAICompat } from './openai-mock.js';
 
@@ -225,6 +225,8 @@ test('a greeting is edited and swiped like any message, and what followed it com
     await page.keyboard.press('End');
     await page.keyboard.type(' And glad.');
     await use(last, 'Done');
+    await expect(last).toContainText('This is Nell’s greeting.');
+    await use(last, 'Change Here Only');
     await expect(last).toContainText(`${GREETING} And glad.`);
     await expect(messages).toHaveCount(1);
 
@@ -239,6 +241,107 @@ test('a greeting is edited and swiped like any message, and what followed it com
     await expect(messages).toHaveCount(3);
     await expect(greeting).toContainText(edited);
     await expect(last).toContainText('Mock reply 1.');
+});
+
+test('an edit of a character’s greeting can change the character’s too, and Undo takes that back', async ({ page }) => {
+    const { messages, last, undo } = chatOf(page);
+    const greeting = messages.first();
+    const editor = greeting.getByRole('textbox', { name: 'Edit message' });
+    const changed = `${GREETING} Sit.`;
+    const edit = async () => {
+        await use(greeting, 'Edit');
+        await expect(editor).toBeFocused();
+        await page.keyboard.press('End');
+        await page.keyboard.type(' Sit.');
+        await use(greeting, 'Done');
+        await expect(greeting).toContainText('This is Mira’s greeting.');
+    };
+
+    // Nothing is changed until it is said: Cancel leaves both, and Undo goes on with the edit.
+    await edit();
+    await use(greeting, 'Cancel');
+    await expect(editor).toBeHidden();
+    await expect(greeting).not.toContainText('Sit.');
+    await undo.click();
+    await expect(editor).toHaveText(changed);
+    await use(greeting, 'Done');
+    await use(greeting, 'Change Character’s Greeting');
+    await expect(editor).toBeHidden();
+    await expect(greeting).toContainText(changed);
+    await expect(greeting).not.toContainText('This is Mira’s greeting.');
+    await undo.click();
+    await expect(greeting).not.toContainText('Sit.');
+    await expect(greeting).toContainText(GREETING);
+
+    // Written under, it still is the character’s while it says the same.
+    await send(page, 'Hello.');
+    await expect(last).toContainText('Mock reply 1.');
+    await edit();
+    await use(greeting, 'Change Character’s Greeting');
+    await expect(greeting).toContainText(changed);
+    await expect(messages).toHaveCount(3);
+    await newTabButton(page).click();
+    await pick(page, /Start New with/, 'Mira');
+    await expect(chatOf(page).messages).toHaveCount(1);
+    await expect(chatOf(page).last).toContainText(changed);
+});
+
+test('the greeting asked about is the one shown, of whoever says it, and another window follows', async ({ page }) => {
+    const { messages } = chatOf(page);
+    const greeting = messages.first();
+    const editor = greeting.getByRole('textbox', { name: 'Edit message' });
+    const nell = await createCharacter(page, 'Nell', 'You are late, says Nell.', 'Nell waves.');
+    const add = async (/** @type {string} */ text) => {
+        await use(greeting, 'Edit');
+        await expect(editor).toBeFocused();
+        await page.keyboard.press('End');
+        await page.keyboard.type(text);
+    };
+    const top = async () => (await greeting.boundingBox())?.y;
+    const height = async () => (await greeting.boundingBox())?.height;
+
+    // A start with two characters: each greeting is its own character’s.
+    await beginWith(page, [mira, nell]);
+    await expect(greeting).toContainText(GREETING);
+    const other = await page.context().newPage();
+    await testSetup.awaitST({ page: other });
+    await pick(other, /Start New with/, 'Nell');
+    const theirs = chatOf(other).messages.first();
+    await expect(theirs).toContainText('You are late, says Nell.');
+    await page.bringToFront();
+    await use(greeting, 'Swipe right');
+    await expect(greeting).toContainText('You are late, says Nell.');
+
+    // Nothing moves as the question comes and goes.
+    const [readAt, readTall] = [await top(), await height()];
+    await add(' Come in.');
+    const tall = await height();
+    await use(greeting, 'Done');
+    await expect(greeting).toContainText('This is Nell’s greeting.');
+    expect([await top(), await height()]).toEqual([readAt, tall]);
+    await use(greeting, 'Change Character’s Greeting');
+    await expect(greeting).toContainText('You are late, says Nell. Come in.');
+    await expect(editor).toBeHidden();
+    expect([await top(), await height()]).toEqual([readAt, readTall]);
+    // Where only she is, the same greeting has changed, with nothing loaded again.
+    await expect(theirs).toContainText('You are late, says Nell. Come in.');
+
+    // Her other greeting and Mira’s are as they were; one changed only here is no longer asked about.
+    await use(greeting, 'Swipe right');
+    await expect(greeting).toContainText('Nell waves.');
+    await add(' Twice.');
+    await use(greeting, 'Done');
+    await use(greeting, 'Change Here Only');
+    await expect(greeting).toContainText('Nell waves. Twice.');
+    await add(' Thrice.');
+    await use(greeting, 'Done');
+    await expect(greeting).toContainText('Nell waves. Twice. Thrice.');
+    await expect(editor).toBeHidden();
+    await other.bringToFront();
+    await use(theirs, 'Swipe right');
+    await expect(theirs).toContainText('Nell waves.');
+    await expect(theirs).not.toContainText('Twice.');
+    await other.close();
 });
 
 test('a click on a character goes to the last point with them, or starts a chat', async ({ page }) => {

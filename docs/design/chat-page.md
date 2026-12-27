@@ -75,9 +75,17 @@ Easy to change.
 - Only replies on the line shown are drawn, stopped and cleared. `placeOf` in `rows.ts` tells which line a reply is of,
   and `start` in `repliesPorts` (`src/ui-wiring.js`) which failed ones a new one clears.
 - At a start, what is answered is the greeting shown: the message, once something was written under it, else the card's.
-- Editing a greeting works like editing any message: it changes in place, the card keeps its own, and an edit that
-  changes nothing stores nothing. The changed one is stored as a message with `extra.greeting_edited`, which stands in
-  the place of the card's among the versions at that start.
+- Editing a greeting works like editing any message, and an edit that changes nothing stores nothing. While the first
+  message still is the card's greeting (the one shown that nothing is written under, or a message stored from it that
+  still says the same), Done asks in the row, as it asks about lines: "Change Character’s Greeting" or "Change Here
+  Only". Nothing is stored until the user says, and Cancel takes the question away with the edit.
+    - Only here: it changes in place and the card keeps its own. The changed one is stored as a message with
+      `extra.greeting_edited`, which stands in the place of the card's among the versions at that start.
+    - The character's: the card's greeting gets the text the way the character editor writes it
+      (`writeGreeting`), so everything that shows it follows. Of a greeting nothing is written under, the history
+      stores nothing. A message stored from it changes too, as any edit of it would, so the lines are asked about
+      next if others go through it; it changes before the card, so nothing changes while that is unsaid. It offers
+      Undo, which puts both back (`messages.greetingText`).
 - What is attached waits with the unsent text, kept on the server under the same end: it survives a reload, shows in
   every tab and goes with the text. It goes when it is sent, or when the user deletes all of the text, which offers
   Undo.

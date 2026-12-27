@@ -178,6 +178,7 @@ export function chatsFeature(ports: Ports) {
             'messages.speaker': 'steps',
             'messages.draftEdit': 'steps',
             'messages.finishEdit': 'steps',
+            'messages.greetingText': 'steps',
             'messages.dropEdit': 'steps',
         },
         actions: {
@@ -212,6 +213,7 @@ export function chatsFeature(ports: Ports) {
                 return written;
             }),
             'messages.finishEdit': editsWrite(ports.messageFinishEdit),
+            'messages.greetingText': write(ports.messageGreetingText),
             'messages.dropEdit': editsWrite(ports.messageDropEdit),
             'messages.speaker': write(ports.messageSpeaker),
             'messages.delete': write(ports.messageDelete),

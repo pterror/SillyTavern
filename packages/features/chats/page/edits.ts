@@ -63,6 +63,16 @@ export function messageEdits(options: {
         return first !== undefined && keyOf(first) === key ? first.text : undefined;
     };
     const ofKey = (key: string) => ({ history: line.history, of: reached.get(key)! });
+    /** Where a change to the message is asked about: at it, or for a greeting no message stands for, at its edit. */
+    const askedAt = (message: Message): string => message.message ?? keyOf(message);
+    // Takes back a change that the card's greeting got too, wherever the line starts by then.
+    const restoreCard = async (was: string) => {
+        const first = untrack(line.messages)[0];
+        const of: Reached | null =
+            first === undefined ? null : first.message !== null ? { message: first.message } : greetingOf(first);
+        if (of === null) throw text`This is no longer the character’s greeting.`;
+        await done(client.send('messages.greetingText', { history: line.history, of, text: was, how: 'inPlace' }));
+    };
 
     const editingOf = (key: string): Editing => {
         const known = all.get(key);
@@ -121,8 +131,20 @@ export function messageEdits(options: {
         const key = keyOf(message);
         const known = finishing.get(key);
         if (known) return known;
+        const was = message.text;
+        let chosen: Way = {};
         const run = questions
-            .change({ at: message.message, send: (way) => send(key, way) })
+            .change({
+                at: askedAt(message),
+                send(way) {
+                    chosen = way;
+                    return send(key, way);
+                },
+                made() {
+                    // A card is everywhere its character is, so this change can be taken back; one to a message can't.
+                    if (chosen.card === true) options.offerUndo(text`Greeting changed.`, () => restoreCard(was));
+                },
+            })
             .finally(() => finishing.delete(key));
         finishing.set(key, run);
         // The tab's closing waits for it.
@@ -154,6 +176,7 @@ export function messageEdits(options: {
 
     return {
         keyOf,
+        askedAt,
         isOpen: (message: Message) => isOpened(keyOf(message)) || line.edit(keyOf(message)) !== undefined,
         /** Where the caret goes as its editor is drawn; undefined for an edit not begun here, which takes no focus. */
         caretOf: (key: string) => untrack(opened).get(key),
@@ -178,16 +201,16 @@ export function messageEdits(options: {
         finish,
         /** As `finish`, for a user who went on elsewhere in the page. */
         async finishLeft(message: Message, pressed: PromiseLike<void>) {
-            if (questions.at(message.message) !== null) return;
+            if (questions.at(askedAt(message)) !== null) return;
             await pressed;
-            if (questions.at(message.message) === null) await finish(message);
+            if (questions.at(askedAt(message)) === null) await finish(message);
         },
         /** Leaves the message as it is, with an Undo that goes on with the edit. */
         async cancel(message: Message) {
             const key = keyOf(message);
             await saved(key);
             const typed = untrack(() => line.edit(key));
-            questions.drop(message.message);
+            questions.drop(askedAt(message));
             await done(client.send('messages.dropEdit', ofKey(key)));
             all.delete(key);
             close(key);

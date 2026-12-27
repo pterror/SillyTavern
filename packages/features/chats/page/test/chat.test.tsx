@@ -58,6 +58,8 @@ function mount(
         changes?: Change[];
         /** How many other lines go through each state. */
         others?: number;
+        /** Whether what is edited still is a card's greeting. */
+        isOfCard?: boolean;
         typed?: string;
     } = {},
 ) {
@@ -87,6 +89,8 @@ function mount(
     const answer = async (type: string, payload: unknown): Promise<ActionResult> => {
         did.push([type, payload]);
         const others = options.others ?? 0;
+        if (options.isOfCard === true && type === 'messages.finishEdit' && !('card' in (payload as object)))
+            return { ok: true, outcome: { others: 0, done: false, greeting: true } };
         if (others > 0 && !('how' in (payload as object))) return { ok: true, outcome: { others, done: false } };
         return { ok: true, outcome: { binned: 'bin', cut: 'cut' } };
     };
@@ -382,6 +386,58 @@ test('a greeting nobody has replied to is edited like any message, and stored on
     await vi.waitFor(() =>
         expect(changed.did).toContainEqual(['messages.finishEdit', { history: '1', of: { greeting } }]),
     );
+});
+
+test('an edit of what still is the card’s greeting asks there whether the card’s changes too', async () => {
+    const greeting = { speaker: '7', id: 0 };
+    const line = {
+        ...LINE,
+        at: null,
+        end: [message('unused', 'Hello.', { message: null, greeting, count: 2 })],
+        notes: { blocks: [], end: { tokens: [3] } },
+    };
+    const edits = { 'greeting/7/0': 'Hello there.' };
+    const { did, article, host } = mount(line, { edits, isOfCard: true });
+    use(article(0), 'Done');
+    await vi.waitFor(() => expect(article(0).textContent).toContain('This is Mira’s greeting.'));
+    expect(buttons(article(0))).toEqual(['Done', 'Cancel', 'Change Character’s Greeting', 'Change Here Only']);
+    expect(did).toEqual([['messages.finishEdit', { history: '1', of: { greeting } }]]);
+    use(article(0), 'Change Character’s Greeting');
+    await vi.waitFor(() => theOne(host, 'button', 'Undo'));
+    // The view here keeps the edit, which a page then goes on finishing.
+    expect(did).toContainEqual(['messages.finishEdit', { history: '1', of: { greeting }, card: true }]);
+    expect(host.textContent).toContain('Greeting changed.');
+    use(host, 'Undo');
+    await vi.waitFor(() =>
+        expect(did).toContainEqual([
+            'messages.greetingText',
+            { history: '1', of: { greeting }, text: 'Hello.', how: 'inPlace' },
+        ]),
+    );
+
+    // Only here is an edit like any other: nothing offers to take it back.
+    const here = mount(line, { edits, isOfCard: true });
+    use(here.article(0), 'Done');
+    await vi.waitFor(() => theOne(here.article(0), 'button', 'Change Here Only'));
+    use(here.article(0), 'Change Here Only');
+    await vi.waitFor(() =>
+        expect(here.did).toContainEqual(['messages.finishEdit', { history: '1', of: { greeting }, card: false }]),
+    );
+    expect(byRole(here.host, 'button', 'Undo')).toEqual([]);
+
+    // A message stored from it that other lines have too is then asked about those.
+    const stored = { ...LINE, end: [message('a', 'Hello.', { extra: { greeting_id: 0 } }), ...LINE.end.slice(1)] };
+    const both = mount(stored, { edits: { a: 'Hello there.' }, isOfCard: true, others: 2 });
+    use(both.article(0), 'Done');
+    await vi.waitFor(() => theOne(both.article(0), 'button', 'Change Character’s Greeting'));
+    use(both.article(0), 'Change Character’s Greeting');
+    await vi.waitFor(() => theOne(both.article(0), 'button', 'Change in All Lines'));
+    use(both.article(0), 'Change in This Line Only');
+    await vi.waitFor(() => theOne(both.host, 'button', 'Undo'));
+    expect(both.did).toContainEqual([
+        'messages.finishEdit',
+        { history: '1', of: { message: 'a' }, card: true, how: 'beside' },
+    ]);
 });
 
 test('a note shows where it was set, and is taken back from there on, with Undo', async () => {

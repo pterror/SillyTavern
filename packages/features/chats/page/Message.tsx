@@ -201,8 +201,14 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
     const version = () => text`${message()!.index + 1} of ${message()!.count}`;
     const isQuiet = () => !page.isNewest(row().key) && row().reply === null;
     const canEdit = () => message() !== null && running() === null;
-    // Whether the row asks which lines a change to this message is for, in place of its controls.
-    const isAsked = () => isStored() && page.questions.at(message()!.message) !== null;
+    // Where a change to this message is asked about; a greeting no message stands for is only ever edited.
+    const askedAt = () => (message() !== null && (isStored() || isEditing()) ? page.edits.askedAt(message()!) : null);
+    // Whether the row asks what a change to this message is for (which lines, the card too), in place of its controls.
+    const isAsked = () => askedAt() !== null && page.questions.at(askedAt()) !== null;
+    const speakerName = () => {
+        const { speaker, name } = message()!;
+        return (page.line.speaker(speaker)?.name ?? name) as Data;
+    };
     const edit = (at: number) => {
         page.edits.open(message()!, at);
     };
@@ -240,7 +246,7 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
                             when={running() === null}
                             fallback={<ActionButtons page={page} ids={PLACED.running} row={row} />}
                         >
-                            <Show when={!isAsked()} fallback={<Question page={page} at={message()!.message} />}>
+                            <Show when={!isAsked()} fallback={<Question page={page} at={askedAt()} />}>
                                 <Line quiet={isQuiet()}>
                                     <ActionButtons page={page} ids={PLACED.message} row={row} iconOnly />
                                     <ActionButtons page={page} ids={PLACED.reply} row={row} iconOnly />
@@ -251,7 +257,10 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
                     </Show>
                 }
                 rowMore={
-                    <Show when={!isAsked()} fallback={<Question page={page} at={message()!.message} isEditing />}>
+                    <Show
+                        when={!isAsked()}
+                        fallback={<Question page={page} at={askedAt()} isEditing name={speakerName()} />}
+                    >
                         <ActionButtons page={page} ids={PLACED.editing} row={row} iconOnly />
                     </Show>
                 }

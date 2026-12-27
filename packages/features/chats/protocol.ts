@@ -186,8 +186,14 @@ export const actions = {
     // (@st/protocol/documents).
     'messages.draftEdit': v.object({ history: id, of: reached, ...documentWrite }),
     // Changes the message to the edit's text, as `messages.edit`. A greeting is stored with it as a message that stands in
-    // its place in this history; the card keeps its own.
-    'messages.finishEdit': v.object({ history: id, of: reached, how }),
+    // its place in this history; the card keeps its own. `card`: for what still is the card's greeting (the one shown
+    // that nothing is written under, or a first message with the text of the greeting it was stored from), whether the
+    // card's changes too, as `messages.greetingText`. Left out, nothing is changed if it is one, and the outcome says
+    // so (`Changed`).
+    'messages.finishEdit': v.object({ history: id, of: reached, how, card: v.optional(v.boolean()) }),
+    // Gives the card's greeting that `of` still is another text, as the character editor does, and with it the message
+    // stored from it, as `messages.edit`. Of a greeting nothing is written under, the history stores nothing.
+    'messages.greetingText': v.object({ history: id, of: reached, text: v.string(), how }),
     'messages.dropEdit': v.object({ history: id, of: reached }),
     // Says who speaks in these messages.
     'messages.speaker': v.object({ history: id, messages: v.pipe(v.array(nodeId), v.minLength(1)), speaker, how }),
@@ -289,8 +295,9 @@ export type Present = { id: string; avatar: string; name: Data; muted: boolean }
 export type Who = { id: string; avatar: string; name: Data; played: boolean; present: boolean };
 export type Held = { key: string; value: unknown; at: string | null };
 // `others`: how many other lines go through the state. `done` false: they would have changed too, and `how` didn't say
-// whether they should, so nothing was. `history`: where the tab is now.
-export type Changed = { done: boolean; others: number; history?: string };
+// whether they should, so nothing was. `greeting`: nothing was changed because it is the card's greeting, and `card`
+// didn't say whether the card's should change. `history`: where the tab is now.
+export type Changed = { done: boolean; others: number; greeting?: true; history?: string };
 // A state in a list: the end of a line, or a bookmarked one. `others`: how many other ends it stands for, which split off
 // at the same state, `split`, with its number from 0; null for the start. `played`: in a character's list, whether they are
 // there only as played by the user. `last`: when it was used.

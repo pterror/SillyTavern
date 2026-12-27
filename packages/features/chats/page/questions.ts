@@ -3,8 +3,11 @@ import type { ActionResult } from '@st/page/app';
 import type { Actions, Changed } from '../protocol.ts';
 import { keyed } from './keyed.ts';
 
-/** Whether a change is for the other lines through the state too (see `how` in the protocol); empty while unsaid. */
-export type Way = { readonly how?: NonNullable<Actions['chats.hold']['how']> };
+/**
+ * Whether a change is for the other lines through the state too (see `how` in the protocol), and whether one to what
+ * still is a card's greeting is for the card too (`card` of `messages.finishEdit`); each left out while unsaid.
+ */
+export type Way = { readonly how?: NonNullable<Actions['chats.hold']['how']>; readonly card?: boolean };
 
 export type Asked = {
     /** How many other lines go through the state. */
@@ -12,13 +15,15 @@ export type Asked = {
     readonly removes: boolean;
     /** Whether the state is on none but those lines. */
     readonly isElsewhere: boolean;
-    /** Makes the change; rejects with a Text if it can't be made. */
+    /** Whether it asks about the card instead: the message still is its greeting, which can change with it. */
+    readonly isOfCard: boolean;
+    /** Makes the change the way said, with what was said before; rejects with a Text if it can't be made. */
     readonly choose: (way: Way) => Promise<void>;
 };
 type Question = Asked & { readonly dropped: (() => void) | undefined };
 
 type StateChange<T> = {
-    /** The state's message; null for the start. */
+    /** The state's message; null for the start. A greeting no message stands for goes by its edit's key. */
     at: string | null;
     /** Whether the state goes. */
     removes?: boolean;
@@ -60,13 +65,17 @@ export function stateQuestions(done: (answer: Promise<ActionResult>) => Promise<
             const { at, removes = false, isElsewhere = false, send, made, dropped } = change;
             const make = async (chosen: Way): Promise<boolean> => {
                 const outcome = await done(send(chosen));
-                const { done: isDone = true, others = 0 } = (outcome ?? {}) as Partial<Changed>;
+                const {
+                    done: isDone = true,
+                    others = 0,
+                    greeting: isOfCard = false,
+                } = (outcome ?? {}) as Partial<Changed>;
                 if (!isDone) {
                     // The one line is the state's own, so nothing else changes with it.
-                    if (isElsewhere && others === 1) return await make({ how: 'inPlace' });
+                    if (!isOfCard && isElsewhere && others === 1) return await make({ ...chosen, how: 'inPlace' });
                     drop(at);
-                    const choose = async (next: Way) => void (await make(next));
-                    put(at, { others, removes, isElsewhere, choose, dropped });
+                    const choose = async (next: Way) => void (await make({ ...chosen, ...next }));
+                    put(at, { others, removes, isElsewhere, isOfCard, choose, dropped });
                     return false;
                 }
                 put(at, null);

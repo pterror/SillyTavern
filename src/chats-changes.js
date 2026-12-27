@@ -9,7 +9,7 @@ import { tabChat } from './chat-request.js';
 import { scannedMessageCount, timedEffectChange } from './chat-timed-effects.js';
 import { pointNamed } from './chats-reads.js';
 import { NoSuchSpeaker, areCharacters } from './messages-as.js';
-import { draftEdit, dropEdit, finishEdit } from './message-edits.js';
+import { draftEdit, dropEdit, finishEdit, greetingText } from './message-edits.js';
 import { addMessages, addSwipe, deleteMessages, editMessages, setSpeaker, showMessage } from './messages-changes.js';
 import { beginAsked, changePoint, changedSaid, heldAsked } from './point-changes.js';
 import { importMessages } from './chats-import.js';
@@ -207,6 +207,7 @@ export function chatChanges({ shows, historyDeleted }) {
         messageEdit: inChat(editMessages),
         messageDraftEdit: inChat(draftEdit),
         messageFinishEdit: inChat(finishEdit),
+        messageGreetingText: inChat(greetingText),
         messageDropEdit: inChat(dropEdit),
         messageSpeaker: inChat(setSpeaker),
         messageDelete: inChat((chat, payload, { user }) =>
