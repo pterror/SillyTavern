@@ -11,7 +11,7 @@ export const testSetup = {
     },
 
     /**
-     * Waits for SillyTavern to fully load by navigating to the home page and waiting for the preloader to disappear.
+     * Waits for SillyTavern to fully load by navigating to the home page and waiting for the page to be drawn.
      * @param {Object} params
      * @param {import('@playwright/test').Page} params.page
      */
@@ -37,9 +37,8 @@ export const testSetup = {
                 throw new Error('Could not log into any account without a password.');
             }
         }
-        await page.waitForFunction('document.getElementById("preloader") === null', { timeout: 0 });
-        await awaitLoaderGone(page);
         await page.waitForFunction(() => window['stTest']?.ready(), null, { timeout: 0 });
+        await page.evaluate(() => window['stTest'].context().ready);
     },
 
     /**
@@ -52,15 +51,14 @@ export const testSetup = {
     },
 
     /**
-     * For `freshAccount`: clicks OK on the `.onboarding` dialog, waits for `firstRun: false` to be stored, then runs
+     * For `freshAccount`: clicks OK on the welcome dialog, waits for `firstRun: false` to be stored, then runs
      * awaitST.
      * @param {Object} params
      * @param {import('@playwright/test').Page} params.page
      */
     awaitFreshST: async ({ page }) => {
         await page.goto('/');
-        await page.locator('dialog[open] .onboarding').waitFor();
-        await page.locator('dialog[open] .popup-button-ok').click();
+        await page.locator('dialog[open]', { hasText: 'Welcome to SillyTavern!' }).getByRole('button', { name: 'OK', exact: true }).click();
         await expect.poll(() => page.evaluate(async () => {
             // @ts-ignore
             const response = await fetch('/api/settings/get', { method: 'POST', headers: stTest.context().getRequestHeaders(), body: '{}' });
@@ -69,13 +67,6 @@ export const testSetup = {
         await testSetup.awaitST({ page });
     },
 };
-
-/**
- * @param {import('@playwright/test').Page} page
- */
-export async function awaitLoaderGone(page) {
-    await page.waitForFunction('document.getElementById("loader") === null', { timeout: 0 });
-}
 
 /**
  * The visible Characters page: `.characters-page` in the unhidden `.page-tab`.
@@ -126,7 +117,7 @@ export async function openCharactersPage(page) {
  */
 export async function act(page, type, payload, session, file) {
     const answer = await page.evaluate(async ({ type, payload, session, file }) => {
-        const { connected } = await import('/scripts/request-headers.js');
+        const { connected } = await import('/ui/entry.js');
         return connected.session.act(session ?? connected.session.home(), type, payload, file && new File([file.text], file.name));
     }, { type, payload, session, file });
     expect(answer).toMatchObject({ ok: true });
@@ -140,7 +131,7 @@ export async function act(page, type, payload, session, file) {
  */
 export async function listSession(page) {
     await openCharactersPage(page);
-    return page.evaluate(async () => (await (await import('/scripts/new-ui-page.js')).newUi().tabs.openPage('characters')).session);
+    return page.evaluate(async () => (await (await import('/ui/entry.js')).newUi().tabs.openPage('characters')).session);
 }
 
 /**
@@ -178,7 +169,7 @@ export async function storedListSetting(page, key) {
  */
 export async function settingIn(page, name, session) {
     return page.evaluate(async ({ name, session }) => {
-        const { getRequestHeaders } = await import('/scripts/request-headers.js');
+        const { getRequestHeaders } = await import('/ui/entry.js');
         const headers = { ...getRequestHeaders(), ...(session === undefined ? {} : { 'X-ST-Session': session }) };
         const response = await fetch('/api/settings/resolve', { method: 'POST', headers, body: JSON.stringify({ names: [name] }) });
         return (await response.json()).values[name]?.value ?? null;
@@ -226,7 +217,7 @@ export async function createCharacters(page, names, { greetings = [], fields = {
  */
 export async function deleteCharacters(page, characters) {
     const answer = await page.evaluate(async (characters) => {
-        const { connected } = await import('/scripts/request-headers.js');
+        const { connected } = await import('/ui/entry.js');
         return connected.session.act(connected.session.home(), 'characters.delete', { characters, along: { alone: true } });
     }, characters);
     expect(answer.ok).toBe(true);
@@ -264,7 +255,7 @@ export const characterEditor = page => page.locator('.page-tab[data-page="charac
  * @param {string} character id
  */
 export async function editCharacter(page, character) {
-    const error = await page.evaluate(async character => (await import('/scripts/new-ui-page.js')).newUi().characterEditor.open(character), character);
+    const error = await page.evaluate(async character => (await import('/ui/entry.js')).newUi().characterEditor.open(character), character);
     expect(error).toBeNull();
     await expect(characterEditor(page).getByRole('textbox', { name: 'Name', exact: true })).toBeVisible();
 }
@@ -275,7 +266,7 @@ export async function editCharacter(page, character) {
  * @param {any} name
  */
 export function appliedSetting(page, name) {
-    return page.evaluate(async name => (await import('/scripts/new-ui-page.js')).newUi().settings.applied(name), name);
+    return page.evaluate(async name => (await import('/ui/entry.js')).newUi().settings.applied(name), name);
 }
 
 /**
@@ -328,7 +319,7 @@ export async function say(page, text) {
  */
 export function editorSource(content) {
     return content.evaluate(async (element) => {
-        const { view } = await import('/live-editor-lib.js');
+        const view = await (await import('/ui/entry.js')).codemirrorView();
         return view.EditorView.findFromDOM(element)?.state.doc.toString() ?? '';
     });
 }
@@ -339,7 +330,7 @@ export function editorSource(content) {
  * @param {string[]} characters ids
  */
 export async function beginWith(page, characters) {
-    const failure = await page.evaluate(async ids => (await import('/scripts/new-ui-page.js')).newUi().characterActions('states.begin', ids), characters);
+    const failure = await page.evaluate(async ids => (await import('/ui/entry.js')).newUi().characterActions('states.begin', ids), characters);
     expect(failure).toBeNull();
     await expect(chatBox(page)).toBeVisible({ timeout: 10000 });
 }
@@ -354,7 +345,7 @@ export async function beginWith(page, characters) {
 export async function goToLine(page, characters, messages) {
     await beginWith(page, characters);
     const ids = await page.evaluate(async ({ characters, messages }) => {
-        const { actingSession, connected } = await import('/scripts/request-headers.js');
+        const { actingSession, connected } = await import('/ui/entry.js');
         const done = async (type, payload) => {
             const answer = await connected.session.act(actingSession(), type, payload);
             if (!answer.ok) throw new Error(`${type}: ${answer.error}`);
@@ -637,7 +628,7 @@ export async function createAndEdit(page, name) {
  * @param {unknown} value
  */
 export async function setSetting(page, name, value) {
-    expect(await page.evaluate(async ({ name, value }) => (await import('/scripts/new-ui-page.js')).newUi().settings.setValue(name, value), { name, value })).toBe(true);
+    expect(await page.evaluate(async ({ name, value }) => (await import('/ui/entry.js')).newUi().settings.setValue(name, value), { name, value })).toBe(true);
 }
 
 /**
@@ -648,7 +639,7 @@ export async function setSetting(page, name, value) {
  */
 export async function stateSetting(page, name, value) {
     await page.evaluate(async ({ name, value }) => {
-        const { getRequestHeaders } = await import('/scripts/request-headers.js');
+        const { getRequestHeaders } = await import('/ui/entry.js');
         const response = await fetch('/api/settings/state', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name, value }) });
         if (!response.ok) throw new Error(`settings/state: ${response.status}`);
     }, { name, value });
@@ -682,7 +673,7 @@ export async function setTextStreaming(page, streaming) {
  * @returns {Promise<{ state: string, model?: string | null } | undefined>}
  */
 export function connectionStatus(page) {
-    return page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().settings.connection());
+    return page.evaluate(async () => (await import('/ui/entry.js')).newUi().settings.connection());
 }
 
 /**
@@ -693,7 +684,7 @@ export function connectionStatus(page) {
  */
 export async function connectWith(page, keys) {
     await saveSettingsKeys(page, keys);
-    await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().settings.refreshConnection());
+    await page.evaluate(async () => (await import('/ui/entry.js')).newUi().settings.refreshConnection());
     await expect.poll(async () => (await connectionStatus(page))?.state, { timeout: 15000 }).toBe('ok');
 }
 

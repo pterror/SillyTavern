@@ -5,7 +5,7 @@ const backupsPage = (/** @type {import('@playwright/test').Page} */ page) => pag
 
 /** @param {import('@playwright/test').Page} page */
 async function openBackups(page) {
-    await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().tabs.openPage('backups'));
+    await page.evaluate(async () => (await import('/ui/entry.js')).newUi().tabs.openPage('backups'));
     await expect(backupsPage(page).getByRole('heading', { name: 'Backups', exact: true })).toBeVisible();
 }
 
@@ -41,13 +41,13 @@ test.describe('Backups page', () => {
 
 test('UI Language… on the Appearance page changes the language of the texts', async ({ page }) => {
     await testSetup.awaitST({ page });
-    await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().tabs.openPage('settings-appearance'));
+    await page.evaluate(async () => (await import('/ui/entry.js')).newUi().tabs.openPage('settings-appearance'));
     await page.locator('.page-tab[data-page="settings-appearance"]:not([hidden])').getByRole('button', { name: 'UI Language…', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'UI Language', exact: true });
     await dialog.getByRole('combobox').click();
     await page.getByRole('option', { name: /German/ }).click();
     await expect.poll(() => page.evaluate(() => localStorage.getItem('language'))).toBe('de-de');
     await testSetup.awaitST({ page });
-    await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().tabs.openPage('backups'));
+    await page.evaluate(async () => (await import('/ui/entry.js')).newUi().tabs.openPage('backups'));
     await expect(backupsPage(page).getByRole('button', { name: 'Backup herunterladen', exact: true })).toBeVisible();
 });

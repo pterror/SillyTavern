@@ -5,7 +5,7 @@ import { test, expect } from './fixtures.js';
 import { betweenConnection, nextOf } from './connection.js';
 import { startServer } from '../e2e-st-server.js';
 import { ACCOUNT_HANDLE, logIn } from '../e2e-accounts.js';
-import { awaitLoaderGone, chatBox, messagesTab, openCharactersPage } from './frontent-test-utils.js';
+import { chatBox, messagesTab, openCharactersPage } from './frontent-test-utils.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
@@ -39,12 +39,12 @@ async function ownServer() {
 }
 
 /**
- * Waits until #preloader is removed and the loader is gone.
+ * Waits until the page is drawn.
  * @param {import('@playwright/test').Page} page
  */
 async function started(page) {
-    await page.waitForFunction('document.getElementById("preloader") === null', null, { timeout: 60000 });
-    await awaitLoaderGone(page);
+    await page.waitForFunction(() => window['stTest']?.ready(), null, { timeout: 60000 });
+    await page.evaluate(() => window['stTest'].context().ready);
 }
 
 /** @param {import('@playwright/test').Page} page */
@@ -185,7 +185,7 @@ test.describe('tab session view state', () => {
                 if (new URL(r.url()).pathname === '/api/tab/used') secondReports.push(r.url());
             });
             const own = await second.evaluate(async () => {
-                const { getRequestHeaders } = await import('/scripts/request-headers.js');
+                const { getRequestHeaders } = await import('/ui/entry.js');
                 const response = await fetch('/api/settings/get', { method: 'POST', headers: getRequestHeaders(), body: '{}' });
                 return response.ok;
             });

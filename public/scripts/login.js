@@ -1,227 +1,119 @@
-import { initAccessibility } from './a11y.js';
+// The login page: the accounts to choose from, or, where the server doesn't list them, a field for the handle.
 
-let csrfToken = '';
-let discreetLogin = false;
+/** @typedef {{ handle: string, name: string, avatar: string, password: boolean }} Account */
 
-async function getCsrfToken() {
-    const response = await fetch('/csrf-token');
-    const data = await response.json();
-    return data.token;
+/**
+ * @param {string} id
+ * @returns {HTMLElement}
+ */
+const element = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
+
+/**
+ * @param {string} id
+ * @returns {HTMLInputElement}
+ */
+const field = (id) => /** @type {HTMLInputElement} */ (document.getElementById(id));
+
+const loginForm = element('loginForm');
+const recoveryForm = element('recoveryForm');
+
+/** @param {string} message */
+function displayError(message) {
+    element('errorMessage').textContent = message;
 }
 
-async function getUserList() {
-    const response = await fetch('/api/users/list', {
+const csrfToken = (await (await fetch('/csrf-token')).json()).token;
+
+/**
+ * @param {string} route of `/api/users`
+ * @param {object} [body]
+ * @returns {Promise<Response | null>} null once the server's error is shown
+ */
+async function post(route, body) {
+    const response = await fetch(`/api/users/${route}`, {
         method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-Token': csrfToken,
-        },
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-
-    if (!response.ok) {
-        const errorData = await response.json();
-        return displayError(errorData.error || 'An error occurred');
-    }
-
-    if (response.status === 204) {
-        discreetLogin = true;
-        return [];
-    }
-
-    const userListObj = await response.json();
-    console.log(userListObj);
-    return userListObj;
+    if (response.ok) return response;
+    const answer = await response.json().catch(() => ({}));
+    displayError(answer.error || 'An error occurred');
+    return null;
 }
 
-async function sendRecoveryPart1(handle) {
-    const response = await fetch('/api/users/recover-step1', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-Token': csrfToken,
-        },
-        body: JSON.stringify({ handle }),
-    });
-
-    if (!response.ok) {
-        const errorData = await response.json();
-        return displayError(errorData.error || 'An error occurred');
-    }
-
-    showRecoveryBlock();
+/** @param {boolean} recovering */
+function show(recovering) {
+    loginForm.hidden = recovering;
+    recoveryForm.hidden = !recovering;
+    displayError('');
 }
 
-async function sendRecoveryPart2(handle, code, newPassword) {
-    const recoveryData = {
-        handle,
-        code,
-        newPassword,
-    };
-
-    const response = await fetch('/api/users/recover-step2', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-Token': csrfToken,
-        },
-        body: JSON.stringify(recoveryData),
-    });
-
-    if (!response.ok) {
-        const errorData = await response.json();
-        return displayError(errorData.error || 'An error occurred');
-    }
-
-    console.log(`Successfully recovered password for ${handle}!`);
-    await performLogin(handle, newPassword);
-}
-
-async function performLogin(handle, password) {
-    const userInfo = {
-        handle: handle,
-        password: password,
-    };
-
+/**
+ * @param {string} handle
+ * @param {string} password
+ */
+async function logIn(handle, password) {
     try {
-        const response = await fetch('/api/users/login', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRF-Token': csrfToken,
-            },
-            body: JSON.stringify(userInfo),
-        });
-
-        if (!response.ok) {
-            const errorData = await response.json();
-            return displayError(errorData.error || 'An error occurred');
-        }
-
-        const data = await response.json();
-
-        if (data.handle) {
-            console.log(`Successfully logged in as ${handle}!`);
-            redirectToHome();
-        }
+        const response = await post('login', { handle, password });
+        if (response === null || !(await response.json()).handle) return;
+        const home = new URL(location.href);
+        home.searchParams.delete('noauto');
+        home.pathname = '/';
+        location.href = home.toString();
     } catch (error) {
         console.error('Error logging in:', error);
         displayError(String(error));
     }
 }
 
-async function onUserSelected(user) {
-    if (!user.password) {
-        return await performLogin(user.handle, '');
-    }
+/** The handle the forms act for: the chosen account's, else the one typed. */
+let chosen = () => field('userHandle').value;
 
-    $('#passwordRecoveryBlock').hide();
-    $('#passwordEntryBlock').show();
-    $('#loginButton').off('click').on('click', async () => {
-        const password = String($('#userPassword').val());
-        await performLogin(user.handle, password);
-    });
+loginForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void logIn(chosen(), field('userPassword').value);
+});
+element('recoverPassword').addEventListener('click', async () => {
+    if ((await post('recover-step1', { handle: chosen() })) !== null) show(true);
+});
+recoveryForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const newPassword = field('newPassword').value;
+    const recovered = await post('recover-step2', { handle: chosen(), code: field('recoveryCode').value, newPassword });
+    if (recovered !== null) await logIn(chosen(), newPassword);
+});
+element('cancelRecovery').addEventListener('click', () => show(false));
 
-    $('#recoverPassword').off('click').on('click', async () => {
-        await sendRecoveryPart1(user.handle);
-    });
-
-    $('#sendRecovery').off('click').on('click', async () => {
-        const code = String($('#recoveryCode').val());
-        const newPassword = String($('#newPassword').val());
-        await sendRecoveryPart2(user.handle, code, newPassword);
-    });
-
-    displayError('');
-}
-
-function displayError(message) {
-    $('#errorMessage').text(message);
-}
-
-function redirectToHome() {
-    const currentUrl = new URL(window.location.href);
-    currentUrl.searchParams.delete('noauto');
-    currentUrl.pathname = '/';
-    window.location.href = currentUrl.toString();
-}
-
-function showRecoveryBlock() {
-    $('#passwordEntryBlock').hide();
-    $('#passwordRecoveryBlock').show();
-    displayError('');
-}
-
-function onCancelRecoveryClick() {
-    $('#passwordRecoveryBlock').hide();
-    $('#passwordEntryBlock').show();
-    displayError('');
-}
-
-function configureNormalLogin(userList) {
-    console.log('Discreet login is disabled');
-    $('#handleEntryBlock').hide();
-    $('#normalLoginPrompt').show();
-    $('#discreetLoginPrompt').hide();
-    console.log(userList);
-    for (const user of userList) {
-        const userBlock = $('<div></div>').addClass('userSelect');
-        const avatarBlock = $('<div></div>').addClass('avatar');
-        avatarBlock.append($('<img>').attr('src', user.avatar));
-        userBlock.append(avatarBlock);
-        userBlock.append($('<span></span>').addClass('userName').text(user.name));
-        userBlock.append($('<small></small>').addClass('userHandle').text(user.handle));
-        userBlock.on('click', () => onUserSelected(user));
-        $('#userList').append(userBlock);
+const listed = await post('list');
+// 204: the server doesn't say who has an account.
+if (listed !== null && listed.status === 204) {
+    element('normalLoginPrompt').hidden = true;
+    element('discreetLoginPrompt').hidden = false;
+    element('userList').hidden = true;
+    field('userHandle').hidden = false;
+    show(false);
+} else if (listed !== null) {
+    for (const account of /** @type {Account[]} */ (await listed.json())) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'userSelect';
+        const avatar = document.createElement('img');
+        avatar.src = account.avatar;
+        avatar.alt = '';
+        const name = document.createElement('span');
+        name.className = 'userName';
+        name.textContent = account.name;
+        const handle = document.createElement('small');
+        handle.className = 'userHandle';
+        handle.textContent = account.handle;
+        button.append(avatar, name, handle);
+        button.addEventListener('click', () => {
+            if (!account.password) return void logIn(account.handle, '');
+            chosen = () => account.handle;
+            show(false);
+            field('userPassword').focus();
+        });
+        element('userList').append(button);
     }
 }
-
-function configureDiscreetLogin() {
-    console.log('Discreet login is enabled');
-    $('#handleEntryBlock').show();
-    $('#normalLoginPrompt').hide();
-    $('#discreetLoginPrompt').show();
-    $('#userList').hide();
-    $('#passwordRecoveryBlock').hide();
-    $('#passwordEntryBlock').show();
-    $('#loginButton').off('click').on('click', async () => {
-        const handle = String($('#userHandle').val());
-        const password = String($('#userPassword').val());
-        await performLogin(handle, password);
-    });
-
-    $('#recoverPassword').off('click').on('click', async () => {
-        const handle = String($('#userHandle').val());
-        await sendRecoveryPart1(handle);
-    });
-
-    $('#sendRecovery').off('click').on('click', async () => {
-        const handle = String($('#userHandle').val());
-        const code = String($('#recoveryCode').val());
-        const newPassword = String($('#newPassword').val());
-        await sendRecoveryPart2(handle, code, newPassword);
-    });
-}
-
-(async function () {
-    initAccessibility();
-
-    csrfToken = await getCsrfToken();
-    const userList = await getUserList();
-
-    if (discreetLogin) {
-        configureDiscreetLogin();
-    } else {
-        configureNormalLogin(userList);
-    }
-    document.getElementById('shadow_popup').style.opacity = '';
-    $('#cancelRecovery').on('click', onCancelRecoveryClick);
-    $(document).on('keydown', (evt) => {
-        if (evt.key === 'Enter' && document.activeElement.tagName === 'INPUT') {
-            if ($('#passwordRecoveryBlock').is(':visible')) {
-                $('#sendRecovery').trigger('click');
-            } else {
-                $('#loginButton').trigger('click');
-            }
-        }
-    });
-})();
+element('userSelectBlock').hidden = false;

@@ -9,7 +9,7 @@ import { startOpenAICompat } from './openai-mock-server.js';
  */
 async function act(page, type, payload) {
     return page.evaluate(async ({ type, payload }) => {
-        const { actingSession, connected } = await import('/scripts/request-headers.js');
+        const { actingSession, connected } = await import('/ui/entry.js');
         return connected.session.act(actingSession(), type, payload);
     }, { type, payload });
 }

@@ -7,12 +7,8 @@ import type { Request, Response, Router } from 'express';
 
 const UI_ROOT = path.resolve(import.meta.dirname, '../ui');
 const CONFIG_FILE = path.join(UI_ROOT, 'vite.config.ts');
-const PUBLIC = path.resolve(UI_ROOT, '../../public');
 const DIST = path.join(UI_ROOT, 'dist');
-// Built in one build, so the editor and the reader share one copy of CodeMirror and lezer.
-const LIBRARIES = { lib: path.join(PUBLIC, 'lib.js'), 'live-editor-lib': path.join(PUBLIC, 'live-editor-lib.js') };
 const PAGE_DIR = 'ui';
-const LIBRARY_DIR = 'lib';
 const SOURCE_HASH_FILE = '.source-hash';
 const MANIFEST = '.vite/manifest.json';
 
@@ -32,7 +28,6 @@ const FEATURES = path.resolve(UI_ROOT, '../features');
 export async function sources(): Promise<string[]> {
     const features = (await fs.readdir(FEATURES)).sort().map((name) => path.join(FEATURES, name));
     return [
-        ...Object.values(LIBRARIES),
         UI_ROOT,
         path.resolve(UI_ROOT, '../page'),
         path.resolve(UI_ROOT, '../kit'),
@@ -263,19 +258,6 @@ async function viteBuild(dir: string, source: string) {
         logLevel: 'warn',
         build: { outDir: path.join(dir, PAGE_DIR) },
     });
-    await build({
-        configFile: false,
-        root: PUBLIC,
-        logLevel: 'warn',
-        build: {
-            outDir: path.join(dir, LIBRARY_DIR),
-            emptyOutDir: false,
-            minify: true,
-            manifest: true,
-            // Content-hashed names, so a page served an older build still gets that build's libraries.
-            lib: { entry: LIBRARIES, formats: ['es'], fileName: (_format, name) => `${name}-[hash].js` },
-        },
-    });
     await fs.writeFile(path.join(dir, SOURCE_HASH_FILE), source);
 }
 
@@ -359,8 +341,10 @@ export type ServeUiOptions = {
 export type ServedBuild = {
     /** Unique per build. */
     id: string;
-    /** Import map entries pointing a page at this build's entry and libraries. */
+    /** Import map entries pointing a page at this build's entry. */
     imports: Record<string, string>;
+    /** The modules the entry needs at once, for the page to ask for them together with it. */
+    preloads: string[];
 };
 
 export type ServedUi = {
@@ -373,8 +357,6 @@ type Build = ServedBuild & {
     directory: string;
     /** Served files, as paths relative to `directory`. */
     files: Set<string>;
-    /** Library URL -> its file in this build. */
-    libraries: Map<string, string>;
 };
 
 /** Files under `dir` as `/`-separated relative paths, skipping any path with a dot-prefixed part. */
@@ -386,30 +368,29 @@ async function servedFiles(dir: string): Promise<string[]> {
         .map((parts) => parts.join('/'));
 }
 
-type Manifest = Record<string, { file: string; name?: string; isEntry?: boolean }>;
+type Manifest = Record<string, { file: string; imports?: string[] }>;
+const SOURCE_ENTRY = 'src/entry.ts';
 
 async function loadBuild(outDir: string, id: string, dev: boolean): Promise<Build> {
     const directory = path.join(outDir, BUILDS, id);
-    const manifest = async (dir: string) =>
-        JSON.parse(await fs.readFile(path.join(directory, dir, MANIFEST), 'utf8')) as Manifest;
     const imports: Record<string, string> = {};
-    const libraries = new Map<string, string>();
-    const built = Object.values(await manifest(LIBRARY_DIR));
-    for (const [name, file] of Object.entries(LIBRARIES)) {
-        const entry = built.find((chunk) => chunk.isEntry === true && chunk.name === name);
-        if (!entry) throw new Error(`build ${id}: no library ${name}`);
-        const url = `/${path.relative(PUBLIC, file).split(path.sep).join('/')}`;
-        imports[url] = `/${entry.file}`;
-        libraries.set(url, entry.file);
-    }
+    const preloads = new Set<string>();
     if (dev) {
-        imports[ENTRY] = '/ui/src/main.tsx';
+        imports[ENTRY] = `/ui/${SOURCE_ENTRY}`;
     } else {
-        const main = (await manifest(PAGE_DIR))['src/main.tsx'];
-        if (!main) throw new Error(`build ${id}: no entry src/main.tsx`);
+        const manifest = JSON.parse(await fs.readFile(path.join(directory, PAGE_DIR, MANIFEST), 'utf8')) as Manifest;
+        const main = manifest[SOURCE_ENTRY];
+        if (!main) throw new Error(`build ${id}: no entry ${SOURCE_ENTRY}`);
         imports[ENTRY] = `/${PAGE_DIR}/${main.file}`;
+        const need = (chunk: string) => {
+            const file = manifest[chunk]?.file;
+            if (file === undefined || preloads.has(`/${PAGE_DIR}/${file}`)) return;
+            preloads.add(`/${PAGE_DIR}/${file}`);
+            for (const next of manifest[chunk]?.imports ?? []) need(next);
+        };
+        need(SOURCE_ENTRY);
     }
-    return { id, imports, directory, files: new Set(await servedFiles(directory)), libraries };
+    return { id, imports, preloads: [...preloads], directory, files: new Set(await servedFiles(directory)) };
 }
 
 const IMMUTABLE = { immutable: true, maxAge: '365d' } as const;
@@ -478,27 +459,6 @@ export async function serveUi({ dev, outDir = DIST, releases = RELEASE_BASE }: S
             return true;
         }),
     );
-    // Libraries and their shared chunks, served at the root beside the old page's modules.
-    router.get(
-        /^\/[^/]+\.js$/,
-        route(async (request, response) => {
-            const now = await current();
-            const library = now.libraries.get(request.path);
-            if (library !== undefined) {
-                response.type('text/javascript').sendFile(`${LIBRARY_DIR}/${library}`, {
-                    root: now.directory,
-                    cacheControl: false,
-                    headers: { 'Cache-Control': 'no-cache' },
-                });
-                return true;
-            }
-            const relative = `${LIBRARY_DIR}${request.path}`;
-            const build = await find(relative);
-            if (build === null) return false;
-            response.type('text/javascript').sendFile(relative, { root: build.directory, ...IMMUTABLE });
-            return true;
-        }),
-    );
     if (dev) {
         const { createServer } = await import('vite');
         const server = await createServer({
@@ -532,8 +492,8 @@ export async function serveUi({ dev, outDir = DIST, releases = RELEASE_BASE }: S
     return {
         router,
         current: async () => {
-            const { id, imports } = await current();
-            return { id, imports };
+            const { id, imports, preloads } = await current();
+            return { id, imports, preloads };
         },
     };
 }

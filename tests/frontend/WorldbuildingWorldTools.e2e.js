@@ -71,7 +71,7 @@ test.describe('world tools', () => {
         await expect(control).toHaveAttribute('aria-expanded', 'false');
         await expect(panel).toBeVisible();
         await expect.poll(() => page.evaluate(async () => {
-            const { newUi } = await import('/scripts/new-ui-page.js');
+            const { newUi } = await import('/ui/entry.js');
             return newUi().settings.value('world_info/character_strategy');
         })).toBe('character_first');
     });

@@ -6,10 +6,7 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
 }
 
 async function awaitAppReady(page) {
-    await page.evaluate(() => new Promise(resolve => {
-        const { eventSource, eventTypes } = window['stTest'].context();
-        eventSource.once(eventTypes.APP_READY, resolve);
-    }));
+    await page.evaluate(() => window['stTest'].context().ready);
 }
 
 /**

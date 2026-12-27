@@ -12,7 +12,7 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
  */
 async function windowState(page) {
     return page.evaluate(async () => {
-        const { actingSession, connected } = await import('/scripts/request-headers.js');
+        const { actingSession, connected } = await import('/ui/entry.js');
         return {
             home: connected.session.home(),
             acting: actingSession(),

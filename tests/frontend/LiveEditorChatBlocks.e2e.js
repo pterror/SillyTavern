@@ -44,7 +44,7 @@ async function editedMessage(page) {
 /** @param {import('@playwright/test').Locator} editor its `.cm-editor` */
 function lineLayout(editor) {
     return editor.evaluate(async (dom) => {
-        const lib = await import('/live-editor-lib.js');
+        const lib = { view: await (await import('/ui/entry.js')).codemirrorView() };
         const view = /** @type {import('@codemirror/view').EditorView} */ (lib.view.EditorView.findFromDOM(/** @type {HTMLElement} */ (dom)));
         return [...dom.querySelectorAll('.cm-line')].map((line) => {
             const box = line.getBoundingClientRect();
@@ -70,7 +70,7 @@ async function measureMessageEditor(page) {
     await page.keyboard.press('End');
     await page.keyboard.press('Shift+Home');
     const selection = await editor.evaluate(async (dom) => {
-        const lib = await import('/live-editor-lib.js');
+        const lib = { view: await (await import('/ui/entry.js')).codemirrorView() };
         const view = /** @type {import('@codemirror/view').EditorView} */ (lib.view.EditorView.findFromDOM(/** @type {HTMLElement} */ (dom)));
         const { from, to } = view.state.selection.main;
         return view.state.sliceDoc(from, to);

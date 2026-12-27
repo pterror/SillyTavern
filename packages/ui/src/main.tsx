@@ -65,6 +65,21 @@ import { cardExport } from './card-export.ts';
 import { mountCardStyles } from './card-styles.ts';
 import { copyText } from './copy.ts';
 import { Backups, backupPorts } from './backups.tsx';
+import { applyBrowserFixes } from './browser-fixes.ts';
+import { followClassButtons } from './class-buttons.ts';
+import { connectionCommands } from './connection-commands.ts';
+import { replyTo, takeOpenRouterKey } from './connection-extras.tsx';
+import type { ConnectionPorts } from './connection-extras.tsx';
+import { DebugMenu } from './debug-menu.tsx';
+import { DeviceList, devicePorts, offerDevice } from './devices.tsx';
+import { welcomeAtFirstRun } from './first-run.tsx';
+import { followFocusStyles } from './focus-styles.ts';
+import { poster } from './http.ts';
+import { followNumberWheel } from './number-wheel.ts';
+import { watchServerBuild } from './server-build.ts';
+import { watchTabUse } from './tab-use.ts';
+import { upstreamPromptsImport } from './upstream-prompts.ts';
+import { download } from '@st/kit';
 import { LanguageChoice } from './language.tsx';
 import { createAppearance, drawingKey } from './appearance.ts';
 import type { TextShowing } from './appearance.ts';
@@ -86,7 +101,7 @@ import type { OldPage as RecentHistoryOldPage } from '@st/recent-history/page';
 import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
 import { Layout, Rail, pageOpener, tabsCompat, tabsModel } from '@st/tabs/page';
 import { ChatTarget } from '@st/tabs/page-kit';
-import type { OldPage as TabsOldPage, PageLabel } from '@st/tabs/page';
+import type { PageLabel } from '@st/tabs/page';
 import type { Kind as TabKind } from '@st/tabs/protocol';
 import { NameStyleScreen, nameStylesCompat } from '@st/name-styles/page';
 import { PAGE as NAME_STYLES_PAGE } from '@st/name-styles/protocol';
@@ -97,19 +112,6 @@ import type { TextPorts } from '@st/worldbuilding/page';
 import { PAGE as WORLDBUILDING_PAGE } from '@st/worldbuilding/protocol';
 import { render } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
-
-export type StartOptions = {
-    tabs: Pick<TabsOldPage, 'shown'>;
-    containers: {
-        backgroundLayer: HTMLElement;
-        // `main` gets class `tab-shows-<kind>` for the active tab's kind; tab groups draw in `tabStrip`. `home` and
-        // `pageTabs` are the old launcher and page-tab hosts, both hidden.
-        main: HTMLElement;
-        tabStrip: HTMLElement;
-        home: HTMLElement;
-        pageTabs: HTMLElement;
-    };
-};
 
 // Rail pages, in display order.
 const RAIL_PAGES = [
@@ -146,8 +148,18 @@ async function videoAsImage(chosen: Upload): Promise<Upload | Text> {
 }
 
 /** The page of a window that `connect` started. */
-export function start({ session, notices, translation, placeNotices }: Connected, options: StartOptions) {
+export function start({ session, device, notices, translation, placeNotices }: Connected) {
     const { t } = translation;
+    const made = (id: string, parent: HTMLElement) => {
+        const element = document.createElement('div');
+        element.id = id;
+        parent.append(element);
+        return element;
+    };
+    const backgroundLayer = made('bg1', document.body);
+    // Gets class `tab-shows-<kind>` for the active tab's kind.
+    const main = made('sheld', document.body);
+    const tabStrip = made('tab_strip', main);
     // Owner id for the old page's dialogs; they belong to whichever tab is the chat tab.
     const oldDialogs = 'old';
     const tabDialogs = parkTabDialogs(
@@ -168,9 +180,12 @@ export function start({ session, notices, translation, placeNotices }: Connected
             if (mark !== undefined) void pageWindow.keepSince(mark);
         });
     });
-    const shown = () => {
-        options.tabs.shown();
+    // After a tab is shown. Modal dialogs are left alone: `parkTabDialogs` hides them per tab.
+    const closePopovers = () => {
+        for (const popover of document.querySelectorAll<HTMLElement>('[popover="auto"]:popover-open'))
+            popover.hidePopover();
     };
+    const shown = closePopovers;
     const openPage = pageOpener(pageWindow, shown);
     const tabs = tabsCompat(pageWindow, openPage, shown);
     // The session that what isn't in a tab acts for: that of the tab with messages active last, else the window's.
@@ -188,7 +203,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
         document,
         client,
         tokens,
-        background: options.containers.backgroundLayer,
+        background: backgroundLayer,
         placeNotices,
     });
     // Like the character list, images follow the animated-thumbnails setting as resolved for old code's tab.
@@ -378,7 +393,6 @@ export function start({ session, notices, translation, placeNotices }: Connected
                 ),
             );
         });
-    const { backgroundLayer } = options.containers;
     pages[BACKGROUNDS_PAGE.id] = {
         label: t('Backgrounds'),
         icon: 'backgrounds',
@@ -781,7 +795,6 @@ export function start({ session, notices, translation, placeNotices }: Connected
         },
     ]);
 
-    const { main, tabStrip, home, pageTabs } = options.containers;
     const tabsView = tabsModel({ client: pageWindow.home, old: { shown, failed: notices.failed }, pages, t });
     commands.register(tabsView.commands());
     commands.register(tabsView.pageCommands());
@@ -834,10 +847,6 @@ export function start({ session, notices, translation, placeNotices }: Connected
         },
         windowTab,
     );
-    // `Layout` draws the tabs' bodies in the tab groups instead.
-    home.hidden = true;
-    pageTabs.hidden = true;
-
     const hasWindow = session.listen({
         fresh: () => void pageWindow.reconnected(),
         receive: (message) => {
@@ -847,7 +856,102 @@ export function start({ session, notices, translation, placeNotices }: Connected
     if (hasWindow) void pageWindow.reconnected();
 
     const presetsView = client.view<PresetsView>(PRESETS_VIEW);
+    const actingHeaders = () => session.headers(untrack(acting));
+    const post = poster(actingHeaders);
+    const connection: ConnectionPorts = {
+        post,
+        notices,
+        ask: askKit,
+        value: (setting) => untrack(settings)?.values[setting],
+        backend: () => untrack(settings)?.api.backend ?? '',
+        setValue: async (setting, value) => {
+            const level = untrack(settings)?.range.to ?? 'default';
+            return (await client.send('settings.set', { setting, level, value })).ok;
+        },
+        refresh: async () => (await client.send('settings.live.recheck', { force: true })).ok,
+        answer: () => {
+            const status = untrack(live)?.status?.status;
+            return status?.state === 'ok' ? status.answer : null;
+        },
+    };
+    const devices = devicePorts(post);
+    const importUpstreamPrompts = upstreamPromptsImport({ view: window, post, notices });
+    commands.register(
+        connectionCommands({
+            t,
+            connection,
+            headers: actingHeaders,
+            // What the file can't hold is said.
+            exportPrompts: async () => {
+                const answer = await client.send('presets.upstream.export', { kinds: ['openai'] });
+                if (!answer.ok) {
+                    notices.failed(answer.error);
+                    return;
+                }
+                const { name, ...file } = (exportedFiles(answer.outcome)['openai'] ?? {}) as { name?: string };
+                download(
+                    `${name === undefined || name === '' ? t('Prompts') : name}.json`,
+                    JSON.stringify(file, null, 4),
+                    'application/json',
+                );
+                const warnings = importWarnings(answer.outcome);
+                if (warnings.length > 0)
+                    notices.show({
+                        tone: 'warning',
+                        lasting: true,
+                        text: text`Not in the file: ${warnings.join('\n') as Data}`,
+                    });
+            },
+            openHelp: async () => {
+                const error = await showInPage(HELP_PAGE.id, 'help.open', { name: '' });
+                if (error !== null) notices.failed(error);
+            },
+            openDevices: () =>
+                void askKit<null>((answer) =>
+                    viewOf(DeviceList, { ports: devices, own: device, onClose: () => answer(null) }),
+                ),
+            openDebug: () =>
+                void askKit<null>((answer) =>
+                    viewOf(DebugMenu, {
+                        ports: { post, replyTo: (prompt) => replyTo(prompt, post, actingHeaders) },
+                        onClose: () => answer(null),
+                    }),
+                ),
+        }),
+    );
+
+    watchServerBuild(window, notices);
+    watchTabUse(
+        window,
+        () =>
+            // oxlint-disable-next-line no-restricted-globals -- must outlive the page, which the connection doesn't
+            void fetch('/api/tab/used', { method: 'POST', headers: session.headers(), keepalive: true }).catch(
+                () => {},
+            ),
+    );
+    applyBrowserFixes(document);
+    followNumberWheel(document);
+    followClassButtons(document, focusActions.attach);
+    followFocusStyles(document);
+    const said = (what: string) => (error: unknown) => {
+        console.error(`${what} failed:`, error);
+    };
+    void takeOpenRouterKey(connection);
+    offerDevice({ ports: devices, own: device, notices, ask: askKit }).catch(said('The device check'));
+    importUpstreamPrompts().catch(said('The import of upstream itemized prompts'));
+    welcomeAtFirstRun({
+        post,
+        ask: askKit,
+        importCharacters: () => void lists.importFromUrls(),
+        nameUser: async (name) => {
+            const named = await client.send('personas.nameUser', { name });
+            if (!named.ok) notices.failed(named.error);
+        },
+    }).catch(said('The welcome'));
+
     return {
+        importUpstreamPrompts,
+        headers: actingHeaders,
         acting: () => untrack(acting),
         tabs: {
             open: tabs.open,
@@ -860,7 +964,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
             activate: async (id: string): Promise<string | null> => {
                 const shown = await pageWindow.home.send('tabs.activate', { id });
                 if (!shown.ok) return shown.error;
-                options.tabs.shown();
+                closePopovers();
                 return null;
             },
         },
@@ -943,12 +1047,9 @@ export function start({ session, notices, translation, placeNotices }: Connected
             // The connected backend's name, '' if none.
             backend: (): string => untrack(settings)?.api.backend ?? '',
             // Sets it at the top of the window's range. Resolves to whether the server took it.
-            setValue: async (setting: string, value: unknown) => {
-                const level = untrack(settings)?.range.to ?? 'default';
-                return (await client.send('settings.set', { setting, level, value })).ok;
-            },
+            setValue: connection.setValue,
             // Checks the connection again, past every source's cache. Resolves to whether the server took the request.
-            refreshConnection: async () => (await client.send('settings.live.recheck', { force: true })).ok,
+            refreshConnection: connection.refresh,
             // Calls `run` with the connection status now and whenever it changes; undefined until read.
             followConnection(run: (status: ConnectionStatus | undefined) => void) {
                 createRoot(() => {

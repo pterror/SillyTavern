@@ -22,7 +22,7 @@ test.describe('thumbnails', () => {
         const atMessage = messagesIn(other).first().locator('.mesAvatarWrapper img').first();
         await expect(atMessage).toHaveAttribute('src', first);
 
-        expect(await page.evaluate(async character => (await import('/scripts/new-ui-page.js')).newUi().characterEditor.open(character), character)).toBeNull();
+        expect(await page.evaluate(async character => (await import('/ui/entry.js')).newUi().characterEditor.open(character), character)).toBeNull();
         const editor = page.locator('.page-tab[data-page="character"]:not([hidden])');
         const chooser = page.waitForEvent('filechooser');
         await editor.getByRole('button', { name: 'Change the image', exact: true }).click();

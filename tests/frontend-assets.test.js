@@ -110,39 +110,32 @@ describe('FrontendAssets', () => {
         expect(await assets.version('/scripts/templates/img.html')).toBe(template.hash);
     });
 
-    test('lists public files in the manifest without .git', async () => {
-        const manifest = await makeAssets().manifest();
-        expect(manifest.has('/script.js')).toBe(true);
-        expect([...manifest.keys()].some(key => key.includes('.git'))).toBe(false);
-        expect(manifest.get('/lib.js')).toBe(await makeAssets().version('/lib.js'));
-    });
-
-    test('maps a module alias over its public file, and renders another build for other aliases', async () => {
+    test('renders another build for other module aliases', async () => {
         const index = path.join(publicDirectory, 'index.html');
         const importMap = (/** @type {string} */ body) => JSON.parse(/<script type="importmap">(.*?)<\/script>/.exec(body)[1]).imports;
-        const before = await makeAssets({ '/lib.js': '/lib-A.js' }).renderIndex(index);
-        const after = await makeAssets({ '/lib.js': '/lib-B.js' }).renderIndex(index);
-        expect(importMap(before.body)['/lib.js']).toBe('/lib-A.js');
-        expect(importMap(after.body)['/lib.js']).toBe('/lib-B.js');
+        const before = await makeAssets({ '/ui/entry.js': '/ui/entry-A.js' }).renderIndex(index);
+        const after = await makeAssets({ '/ui/entry.js': '/ui/entry-B.js' }).renderIndex(index);
+        expect(importMap(before.body)).toEqual({ '/ui/entry.js': '/ui/entry-A.js' });
+        expect(importMap(after.body)).toEqual({ '/ui/entry.js': '/ui/entry-B.js' });
         expect(after.buildId).not.toBe(before.buildId);
     });
 
-    test('adds an import map of every module to the index', async () => {
-        const assets = makeAssets();
+    test('versions what the index names and adds the build id and the preloads', async () => {
+        const assets = new FrontendAssets({
+            publicDirectory,
+            userCssPath: () => path.join(root, 'data', '_css', 'user.css'),
+            modulePreloads: async () => ['/ui/a.js', '/ui/b.js'],
+        });
         const { body, buildId } = await assets.renderIndex(path.join(publicDirectory, 'index.html'));
-        const manifest = await assets.manifest();
-        const importMap = JSON.parse(/<script type="importmap">(.*?)<\/script>/.exec(body)[1]);
-        expect(importMap.imports['/scripts/a.js']).toBe(`/scripts/a.js?${ASSET_VERSION_PARAM}=${manifest.get('/scripts/a.js')}`);
-        expect(body).toContain(`src="script.js?${ASSET_VERSION_PARAM}=${manifest.get('/script.js')}"`);
-        expect(body).toContain(`href="style.css?${ASSET_VERSION_PARAM}=${manifest.get('/style.css')}"`);
+        expect(body).toContain(`src="script.js?${ASSET_VERSION_PARAM}=${await assets.version('/script.js')}"`);
+        expect(body).toContain(`href="style.css?${ASSET_VERSION_PARAM}=${await assets.version('/style.css')}"`);
         expect(body).toContain('href="#top"');
         expect(body).toContain('src="https://example.com/a.png"');
-        const runtime = JSON.parse(/<script type="application\/json" id="st-asset-versions">(.*?)<\/script>/.exec(body)[1]);
-        expect(runtime['/scripts/templates/t.html']).toBe(manifest.get('/scripts/templates/t.html'));
+        expect(body).toContain('<link rel="modulepreload" href="/ui/a.js">\n    <link rel="modulepreload" href="/ui/b.js">');
         expect(body).toContain(`<meta name="st-build" content="${buildId}">`);
         expect(assets.buildId).toBe(buildId);
 
-        write(path.join(publicDirectory, 'scripts/templates/t.html'), '<div>changed</div>');
+        write(path.join(publicDirectory, 'css/child.css'), '@font-face { src: url(../fonts/f.woff2); } .changed {}');
         const rebuilt = (await assets.renderIndex(path.join(publicDirectory, 'index.html'))).buildId;
         expect(rebuilt).not.toBe(buildId);
         expect(assets.buildId).toBe(rebuilt);

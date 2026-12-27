@@ -8,7 +8,7 @@ import { testSetup } from './frontent-test-utils.js';
  */
 async function act(page, type, payload) {
     return page.evaluate(async ({ type, payload }) => {
-        const { actingSession, connected } = await import('/scripts/request-headers.js');
+        const { actingSession, connected } = await import('/ui/entry.js');
         return connected.session.act(actingSession(), type, payload);
     }, { type, payload });
 }
@@ -16,7 +16,7 @@ async function act(page, type, payload) {
 test('presets.all.switchOn: applies the Azure theme, also after reload', async ({ page }) => {
     await testSetup.awaitST({ page });
     const shownTheme = () => page.evaluate(async () => {
-        const { newUi } = await import('/scripts/new-ui-page.js');
+        const { newUi } = await import('/ui/entry.js');
         const [main_text_color, shadow_width] = ['main_text_color', 'shadow_width'].map(key => newUi().settings.value(`theme/${key}`));
         return { main_text_color, shadow_width, css: document.documentElement.style.getPropertyValue('--SmartThemeBodyColor') };
     });
@@ -33,7 +33,7 @@ test('presets.all.switchOn: applies the Azure theme, also after reload', async (
 test('main_text_color: sets --SmartThemeBodyColor after reload', async ({ page }) => {
     await testSetup.awaitST({ page });
     const color = 'rgba(12, 34, 56, 1)';
-    expect(await page.evaluate(async color => (await import('/scripts/new-ui-page.js')).newUi().settings.setValue('theme/main_text_color', color), color)).toBe(true);
+    expect(await page.evaluate(async color => (await import('/ui/entry.js')).newUi().settings.setValue('theme/main_text_color', color), color)).toBe(true);
     await page.reload();
     await testSetup.awaitST({ page });
     expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--SmartThemeBodyColor'))).toBe(color);

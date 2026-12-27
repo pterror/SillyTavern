@@ -13,7 +13,7 @@ async function leaveALine(page) {
     const says = (/** @type {string} */ text) => ({ as: /** @type {const} */ ('character'), speaker: character, text });
     const ids = await goToLine(page, [character], [{ text: 'hello' }, says('reply one'), { text: 'more' }, says('reply two')]);
     await page.evaluate(async ({ character, beside, message }) => {
-        const { actingSession, connected } = await import('/scripts/request-headers.js');
+        const { actingSession, connected } = await import('/ui/entry.js');
         const headers = window['stTest'].context().getRequestHeaders();
         const last = await (await fetch('/api/ui/states.last', { method: 'POST', headers, body: JSON.stringify({ character }) })).json();
         const added = await connected.session.act(actingSession(), 'messages.addSwipe', { history: last.value.history, beside: { message: beside }, message });
@@ -70,7 +70,7 @@ test.describe('recentHistory page', () => {
 
     test('is about the messages tab used last and reuses one tab from any opener', async ({ page }) => {
         await leaveALine(page);
-        await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().recentHistory.open());
+        await page.evaluate(async () => (await import('/ui/entry.js')).newUi().recentHistory.open());
         await expect(historyTabs(page)).toHaveText('Recent history');
         await expect(history(page).locator('[role=tab][aria-selected=true]')).toHaveText('From here');
 

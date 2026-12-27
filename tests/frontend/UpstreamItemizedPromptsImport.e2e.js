@@ -26,31 +26,43 @@ test.use({
     },
 });
 
-test.describe('importUpstreamItemizedPrompts', () => {
+test.describe('the import of upstream itemized prompts', () => {
     test('attaches entries to their messages and warns about unplaced ones', async ({ page }) => {
         await testSetup.awaitFreshST({ page });
         const character = await characterNamed(page, NAME);
         await expect.poll(async () => (await storedLine(page, character)).length).toBe(3);
 
         const left = await page.evaluate(async ({ chatId }) => {
-            const { localforage } = await import('/lib.js');
-            const storage = localforage.createInstance({ name: 'SillyTavern_Prompts' });
-            const { importUpstreamItemizedPrompts } = await import('/scripts/itemized-prompts.js');
-            await storage.setItem(chatId, [
+            // As upstream's localforage lays the store out.
+            const database = await new Promise((resolve, reject) => {
+                const request = indexedDB.open('SillyTavern_Prompts', 2);
+                request.onupgradeneeded = () => request.result.createObjectStore('keyvaluepairs');
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+            const store = (mode) => database.transaction('keyvaluepairs', mode).objectStore('keyvaluepairs');
+            const done = (request) => new Promise((resolve, reject) => {
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+            const importPrompts = (await import('/ui/entry.js')).newUi().importUpstreamPrompts;
+            await done(store('readwrite').put([
                 { mesId: 0, rawPrompt: 'prompt for the greeting' },
                 { mesId: 2, rawPrompt: 'prompt for the reply' },
                 { mesId: 7, rawPrompt: 'past the end' },
-            ]);
-            // The page also runs importUpstreamItemizedPrompts on ready; that run may land between these writes.
-            const onReady = importUpstreamItemizedPrompts();
-            await storage.setItem('No such chat', [{ mesId: 0, rawPrompt: 'orphan' }]);
-            await Promise.all([onReady, importUpstreamItemizedPrompts()]);
-            return { chat: await storage.getItem(chatId), orphan: await storage.getItem('No such chat') };
+            ], chatId));
+            // The page also imports at its start; that run may land between these writes.
+            const first = importPrompts();
+            await done(store('readwrite').put([{ mesId: 0, rawPrompt: 'orphan' }], 'No such chat'));
+            await Promise.all([first, importPrompts()]);
+            const left = { chat: await done(store('readonly').get(chatId)), orphan: await done(store('readonly').get('No such chat')) };
+            database.close();
+            return left;
         }, { chatId: CHAT });
         expect(left.chat).toEqual([{ mesId: 7, rawPrompt: 'past the end' }]);
         expect(left.orphan).toEqual([{ mesId: 0, rawPrompt: 'orphan' }]);
 
-        const warning = page.locator('#toast-container .toast-warning', { hasText: 'itemized' });
+        const warning = page.locator('[data-kit="notices"] [data-kit="status"]', { hasText: 'itemized' });
         await expect(warning).toContainText('No such chat', { timeout: 10000 });
         await expect(warning).toContainText(`${CHAT}, message 7`);
         await expect(warning).toHaveCount(1);

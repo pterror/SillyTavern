@@ -8,7 +8,7 @@ import { createCharacters, createTag, setList, testSetup, windowTabs } from './f
  * @param {{ property: string, value: string }[]} set
  */
 const setRest = (page, thing, set) => page.evaluate(async ({ thing, set }) => {
-    const { newUi } = await import('/scripts/new-ui-page.js');
+    const { newUi } = await import('/ui/entry.js');
     return newUi().nameStyles.setDeclarations({ thing }, 'rest', set, []);
 }, { thing, set });
 
@@ -65,7 +65,7 @@ test('nameStyles: styles a tag chip and its tag manager row, opens Look from the
     await createTag(page, 'Bard', { on: [character] });
     const bard = await page.locator('.characters-page-rows .tags .tag', { hasText: 'Bard' }).getAttribute('data-thing');
     expect(await page.evaluate(async (thing) => {
-        const { newUi } = await import('/scripts/new-ui-page.js');
+        const { newUi } = await import('/ui/entry.js');
         return newUi().nameStyles.open(thing);
     }, bard)).toBeNull();
     await expect(screen.getByRole('heading', { name: 'Bard', exact: true })).toBeVisible();

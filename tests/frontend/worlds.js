@@ -34,7 +34,7 @@ export async function closeWorlds(page) {
  */
 export async function cachedWorlds(page) {
     return page.evaluate(async () => {
-        const { newUi } = await import('/scripts/new-ui-page.js');
+        const { newUi } = await import('/ui/entry.js');
         return Object.fromEntries((newUi().worldbuilding.worlds() ?? []).map(world => [world.name, { id: world.id, isGlobal: world.isGlobal }]));
     });
 }
@@ -91,7 +91,7 @@ export async function openWorld(page, name) {
     // CDP holds an evaluation's returned promise only weakly; rendering the page inside the evaluation can let it be
     // collected, failing it as if the page had navigated. So the world is opened after the evaluation settles.
     await page.evaluate(async (id) => {
-        const { newUi } = await import('/scripts/new-ui-page.js');
+        const { newUi } = await import('/ui/entry.js');
         setTimeout(() => newUi().worldbuilding.openLorebook(id));
     }, (await cachedWorlds(page))[name].id);
     await expect(worldsPane(page).locator('h1.wb-landing-name')).toHaveText(name);

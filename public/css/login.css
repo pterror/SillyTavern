@@ -1,34 +1,121 @@
-body.login #shadow_popup {
-    opacity: 1;
+/* The login page's own styles. The theme's colors come from css/theme-defaults.css. */
+
+body.login {
+    margin: 0;
+    min-height: 100dvh;
     display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: rgb(36, 36, 37);
+    color: var(--SmartThemeBodyColor);
+    font-family: 'Noto Sans', sans-serif;
+    font-size: 15px;
+    color-scheme: only dark;
+}
+
+body.login [hidden] {
+    display: none !important;
+}
+
+body.login #userSelectBlock {
+    box-sizing: border-box;
+    width: min(500px, 100vw - 20px);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    text-align: center;
+    background-color: var(--SmartThemeBlurTintColor);
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 10px;
+    box-shadow: 0 0 14px var(--SmartThemeShadowColor);
+}
+
+body.login h2,
+body.login h3,
+body.login p {
+    margin: 0;
+}
+
+body.login #logoBlock {
+    display: flex;
+    align-items: center;
+    gap: 10px;
 }
 
 body.login .logo {
     max-width: 30px;
 }
 
-body.login #logoBlock {
-    align-items: center;
-    margin: 0 auto;
+body.login #userList {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-evenly;
     gap: 10px;
 }
 
-body.login .userSelect {
+body.login form {
     display: flex;
     flex-direction: column;
-    color: var(--SmartThemeBodyColor);
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+}
+
+body.login .buttons {
+    display: flex;
+    gap: 10px;
+}
+
+body.login input,
+body.login button {
+    font: inherit;
+    color: inherit;
     border: 1px solid var(--SmartThemeBorderColor);
     border-radius: 5px;
-    padding: 3px 5px;
-    width: 30%;
+}
+
+body.login input {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 5px 8px;
+    background-color: rgba(0, 0, 0, 0.3);
+}
+
+body.login button {
+    padding: 5px 12px;
     cursor: pointer;
-    margin: 5px 0;
-    transition: background-color var(--animation-duration) ease-in-out;
+    background-color: rgba(255, 255, 255, 0.06);
+}
+
+body.login button:hover,
+body.login button:focus-visible {
+    background-color: rgba(255, 255, 255, 0.14);
+}
+
+body.login button.link {
+    border: none;
+    padding: 0;
+    background: none;
+    text-decoration: underline;
+}
+
+body.login .userSelect {
+    width: 30%;
+    padding: 3px 5px;
     display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-content: center;
-    text-align: center;
     overflow: hidden;
+}
+
+body.login .userSelect img {
+    width: 50px;
+    height: 50px;
+    border-radius: 50%;
+    object-fit: cover;
 }
 
 body.login .userSelect .userName,
@@ -39,12 +126,10 @@ body.login .userSelect .userHandle {
     white-space: nowrap;
 }
 
-body.login .userSelect:hover {
-    background-color: var(--black30a);
+body.login #errorMessage {
+    color: rgb(255, 150, 130);
 }
 
-body.login #handleEntryBlock,
-body.login #passwordEntryBlock,
-body.login #passwordRecoveryBlock {
-    margin: 2px;
+body.login #errorMessage:empty {
+    display: none;
 }

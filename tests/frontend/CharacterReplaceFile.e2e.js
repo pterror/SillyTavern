@@ -47,7 +47,7 @@ async function serveCard(card) {
 async function replaceNew(page, button, url) {
     await testSetup.awaitST({ page });
     const [character] = await createCharacters(page, ['Replaceable'], { greetings: ['Start A', 'Start B'] });
-    await page.evaluate(async id => (await import('/scripts/new-ui-page.js')).newUi().characterEditor.open(id), character);
+    await page.evaluate(async id => (await import('/ui/entry.js')).newUi().characterEditor.open(id), character);
     await page.locator('.page-tab[data-page="character"]:not([hidden])').getByRole('button', { name: 'More…', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Replace / Update', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Replace Character', exact: true });

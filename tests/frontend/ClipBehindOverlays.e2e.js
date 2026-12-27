@@ -10,8 +10,7 @@ async function loadApp(page) {
     await testSetup.awaitST({ page });
     await page.evaluate(() => {
         window['__appReady'] = false;
-        const { eventSource, eventTypes } = window['stTest'].context();
-        eventSource.once(eventTypes.APP_READY, () => { window['__appReady'] = true; });
+        void window['stTest'].context().ready.then(() => { window['__appReady'] = true; });
     });
     await page.waitForFunction(() => window['__appReady'], null, { timeout: 60000 });
 }

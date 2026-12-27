@@ -54,8 +54,6 @@ import { FrontendAssets, frontendAssetMiddleware } from './frontend-assets.js';
 import compressionMiddleware from './middleware/compression.js';
 import { serveUi } from '@st/serve-ui';
 import { themeDefaultsCss } from './theme-defaults-css.js';
-import { MODULES as SETTINGS_MODULES } from '../packages/features/settings/settings-index.js';
-import { STRICT as STRICT_SETTINGS } from '../public/scripts/settings-strictness.js';
 import {
     getVersion,
     color,
@@ -230,8 +228,9 @@ const frontendAssets = new FrontendAssets({
     publicDirectory: path.join(serverDirectory, 'public'),
     userCssPath: () => path.join(globalThis.DATA_ROOT, '_css', 'user.css'),
     moduleAliases: async () => (servedUi ? (await servedUi.current()).imports : {}),
+    modulePreloads: async () => (servedUi ? (await servedUi.current()).preloads : []),
 });
-const indexPath = path.join(serverDirectory, 'public', 'index.html');
+const indexPath = path.join(serverDirectory, 'packages', 'ui', 'page.html');
 /** @type {string|null} the build of the new page `frontendAssets.buildId` was last rendered with */
 let indexUiBuild = null;
 
@@ -321,16 +320,8 @@ app.use(frontendAssetMiddleware(frontendAssets));
 let servedUi = null;
 app.use((request, response, next) => (servedUi ? servedUi.router(request, response, next) : next()));
 app.use(userCssMiddleware);
-// The page can't read STRICT_SETTINGS from the environment, so the server serves it.
-if (STRICT_SETTINGS) app.use('/scripts/settings-strictness.js', (request, response, next) => (['GET', 'HEAD'].includes(request.method) && request.path === '/' ? response.type('text/javascript').send('export const STRICT = true;\n') : next()));
 app.use(express.static(path.join(serverDirectory, 'public'), {}));
-// Serves the settings declarations (and the text tag setting.js re-exports) at their repo paths, which
-// public/scripts/setting-schemas.js imports via settings-index.js.
-for (const file of ['packages/features/settings/settings-index.js', 'packages/features/settings/setting.js', 'packages/protocol/src/text.js', ...SETTINGS_MODULES]) {
-    const served = path.join(serverDirectory, ...file.split('/'));
-    app.use(`/${file}`, (request, response, next) => (['GET', 'HEAD'].includes(request.method) && request.path === '/' ? response.sendFile(served) : next()));
-}
-// Theme color defaults for index.html and login.html.
+// Theme color defaults for the page and login.html.
 const THEME_DEFAULTS_CSS = themeDefaultsCss();
 app.use('/css/theme-defaults.css', (request, response, next) => (['GET', 'HEAD'].includes(request.method) && request.path === '/' ? response.type('css').send(THEME_DEFAULTS_CSS) : next()));
 // Missing /lib files 404 instead of falling through to other routes.

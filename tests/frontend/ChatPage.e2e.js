@@ -273,7 +273,7 @@ test('what is erased for good leaves the device', async ({ page }) => {
     });
     await expect.poll(kept).toContain('A secret.');
     await page.evaluate(async (character) => {
-        const { actingSession, connected } = await import('/scripts/request-headers.js');
+        const { actingSession, connected } = await import('/ui/entry.js');
         const { act } = connected.session;
         const session = actingSession();
         // @ts-ignore
@@ -344,7 +344,7 @@ test('a long chat can be scrolled up from its end, and stays there while a reply
     await send(page, 'First.');
     await expect(last).toContainText('Mock reply 1.');
     await page.evaluate(async (character) => {
-        const { actingSession, connected } = await import('/scripts/request-headers.js');
+        const { actingSession, connected } = await import('/ui/entry.js');
         // @ts-ignore
         const headers = stTest.context().getRequestHeaders();
         const answer = await fetch('/api/ui/states.of', {

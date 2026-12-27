@@ -25,7 +25,7 @@ test('the color scheme follows the theme: dark where its surface is darker than 
     for (const color of ['rgb(10% 20% 30% / 0.125)', 'color(display-p3 0.9 0.2 0.1 / 0.07)', 'hsl(200 50% 40% / 0.3)', 'tomato', '#12345678', 'rgba(1,2,3,0.555)', 'no color']) {
         await useTheme(page, `E2E ${color}`, { 'theme/blur_tint_color': color, 'theme/main_text_color': color });
         const stored = () => page.evaluate(async () => {
-            const { settings } = (await import('/scripts/new-ui-page.js')).newUi();
+            const { settings } = (await import('/ui/entry.js')).newUi();
             return [settings.value('theme/blur_tint_color'), settings.value('theme/main_text_color')];
         });
         await expect.poll(stored).toEqual([color, color]);

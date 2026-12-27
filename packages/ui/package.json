@@ -3,6 +3,7 @@
     "private": true,
     "type": "module",
     "dependencies": {
+        "@codemirror/view": "^6.43.13",
         "@mozilla/readability": "^0.6.0",
         "@solidjs/web": "2.0.0",
         "@st/activations": "workspace:*",
@@ -28,6 +29,7 @@
         "@st/texts": "workspace:*",
         "@st/usage-stats": "workspace:*",
         "@st/worldbuilding": "workspace:*",
+        "js-sha256": "^0.11.1",
         "solid-js": "2.0.0"
     },
     "devDependencies": {

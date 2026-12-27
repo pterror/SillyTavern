@@ -40,15 +40,15 @@ test('the Connection page\'s Download an Ollama model pulls into the connected O
             'textgenerationwebui_settings.type': 'ollama',
             'textgenerationwebui_settings.server_urls.ollama': ollama.url,
         });
-        await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().tabs.openPage('settings-connection'));
+        await page.evaluate(async () => (await import('/ui/entry.js')).newUi().tabs.openPage('settings-connection'));
         const download = page.getByRole('button', { name: 'Download an Ollama model', exact: true });
         await expect(download).toBeVisible();
         await expect(page.getByRole('button', { name: /Tabby/ })).toHaveCount(0);
 
         const downloaded = page.waitForResponse(response => response.url().endsWith('/api/backends/text-completions/ollama/download'));
         await download.click();
-        await page.locator('dialog[open] .popup-input').fill('llama2:latest');
-        await page.locator('dialog[open] .popup-button-ok').click();
+        await page.locator('dialog[open]').getByLabel('Model tag').fill('llama2:latest');
+        await page.locator('dialog[open]').getByRole('button', { name: 'Download', exact: true }).click();
         expect((await downloaded).ok()).toBe(true);
         expect(ollama.pulls).toEqual([{ name: 'llama2:latest', stream: false }]);
     } finally {

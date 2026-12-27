@@ -137,7 +137,7 @@ async function showEditor(page, name) {
  * @param {string} avatar the character's id
  */
 async function edit(page, avatar) {
-    const error = await page.evaluate(async avatar => (await import('/scripts/new-ui-page.js')).newUi().characterEditor.open(avatar), avatar);
+    const error = await page.evaluate(async avatar => (await import('/ui/entry.js')).newUi().characterEditor.open(avatar), avatar);
     expect(error).toBeNull();
 }
 

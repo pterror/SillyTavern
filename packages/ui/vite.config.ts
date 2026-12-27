@@ -31,6 +31,6 @@ export default defineConfig({
         outDir: 'dist',
         emptyOutDir: true,
         manifest: true,
-        rolldownOptions: { input: 'src/main.tsx', preserveEntrySignatures: 'strict' },
+        rolldownOptions: { input: 'src/entry.ts', preserveEntrySignatures: 'strict' },
     },
 });

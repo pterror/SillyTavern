@@ -6,8 +6,7 @@ async function loadApp(page) {
     await testSetup.awaitST({ page });
     await page.evaluate(() => {
         window['__appReady'] = false;
-        const { eventSource, eventTypes } = window['stTest'].context();
-        eventSource.once(eventTypes.APP_READY, () => { window['__appReady'] = true; });
+        void window['stTest'].context().ready.then(() => { window['__appReady'] = true; });
     });
     await page.waitForFunction(() => window['__appReady'], null, { timeout: 60000 });
 }
@@ -96,12 +95,12 @@ test.describe('Characters page', () => {
         // characters.* header commands are available while the page is shown.
         const ids = ['create', 'import', 'externalImport', 'tags', 'search', 'grid'].map(id => `characters.${id}`);
         expect(await page.evaluate(async (ids) => {
-            const { newUi } = await import('/scripts/new-ui-page.js');
+            const { newUi } = await import('/ui/entry.js');
             const available = new Set(newUi().commands.available().map(command => command.id));
             return ids.filter(id => !available.has(id));
         }, ids)).toEqual([]);
         await page.evaluate(async () => {
-            const { newUi } = await import('/scripts/new-ui-page.js');
+            const { newUi } = await import('/ui/entry.js');
             newUi().commands.available().find(command => command.id === 'characters.search')?.run(new Event('test'));
         });
         await expect(searchBar(shown(page))).toBeVisible();

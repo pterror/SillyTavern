@@ -17,7 +17,7 @@ const homeTab = page => windowTabs(page).first();
  * @param {string} name
  */
 async function openLook(page, character, name) {
-    await page.evaluate(async character => (await import('/scripts/new-ui-page.js')).newUi().nameStyles.open(character), character);
+    await page.evaluate(async character => (await import('/ui/entry.js')).newUi().nameStyles.open(character), character);
     await expect(pageTabs(page, 'Name Look')).toHaveAccessibleName(`Name Look · ${name}`);
 }
 

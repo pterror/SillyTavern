@@ -9,7 +9,7 @@ import { testSetup } from './frontent-test-utils.js';
  */
 async function act(page, type, payload) {
     return page.evaluate(async ({ type, payload }) => {
-        const { actingSession, connected } = await import('/scripts/request-headers.js');
+        const { actingSession, connected } = await import('/ui/entry.js');
         return connected.session.act(actingSession(), type, payload);
     }, { type, payload });
 }
@@ -26,7 +26,7 @@ const stored = (page, name) => page.evaluate(name => {
 
 /** @param {import('@playwright/test').Page} page */
 async function openPresets(page) {
-    await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().tabs.openPage('presets'));
+    await page.evaluate(async () => (await import('/ui/entry.js')).newUi().tabs.openPage('presets'));
     await expect(page.getByRole('listbox', { name: 'Presets', exact: true })).toBeVisible({ timeout: 10000 });
 }
 

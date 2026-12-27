@@ -96,13 +96,13 @@ test.describe('tabs', () => {
 
     test('tab_icons_only hides every tab title, keeping its tooltip and accessible name', async ({ page }) => {
         await launcherWithALine(page);
-        await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().recentHistory.open());
+        await page.evaluate(async () => (await import('/ui/entry.js')).newUi().recentHistory.open());
         await expect(tabs(page)).toHaveCount(3);
         const titles = tabs(page).locator('[data-part=tab-label] > [data-part=title]');
         await expect(titles.first()).toBeVisible();
 
         await setSetting(page, 'tab_icons_only', true);
-        await expect.poll(() => page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().settings.value('tab_icons_only'))).toBe(true);
+        await expect.poll(() => page.evaluate(async () => (await import('/ui/entry.js')).newUi().settings.value('tab_icons_only'))).toBe(true);
         for (const each of await titles.all()) await expect.poll(async () => (await each.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
         await expect(tabs(page).first().locator('[data-part=picture] img')).toBeVisible();
         await expect(page.getByRole('tab', { name: 'Seraphina', exact: true }).locator('[data-part=tooltip]')).toHaveText('Seraphina');
@@ -110,7 +110,7 @@ test.describe('tabs', () => {
         await expect(page.getByRole('tab', { name: 'New tab' })).toHaveCount(1);
 
         await testSetup.awaitST({ page });
-        await expect.poll(() => page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().settings.value('tab_icons_only'))).toBe(true);
+        await expect.poll(() => page.evaluate(async () => (await import('/ui/entry.js')).newUi().settings.value('tab_icons_only'))).toBe(true);
         for (const each of await titles.all()) await expect.poll(async () => (await each.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
     });
 
@@ -262,7 +262,7 @@ test.describe('tabs', () => {
     test('the launcher lists the pages; opening one fills the empty tab, though the page has a tab already', async ({ page }) => {
         await testSetup.awaitST({ page });
         await expect(tabs(page)).toHaveCount(1);
-        await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().recentHistory.open());
+        await page.evaluate(async () => (await import('/ui/entry.js')).newUi().recentHistory.open());
         await expect(tabs(page)).toHaveCount(2);
         await newTab(page);
         await expect(tabs(page)).toHaveCount(3);

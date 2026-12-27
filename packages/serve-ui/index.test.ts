@@ -78,7 +78,6 @@ function urlsOf(build: string): Map<string, Buffer> {
         const parts = file.split(path.sep);
         if (!fs.statSync(full).isFile() || parts.some((part) => part.startsWith('.'))) continue;
         if (parts[0] === 'ui') urls.set(`/${parts.join('/')}`, fs.readFileSync(full));
-        else if (parts[0] === 'lib' && parts.length === 2) urls.set(`/${parts[1]}`, fs.readFileSync(full));
     }
     return urls;
 }
@@ -99,7 +98,7 @@ async function changedRelease(outDir: string): Promise<{ bundle: string; entry: 
         string,
         { file: string }
     >;
-    const main = manifest['src/main.tsx']!;
+    const main = manifest['src/entry.ts']!;
     const text = `${Buffer.from(files[`ui/${main.file}`]!, 'base64').toString()}\n// changed\n`;
     delete files[`ui/${main.file}`];
     main.file = 'assets/main-changed.js';
@@ -115,19 +114,16 @@ test('serves a matching build with an immutable entry only', async () => {
     );
     const { imports } = await served.current();
     const entry = imports[ENTRY];
-    expect(entry).toBe(`/ui/${manifest['src/main.tsx']?.file}`);
+    expect(entry).toBe(`/ui/${manifest['src/entry.ts']?.file}`);
     const response = await fetch(`${origin}${entry}`);
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toMatch(/immutable/);
-    expect(await response.text()).toMatch(/export\s*\{[^}]*\bstart\b/);
+    expect(await response.text()).toMatch(/export\s*\{[^}]*\bready\b/);
     expect(await (await fetch(`${origin}/ui/entry.js`)).text()).toBe(`export * from '${entry}';\n`);
     expect((await fetch(`${origin}/elsewhere.js`)).status).toBe(404);
-    const hashed = await fetch(`${origin}${imports['/lib.js']}`);
-    expect(hashed.headers.get('cache-control')).toMatch(/immutable/);
-    const lib = await hashed.text();
-    expect(lib).not.toMatch(/from ['"]fuse\.js['"]/);
-    expect(lib).toMatch(/export\s*\{[^}]*\bFuse\b/);
-    expect(await (await fetch(`${origin}/lib.js`)).text()).toBe(lib);
+    const { preloads } = await served.current();
+    expect(preloads[0]).toBe(entry);
+    for (const preload of preloads) expect((await fetch(`${origin}${preload}`)).status).toBe(200);
 });
 
 test('answers a file of the page that no build has with a 404 and no page', async () => {
@@ -213,7 +209,7 @@ test('builds once for concurrent calls when no release matches the source, and t
     expect(fs.readdirSync(path.join(empty, 'builds'))).toHaveLength(1);
     const build = await builtDir(empty);
     expect(fs.readFileSync(path.join(build, '.source-hash'), 'utf8')).toBe(await uiSourceHash());
-    for (const manifest of ['ui/.vite/manifest.json', 'lib/.vite/manifest.json'])
+    for (const manifest of ['ui/.vite/manifest.json'])
         for (const { file } of Object.values(readJson<Record<string, { file: string }>>(path.join(build, manifest))))
             expect(fs.existsSync(path.join(build, path.dirname(path.dirname(manifest)), file))).toBe(true);
     expect(fs.existsSync(path.join(empty, 'staging'))).toBe(false);
@@ -238,24 +234,7 @@ test('compiles a module on request in dev mode, including JSX', async () => {
     const code = await response.text();
     expect(code).toMatch(/template\(/);
     expect(code).not.toContain('<b>{');
-    expect(await (await fetch(`${origin}/ui/entry.js`)).text()).toBe(`export * from '/ui/src/main.tsx';\n`);
-});
-
-test('builds the libraries beside the page with shared code once', async () => {
-    const dir = path.join(await builtDir(built), 'lib');
-    const entries = Object.values(
-        readJson<Record<string, { file: string; name?: string; isEntry?: boolean }>>(
-            path.join(dir, '.vite/manifest.json'),
-        ),
-    ).filter((chunk) => chunk.isEntry === true);
-    const fileOf = (name: string) => entries.find((chunk) => chunk.name === name)?.file ?? '';
-    expect(fs.readFileSync(path.join(dir, fileOf('lib')), 'utf8')).toMatch(/export\s*\{[^}]*\bFuse\b/);
-    expect(fs.readFileSync(path.join(dir, fileOf('live-editor-lib')), 'utf8')).toMatch(/export\s*\{[^}]*\bview\b/);
-    const files = fs.readdirSync(dir).filter((file) => file.endsWith('.js'));
-    const holding = files.filter((file) =>
-        fs.readFileSync(path.join(dir, file), 'utf8').includes('Unrecognized extension value'),
-    );
-    expect(holding).toHaveLength(1);
+    expect(await (await fetch(`${origin}/ui/entry.js`)).text()).toBe(`export * from '/ui/src/entry.ts';\n`);
 });
 
 test("names a source's release by its hash", async () => {

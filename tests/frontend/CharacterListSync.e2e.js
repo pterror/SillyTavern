@@ -189,12 +189,12 @@ test.describe('connection lost', () => {
             return false;
         };
         const answer = await page.evaluate(async () => {
-            const { connected } = await import('/scripts/request-headers.js');
+            const { connected } = await import('/ui/entry.js');
             return connected.session.act(connected.session.home(), 'worldbuilding.createWorld', { name: 'Once', overview: { layout: { regionsByNestingLevel: [], cardTextCharacters: 0 }, ahead: 1 } });
         });
         expect(answer.ok).toBe(true);
         expect(lost).toHaveLength(1);
-        const names = await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().worldbuilding.worlds().map(world => world.name));
+        const names = await page.evaluate(async () => (await import('/ui/entry.js')).newUi().worldbuilding.worlds().map(world => world.name));
         expect(names.filter(name => name.startsWith('Once'))).toEqual(['Once']);
     });
 });

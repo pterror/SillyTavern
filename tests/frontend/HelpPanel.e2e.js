@@ -2,10 +2,7 @@ import { test, expect } from './fixtures.js';
 import { beginWith, chatBox, seraphina, testSetup, windowTabs } from './frontent-test-utils.js';
 
 async function awaitAppReady(page) {
-    await page.evaluate(() => new Promise(resolve => {
-        const { eventSource, eventTypes } = window['stTest'].context();
-        eventSource.once(eventTypes.APP_READY, resolve);
-    }));
+    await page.evaluate(() => window['stTest'].context().ready);
 }
 
 /**
@@ -13,7 +10,7 @@ async function awaitAppReady(page) {
  * @param {string} [topic]
  */
 async function openHelp(page, topic = '') {
-    const rejected = await page.evaluate(async (topic) => (await import('/scripts/new-ui-page.js')).newUi().help.open(topic), topic);
+    const rejected = await page.evaluate(async (topic) => (await import('/ui/entry.js')).newUi().help.open(topic), topic);
     expect(rejected).toBeNull();
 }
 

@@ -15,7 +15,7 @@ test('the color set in a character\'s Look tab shows at its messages and in the 
     const messages = String(await tabIdOf(currentTab(page)));
 
     const openLook = () => page.evaluate(async (character) => {
-        const { newUi } = await import('/scripts/new-ui-page.js');
+        const { newUi } = await import('/ui/entry.js');
         return newUi().nameStyles.open(character);
     }, character);
     expect(await openLook()).toBeNull();

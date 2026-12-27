@@ -43,7 +43,7 @@ const card = (/** @type {import('@playwright/test').Page} */ page, /** @type {st
  */
 async function counts(page) {
     return page.evaluate(async () => {
-        const { newUi } = await import('/scripts/new-ui-page.js');
+        const { newUi } = await import('/ui/entry.js');
         return Object.fromEntries((newUi().worldbuilding.worlds() ?? []).map(world => [world.name, world.entries]));
     });
 }

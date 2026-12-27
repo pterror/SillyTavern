@@ -59,9 +59,10 @@ a feature needs that the core lacks is a gap in the core, not a reason to reach 
   old code implements), `page/` (its surfaces and the stubs over them, exported from `page/index.ts`). A feature's
   surfaces on the kit's JSX ahead of its `page/` are in `page-kit/`; the world activation settings, still on the old JSX,
   are in `settings/world-info/`. Tests of code on the kit's JSX are in its `test/`, mounting it from outside.
-- `ui`: the page entry: mounts each feature's surfaces into the old page's containers (compiled by vite-plugin-solid).
+- `ui`: the page (`page.html`) and its entry (`src/entry.ts`), which starts the app and mounts each feature's surfaces
+  (compiled by vite-plugin-solid).
   The server-side counterpart is `src/ui-wiring.js`.
-- `serve-ui`: builds `ui` and the old page's libraries (`/lib.js`, `/live-editor-lib.js`), downloads the build from
+- `serve-ui`: builds `ui`, downloads the build from
   CI's release for the current source (building locally only for unreleased source), and serves it.
 - `lint`: the lint rules that enforce this design (see `lint/config.ts`).
 

@@ -69,7 +69,7 @@ export async function rowAction(row, name) {
  * @param {number} count
  */
 export async function openGreetingsList(page, character, count) {
-    await page.evaluate(async character => (await import('/scripts/new-ui-page.js')).newUi().swipes.openGreetings(character, ''), character);
+    await page.evaluate(async character => (await import('/ui/entry.js')).newUi().swipes.openGreetings(character, ''), character);
     await expect(swipeRows(page)).toHaveCount(count, { timeout: 10000 });
 }
 

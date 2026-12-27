@@ -44,7 +44,7 @@ test.describe('commands', () => {
 
     test('.keys-page rebinds, persists and resets keys.show', async ({ page }) => {
         await openChat(page);
-        const kept = () => page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().settings.value('keybindings'));
+        const kept = () => page.evaluate(async () => (await import('/ui/entry.js')).newUi().settings.value('keybindings'));
         const cheatsheet = page.locator('.commandCheatsheet:popover-open');
         await page.keyboard.press(`${MOD}+k`);
         await page.keyboard.type('hotkeys');
@@ -110,7 +110,7 @@ test.describe('commands', () => {
 
     test('.keys-page keeps the aliases typed for a command, beside its keys', async ({ page }) => {
         await openChat(page);
-        const kept = () => page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().settings.value('keybindings'));
+        const kept = () => page.evaluate(async () => (await import('/ui/entry.js')).newUi().settings.value('keybindings'));
         const palette = page.locator('.commandPalette');
         await page.keyboard.press(`${MOD}+k`);
         await page.keyboard.type('hotkeys');

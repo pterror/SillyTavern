@@ -17,7 +17,7 @@ test('asks to reload on a build mismatch without writing', async ({ page }) => {
     const build = await page.evaluate(async () => (await fetch('/api/frontend/build', { cache: 'no-store' })).headers.get('X-ST-Build'));
     expect(build).toMatch(/./);
 
-    const notice = page.locator('#toast-container .toast', { hasText: 'SillyTavern was updated. Reload to keep going.' });
+    const notice = page.locator('[data-kit="notices"] [data-kit="status"]', { hasText: 'SillyTavern was updated. Reload to keep going.' });
     await expect(notice).toHaveCount(1);
     await expect(notice.getByRole('button', { name: 'Reload' })).toBeVisible();
     const sent = await page.evaluate(async () => {

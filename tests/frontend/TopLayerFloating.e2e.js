@@ -40,8 +40,7 @@ async function loadApp(page) {
     await testSetup.awaitST({ page });
     await page.evaluate(() => {
         window['__appReady'] = false;
-        const { eventSource, eventTypes } = window['stTest'].context();
-        eventSource.once(eventTypes.APP_READY, () => { window['__appReady'] = true; });
+        void window['stTest'].context().ready.then(() => { window['__appReady'] = true; });
     });
     await page.waitForFunction(() => window['__appReady'], null, { timeout: 60000 });
 }
@@ -54,7 +53,7 @@ test.describe('top-layer floating elements', () => {
         await loadApp(page);
     });
 
-    test('nothing floats outside the top layer in chat, popovers, menus or toasts', async ({ page }) => {
+    test('nothing floats outside the top layer in chat, popovers, menus or dialogs', async ({ page }) => {
         test.setTimeout(120000);
         /** @type {Record<string, string[]>} */
         const found = {};
@@ -73,15 +72,11 @@ test.describe('top-layer floating elements', () => {
         await sweep('the text box\'s menu');
         await page.keyboard.press('Escape');
 
-        await page.evaluate(() => { window['toastr'].info('A toast.'); });
-        await expect(page.locator('#toast-container .toast')).toBeVisible();
-        await sweep('a toast');
-
-        await page.evaluate(() => { void window['stTest'].context().callGenericPopup('A popup.', 1); });
-        await expect(page.locator('dialog.popup[open]')).toBeVisible();
-        await sweep('a popup');
+        await page.evaluate(() => window['stTest'].context().newUi.commands.all().find(command => command.id === 'devices.open').run());
+        await expect(page.locator('dialog[open]', { hasText: 'Devices' })).toBeVisible();
+        await sweep('a dialog');
         await page.keyboard.press('Escape');
-        await expect(page.locator('dialog.popup[open]')).toHaveCount(0);
+        await expect(page.locator('dialog[open]')).toHaveCount(0);
 
         await chatBox(page).click();
         await page.keyboard.type('Hi @');

@@ -2,21 +2,22 @@ import { test, expect } from './fixtures.js';
 
 test.use({ freshAccount: true });
 
-test('.onboarding: OK saves firstRun false so the dialog does not reopen', async ({ page }) => {
+test('the welcome: OK saves firstRun false so the dialog does not reopen', async ({ page }) => {
     const storedFirstRun = () => page.evaluate(async () => {
-        const { getRequestHeaders } = await import('./scripts/request-headers.js');
+        const { getRequestHeaders } = await import('/ui/entry.js');
         const data = await (await fetch('/api/settings/get', { method: 'POST', headers: getRequestHeaders(), body: '{}' })).json();
         return JSON.parse(data.settings).firstRun;
     });
-    const onboardingPopup = page.locator('dialog[open] .onboarding');
+    const onboardingPopup = page.locator('dialog[open]', { hasText: 'Welcome to SillyTavern!' });
 
     await page.goto('/');
     await expect(onboardingPopup).toBeVisible();
-    await page.locator('dialog[open] .popup-button-ok').click();
+    await onboardingPopup.getByRole('button', { name: 'OK', exact: true }).click();
 
     await expect.poll(storedFirstRun).toBe(false);
 
     await page.reload();
-    await page.waitForFunction(() => document.getElementById('preloader') === null || document.querySelector('dialog[open] .onboarding') !== null, null, { timeout: 0 });
+    await page.evaluate(() => window['stTest'].context().ready);
+    await page.waitForLoadState('networkidle');
     await expect(onboardingPopup).toHaveCount(0);
 });

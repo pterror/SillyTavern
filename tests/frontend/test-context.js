@@ -1,6 +1,6 @@
 /**
- * Init script, runs before the page's scripts. On DOMContentLoaded it imports the app modules; then
- * `window.stTest.context()` returns live state getters and actions from them.
+ * Init script, runs before the page's scripts. On DOMContentLoaded it imports the page's entry module; then
+ * `window.stTest.context()` returns what tests reach the app through.
  */
 export function installTestContext() {
     if (!location.protocol.startsWith('http') || location.pathname.startsWith('/login')) return;
@@ -9,16 +9,12 @@ export function installTestContext() {
     /** @type {unknown} */
     let failure = null;
     const load = async () => {
-        const requestHeaders = await import('/scripts/request-headers.js');
-        const events = await import('/scripts/events.js');
-        const popup = await import('/scripts/popup.js');
-        const newUi = await import('/scripts/new-ui.js');
+        const entry = await import('/ui/entry.js');
         modules = {
-            get newUi() { return newUi.newUi(); },
-            getRequestHeaders: requestHeaders.getRequestHeaders,
-            eventSource: events.eventSource,
-            eventTypes: events.event_types,
-            callGenericPopup: popup.callGenericPopup,
+            get newUi() { return entry.newUi(); },
+            getRequestHeaders: entry.getRequestHeaders,
+            /** Settles once the page is drawn. */
+            ready: entry.ready,
         };
     };
     document.addEventListener('DOMContentLoaded', () => {

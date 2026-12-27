@@ -8,16 +8,12 @@ import { isPathUnderParent } from './util.js';
 
 export const ASSET_VERSION_PARAM = 'stv';
 
-const SKIP_DIRECTORIES = new Set(['.git', 'node_modules']);
-
 const HASHED_EXTENSIONS = new Set([
     '.js', '.mjs', '.css', '.html', '.json',
     '.woff', '.woff2', '.ttf', '.otf', '.eot',
     '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico', '.avif',
 ]);
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico', '.avif']);
-const MODULE_EXTENSIONS = new Set(['.js', '.mjs']);
-const RUNTIME_EXTENSIONS = new Set(['.css', '.html', '.json', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico', '.avif']);
 
 const CSS_URL_PATTERN = /url\(\s*(['"]?)([^'")]+)\1\s*\)/g;
 const CSS_IMPORT_STRING_PATTERN = /@import\s+(['"])([^'"]+)\1/g;
@@ -60,7 +56,8 @@ export class FrontendAssets {
      * @param {object} options
      * @param {string} options.publicDirectory
      * @param {() => string|undefined} options.userCssPath
-     * @param {() => Promise<Record<string, string>>} [options.moduleAliases] import map entries that take precedence over public files
+     * @param {() => Promise<Record<string, string>>} [options.moduleAliases] the page's import map
+     * @param {() => Promise<string[]>} [options.modulePreloads] URLs of the modules the page loads at once
      */
     constructor(options) {
         this.options = options;
@@ -198,67 +195,38 @@ export class FrontendAssets {
     }
 
     /**
-     * @returns {Promise<Map<string, string>>}
-     */
-    async manifest() {
-        /** @type {Set<string>} */
-        const urlPaths = new Set();
-        for (const relative of await walk(this.options.publicDirectory)) {
-            urlPaths.add(`/${relative}`);
-        }
-        urlPaths.add('/css/user.css');
-
-        /** @type {Map<string, string>} */
-        const versions = new Map();
-        for (const urlPath of Array.from(urlPaths).sort()) {
-            if (!HASHED_EXTENSIONS.has(path.posix.extname(urlPath).toLowerCase())) continue;
-            const hash = await this.version(urlPath);
-            if (hash) {
-                versions.set(urlPath, hash);
-            }
-        }
-        return versions;
-    }
-
-    /**
+     * The page with each file it names versioned, and in its head: the build id, an import map of the module aliases,
+     * and a preload of each module named by `modulePreloads`.
      * @param {string} indexPath
      * @returns {Promise<{body: string, buildId: string}>}
      */
     async renderIndex(indexPath) {
-        const versions = await this.manifest();
         const stat = await fs.promises.stat(indexPath);
         if (!this.indexSource || this.indexSource.mtimeMs !== stat.mtimeMs || this.indexSource.size !== stat.size) {
             this.indexSource = { mtimeMs: stat.mtimeMs, size: stat.size, text: await fs.promises.readFile(indexPath, 'utf8') };
         }
 
-        /** @type {Record<string, string>} */
-        const imports = {};
-        /** @type {Record<string, string>} */
-        const runtime = {};
-        for (const [urlPath, hash] of versions) {
-            const extension = path.posix.extname(urlPath).toLowerCase();
-            if (MODULE_EXTENSIONS.has(extension)) {
-                imports[urlPath] = withVersion(urlPath, hash);
-            } else if (RUNTIME_EXTENSIONS.has(extension)) {
-                runtime[urlPath] = hash;
-            }
+        const urlPathOf = (/** @type {string} */ reference) => decodeURIComponentSafe(new URL(reference.split('#')[0], 'http://localhost/').pathname);
+        /** @type {Map<string, string|null>} */
+        const versions = new Map();
+        for (const match of this.indexSource.text.matchAll(HTML_ATTRIBUTE_PATTERN)) {
+            if (!isLocalReference(match[2])) continue;
+            const urlPath = urlPathOf(match[2]);
+            if (!versions.has(urlPath)) versions.set(urlPath, await this.version(urlPath));
         }
-
         const page = this.indexSource.text.replace(HTML_ATTRIBUTE_PATTERN, (match, before, reference, after) => {
             if (!isLocalReference(reference)) return match;
-            const urlPath = new URL(reference.split('#')[0], 'http://localhost/').pathname;
-            const hash = versions.get(decodeURIComponentSafe(urlPath));
+            const hash = versions.get(urlPathOf(reference));
             return hash ? `${before}${withVersion(reference, hash)}${after}` : match;
         });
 
-        Object.assign(imports, (await this.options.moduleAliases?.()) ?? {});
-        const importMap = JSON.stringify({ imports });
-        const runtimeMap = JSON.stringify(runtime);
-        const buildId = contentHash(`${importMap}\n${runtimeMap}\n${page}`);
+        const importMap = JSON.stringify({ imports: (await this.options.moduleAliases?.()) ?? {} });
+        const preloads = (await this.options.modulePreloads?.()) ?? [];
+        const buildId = contentHash(`${importMap}\n${page}`);
         const head = [
             `<meta name="st-build" content="${buildId}">`,
             `<script type="importmap">${escapeScriptContent(importMap)}</script>`,
-            `<script type="application/json" id="st-asset-versions">${escapeScriptContent(runtimeMap)}</script>`,
+            ...preloads.map(url => `<link rel="modulepreload" href="${url}">`),
         ].join('\n    ');
         const body = page.replace(/<head>/i, match => `${match}\n    ${head}`);
         this.buildId = buildId;
@@ -377,34 +345,4 @@ function isFile(filePath) {
     } catch {
         return false;
     }
-}
-
-/**
- * @param {string} root
- * @returns {Promise<string[]>}
- */
-async function walk(root) {
-    /** @type {string[]} */
-    const files = [];
-    /** @param {string} relative */
-    async function visit(relative) {
-        let entries;
-        try {
-            entries = await fs.promises.readdir(path.join(root, relative), { withFileTypes: true });
-        } catch {
-            return;
-        }
-        for (const entry of entries) {
-            const child = relative ? `${relative}/${entry.name}` : entry.name;
-            if (entry.isDirectory()) {
-                if (!SKIP_DIRECTORIES.has(entry.name)) {
-                    await visit(child);
-                }
-            } else if (entry.isFile()) {
-                files.push(child);
-            }
-        }
-    }
-    await visit('');
-    return files;
 }
