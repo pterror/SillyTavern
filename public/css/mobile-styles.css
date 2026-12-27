@@ -1,46 +1,11 @@
 @media screen and (max-width: 1000px) {
-
-    #UI-Theme-Block,
-    #UI-Customization,
-    #power-user-options-block,
-    #ContextSettings,
-    #InstructSettingsColumn,
-    #InstructSequencesColumn {
-        flex-basis: 100%;
-    }
-
-    #sheldWidthToggleBlock {
-        display: none;
-    }
     body {
         touch-action: none;
         overflow: hidden;
         position: fixed;
     }
-    .drawer-content {
-        min-width: unset;
-        width: 100dvw;
-        max-height: calc(100vh - 45px);
-        max-height: calc(100dvh - 45px);
-        position: fixed;
-        left: 0;
-        top: 5px;
-        border: 1px solid var(--SmartThemeBorderColor);
-    }
 
-    .drawer-content .floating_panel_maximize,
-    .drawer-content .inline-drawer-maximize {
-        display: none;
-    }
-    #top-settings-holder,
-    #top-bar {
-        position: fixed;
-        width: 100vw;
-        width: 100dvw;
-    }
-
-    #bg1,
-    #bg_custom {
+    #bg1 {
         height: 100vh !important;
         height: 100dvh !important;
         width: 100vw !important;
@@ -49,8 +14,7 @@
 
     }
 
-    #sheld,
-    .drawer-content {
+    #sheld {
         width: 100dvw !important;
         margin: 0 auto;
         max-width: 100dvw;
@@ -62,64 +26,6 @@
     .wi-settings {
         flex-direction: column;
         gap: 5px !important;
-    }
-
-    .drag-grabber,
-    .pull-tab {
-        display: none !important;
-
-    }
-
-    #summaryExtensionPopoutButton {
-        display: none;
-    }
-
-    #left-nav-panel,
-    #movingDivs>div {
-        /* 100vh are fallback units for browsers that don't support dvh */
-        height: calc(100vh - 45px);
-        height: calc(100dvh - 45px);
-        min-width: 100dvw !important;
-        width: 100dvw !important;
-        max-width: 100dvw !important;
-        overflow-y: hidden;
-        border-left: 1px solid var(--SmartThemeBorderColor);
-        border-right: 1px solid var(--SmartThemeBorderColor);
-        border-bottom: 1px solid var(--SmartThemeBorderColor);
-        border-radius: 0 0 20px 20px;
-        top: var(--drawerBarTop) !important;
-        left: 0 !important;
-
-        @starting-style {
-            height: 0;
-        }
-    }
-
-    #left-nav-panel:not(.openDrawer) {
-        height: 0;
-    }
-
-    #movingDivs>div {
-        height: min-content;
-    }
-
-    .drawer25pWidth {
-        flex-basis: max(calc(100% / 4 - 10px), 190px);
-    }
-
-    .drawer33pWidth {
-        flex-basis: max(calc(100% / 3 - 10px), 190px);
-    }
-
-    .scrollableInner {
-        overflow-y: auto;
-        overflow-x: hidden;
-        max-height: calc(100vh - 90px);
-        max-height: calc(100dvh - 90px);
-    }
-
-    .horde_multiple_hint {
-        display: none;
     }
 
     select[multiple] {
@@ -134,43 +40,6 @@
         --railWidth: 0px;
         --railHeight: var(--topBarBlockSize);
     }
-
-    :where(body:not(.drawerBarMobileBottom)) .drawer-content {
-        max-height: calc(100vh - 45px - var(--railHeight));
-        max-height: calc(100dvh - 45px - var(--railHeight));
-    }
-
-    :root:has(> body.drawerBarMobileBottom) {
-        --drawerBarTop: 0px;
-        --drawerBarBottom: calc(var(--topBarBlockSize) + var(--railHeight));
-    }
-
-    body.drawerBarMobileBottom #top-bar {
-        top: calc(100vh - var(--railHeight));
-        top: calc(100dvh - var(--railHeight));
-        transform: translateY(-100%);
-        box-shadow: 0 -2px 20px 0 var(--black70a);
-    }
-
-    body.drawerBarMobileBottom #top-settings-holder {
-        top: calc(100vh - var(--topBarBlockSize) - var(--railHeight));
-        top: calc(100dvh - var(--topBarBlockSize) - var(--railHeight));
-    }
-
-    :where(body.drawerBarMobileBottom) .drawer-content {
-        max-height: calc(100vh - var(--drawerBarBottom));
-        max-height: calc(100dvh - var(--drawerBarBottom));
-    }
-
-    :where(body.drawerBarMobileBottom) #left-nav-panel {
-        height: calc(100vh - var(--drawerBarBottom));
-        height: calc(100dvh - var(--drawerBarBottom));
-    }
-
-    :where(body.drawerBarMobileBottom) #left-nav-panel,
-    :where(body.drawerBarMobileBottom) #movingDivs>div {
-        border-radius: 20px 20px 0 0;
-    }
 }
 
 @media screen and (max-width: 1000px) and (orientation: landscape) {
@@ -181,14 +50,6 @@
 }
 
 @media screen and (max-width: 450px) {
-
-    .drawer25pWidth {
-        flex-basis: max(calc(100% / 2 - 10px), 180px);
-    }
-
-    .drawer33pWidth {
-        flex-basis: max(calc(100% / 2 - 10px), 180px);
-    }
 
     .tag.excluded:after {
         top: unset;
@@ -217,9 +78,6 @@
     }
 
     @media screen and (max-width: 1000px) {
-        #top-bar {
-            width: 100vw;
-        }
 
         #sheld {
             margin: unset;
@@ -234,118 +92,9 @@
             height: calc(100vh - 36px - var(--railHeight));
             height: calc(100dvh - 36px - var(--railHeight));
         }
-
-        #left-nav-panel,
-        .drawer-content {
-            width: unset;
-            height: unset;
-            min-width: unset;
-            max-width: unset;
-            min-height: unset;
-            max-height: unset;
-            left: 0;
-            right: 0;
-            top: 0;
-            margin: 0 auto;
-            height: calc(100vh - 70px - var(--railHeight));
-            height: calc(100dvh - 70px - var(--railHeight));
-            width: calc(100dvw - 5px);
-            max-height: calc(100vh - 70px - var(--railHeight));
-            max-height: calc(100dvh - 70px - var(--railHeight));
-            max-width: calc(100dvw - 5px);
-        }
-
-        .drawer-content {
-            margin-top: 36px;
-        }
-    }
-
-    @media not screen and (max-width: 1000px) {
-        :where(body:not(.drawerBarBottom, .drawerBarLeft, .drawerBarRight)) #top-bar {
-            width: auto;
-        }
-
-        :where(body:not(.drawerBarBottom, .drawerBarLeft, .drawerBarRight)) #sheld {
-            margin: unset;
-            width: unset;
-            height: unset;
-            min-width: unset;
-            max-width: unset;
-            min-height: unset;
-            max-height: unset;
-            height: calc(100vh - 36px);
-            height: calc(100dvh - 36px);
-        }
-    }
-
-    .scrollableInner {
-        overflow-y: auto;
-        overflow-x: hidden;
-    }
-
-    @media screen and (max-width: 1000px) {
-        :where(body.drawerBarMobileBottom) #sheld {
-            height: calc(100vh - var(--drawerBarBottom));
-            height: calc(100dvh - var(--drawerBarBottom));
-        }
-
-        :where(body.drawerBarMobileBottom) #left-nav-panel,
-        :where(body.drawerBarMobileBottom) .drawer-content {
-            height: calc(100vh - 34px - var(--drawerBarBottom));
-            height: calc(100dvh - 34px - var(--drawerBarBottom));
-            max-height: calc(100vh - 34px - var(--drawerBarBottom));
-            max-height: calc(100dvh - 34px - var(--drawerBarBottom));
-        }
-
-        :where(body.drawerBarMobileBottom) .drawer-content {
-            margin-top: 0;
-        }
     }
 
     :root {
         --pwaSafeAreaBottom: max(env(safe-area-inset-bottom), 15px);
-    }
-
-    @media screen and (max-width: 1000px) {
-        :root:has(> body.drawerBarMobileBottom:where(.PWA)) {
-            --drawerBarBottom: calc(var(--topBarBlockSize) + var(--pwaSafeAreaBottom) + var(--railHeight));
-        }
-
-        body.PWA:where(.drawerBarMobileBottom) #sheld {
-            padding-bottom: 0;
-        }
-
-        body.PWA.drawerBarMobileBottom #top-bar {
-            box-sizing: content-box;
-            padding-bottom: var(--pwaSafeAreaBottom);
-        }
-
-        body.drawerBarMobileBottom:where(.PWA) #top-settings-holder {
-            top: calc(100vh - var(--drawerBarBottom));
-            top: calc(100dvh - var(--drawerBarBottom));
-        }
-    }
-
-    @media not screen and (max-width: 1000px) {
-        :root:has(> body.drawerBarBottom:where(.PWA)) {
-            --drawerBarBottom: calc(var(--topBarBlockSize) + var(--pwaSafeAreaBottom));
-        }
-
-        body.PWA:where(.drawerBarBottom) #sheld {
-            padding-bottom: 0;
-        }
-
-        body.PWA.drawerBarBottom #top-bar {
-            box-sizing: content-box;
-            padding-bottom: var(--pwaSafeAreaBottom);
-        }
-
-        body.drawerBarBottom:where(.PWA) #top-settings-holder {
-            bottom: var(--pwaSafeAreaBottom);
-        }
-
-        body.drawerBarBottom:where(.PWA) #top-settings-holder > .drawer > .drawer-content:not(.fillLeft) {
-            --drawerContainerTop: calc(100dvh - var(--drawerBarBottom));
-        }
     }
 }

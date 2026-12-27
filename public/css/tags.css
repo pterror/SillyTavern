@@ -68,12 +68,6 @@
     background-color: transparent;
 }
 
-.tagListHint {
-    align-self: center;
-    display: flex;
-    margin-right: 10px;
-}
-
 .tag_remove {
     cursor: pointer;
 }

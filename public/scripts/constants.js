@@ -1,4 +1,3 @@
-
 /**
  * Known generation triggers that can be passed to Generate function.
  */

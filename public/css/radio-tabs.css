@@ -49,13 +49,3 @@
 .tab-title:has(.invisible-radio:focus-visible) {
     outline: 1px solid var(--interactable-outline-color);
 }
-
-.tab-contents {
-    width: 100%;
-    display: none;
-    order: 1;
-}
-
-.tab-title:has(.invisible-radio:checked) + .tab-contents {
-    display: block;
-}

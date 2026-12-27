@@ -7,113 +7,6 @@
 @media not screen and (max-width: 1000px) {
     /* A top or bottom drawer bar spans the chat column. --drawerContainer* are the drawer bar's offsets from the
        window's sides, so drawers from any drawer bar center between the drawer bars. */
-    #top-settings-holder {
-        width: var(--chatColumnWidth);
-        margin-inline: var(--chatColumnLeft) 0;
-    }
-
-    #top-settings-holder > .drawer > .drawer-content {
-        --drawerContainerLeft: var(--chatColumnLeft);
-        --drawerContainerRight: calc(100dvw - var(--chatColumnLeft) - var(--chatColumnWidth));
-    }
-
-    :root:has(> body.drawerBarBottom) {
-        --drawerBarTop: 0px;
-        --drawerBarBottom: var(--topBarBlockSize);
-    }
-
-    body.drawerBarBottom #top-bar {
-        top: auto;
-        bottom: 0;
-        box-shadow: 0 -2px 20px 0 var(--black70a);
-    }
-
-    body.drawerBarBottom #top-settings-holder {
-        position: fixed;
-        top: auto;
-        bottom: 0;
-        left: 0;
-        right: 0;
-    }
-
-    body.drawerBarBottom #top-settings-holder > .drawer > .drawer-content:not(.fillLeft) {
-        --drawerContainerTop: calc(100dvh - var(--topBarBlockSize));
-    }
-
-    :root:has(> body.drawerBarLeft) {
-        --drawerBarTop: 0px;
-        --drawerBarLeft: calc(var(--railWidth) + var(--topBarBlockSize));
-    }
-
-    :root:has(> body.drawerBarRight) {
-        --drawerBarTop: 0px;
-        --drawerBarRight: var(--topBarBlockSize);
-    }
-
-    body:is(.drawerBarLeft, .drawerBarRight) #top-bar {
-        top: 0;
-        height: 100vh;
-        height: 100dvh;
-        width: var(--topBarBlockSize);
-        margin: 0;
-    }
-
-    body.drawerBarLeft #top-bar {
-        left: var(--railWidth);
-        right: auto;
-        box-shadow: 2px 0 20px 0 var(--black70a);
-    }
-
-    body.drawerBarRight #top-bar {
-        left: auto;
-        right: 0;
-        box-shadow: -2px 0 20px 0 var(--black70a);
-    }
-
-    body:is(.drawerBarLeft, .drawerBarRight) #top-settings-holder {
-        position: fixed;
-        top: 0;
-        bottom: 0;
-        height: auto;
-        width: var(--topBarBlockSize);
-        margin: 0;
-        padding-block: max(0px, calc((100dvh - var(--sheldWidth)) / 2));
-        flex-direction: column;
-    }
-
-    body.drawerBarLeft #top-settings-holder {
-        left: var(--railWidth);
-    }
-
-    body.drawerBarRight #top-settings-holder {
-        right: 0;
-    }
-
-    body:is(.drawerBarLeft, .drawerBarRight) #top-settings-holder > .drawer {
-        flex: 1 1 0;
-        min-height: 0;
-    }
-
-    body:is(.drawerBarLeft, .drawerBarRight) #top-settings-holder > .drawer > .drawer-toggle {
-        display: flex;
-        justify-content: center;
-        min-width: 0;
-        overflow: hidden;
-    }
-
-    body.drawerBarLeft #top-settings-holder > .drawer > .drawer-content:not(.fillLeft) {
-        --drawerContainerLeft: var(--railWidth);
-        --drawerContainerRight: calc(100dvw - var(--drawerBarLeft));
-    }
-
-    body.drawerBarRight #top-settings-holder > .drawer > .drawer-content:not(.fillLeft) {
-        --drawerContainerLeft: calc(100dvw - var(--topBarBlockSize));
-        --drawerContainerRight: 0px;
-    }
-}
-
-body.chat-completion-selected .text-completion-only {
-    display: none !important;
 }
 
 /* The shape is that of the innermost element that has one: a page tab's own, else the window's (packages/ui/src/appearance.ts). */
@@ -278,8 +171,7 @@ body.chat-completion-selected .text-completion-only {
         border-radius: calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor));
     }
 
-    :scope[data-avatars] .ch_description,
-    :scope[data-avatars] .avatar-container .ch_description {
+    :scope[data-avatars] .ch_description {
         display: -webkit-box;
         -webkit-line-clamp: 3;
         -webkit-box-orient: vertical;
@@ -297,55 +189,11 @@ body.chat-completion-selected .text-completion-only {
         max-height: calc(var(--avatar-base-height) * var(--big-avatar-height-factor) + 2 * var(--avatar-base-border-radius));
     }
 
-    :scope[data-avatars] .avatars_inline.avatars_multiline {
-        max-height: fit-content;
-    }
-
     :scope[data-avatars] .avatars_inline.avatars_inline_small {
         height: calc(var(--avatar-base-height) * var(--big-avatar-height-factor) * var(--inline-avatar-small-factor) + 2 * var(--avatar-base-border-radius));
     }
 
-    :scope[data-avatars] .avatars_inline.avatars_inline_small.avatars_multiline {
-        height: inherit;
-    }
-
     /* border radius for big avatars collages */
-
-    :scope[data-avatars] .collage_2 .img_1 {
-        border-radius: calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) 0 0 calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) !important;
-    }
-
-    :scope[data-avatars] .collage_2 .img_2 {
-        border-radius: 0 calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) 0 !important;
-    }
-
-    :scope[data-avatars] .collage_3 .img_1 {
-        border-radius: calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) 0 0 0 !important;
-    }
-
-    :scope[data-avatars] .collage_3 .img_2 {
-        border-radius: 0 calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) 0 0 !important;
-    }
-
-    :scope[data-avatars] .collage_3 .img_3 {
-        border-radius: 0 0 calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) !important;
-    }
-
-    :scope[data-avatars] .collage_4 .img_1 {
-        border-radius: calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) 0 0 0 !important;
-    }
-
-    :scope[data-avatars] .collage_4 .img_2 {
-        border-radius: 0 calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) 0 0 !important;
-    }
-
-    :scope[data-avatars] .collage_4 .img_3 {
-        border-radius: 0 0 0 calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) !important;
-    }
-
-    :scope[data-avatars] .collage_4 .img_4 {
-        border-radius: 0 0 calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) 0 !important;
-    }
 
     :scope[data-avatars] .missing-avatar {
         width: calc(var(--avatar-base-width) * var(--big-avatar-width-factor));
@@ -354,16 +202,6 @@ body.chat-completion-selected .text-completion-only {
 }
 
 /* movingUI*/
-
-body.movingUI .drag-grabber {
-    display: inline;
-}
-
-body.movingUI #sheld,
-body.movingUI .drawer-content,
-body.movingUI .draggable {
-    resize: both;
-}
 
 label[for="trim_spaces"]:has(input:checked) i.warning {
     display: none;
@@ -374,76 +212,8 @@ label[for="trim_spaces"]:not(:has(input:checked)) small {
     opacity: 1;
 }
 
-#claude_function_prefill_warning {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    margin: 10px 0;
-    color: red;
-    font-weight: bold;
-}
-
-#mistralai_other_models:empty {
-    display: none;
-}
-
-#banned_tokens_block_ooba:not(:has(#send_banned_tokens_textgenerationwebui:checked)) #banned_tokens_controls_ooba {
-    filter: brightness(0.5);
-}
-
-#bind_preset_to_connection:checked~.toggleOff {
-    display: none;
-}
-
-#bind_preset_to_connection:not(:checked)~.toggleOn {
-    display: none;
-}
-
 label[for="bind_preset_to_connection"]:has(input:checked) {
     color: var(--active);
-}
-
-#openai_settings [data-cc-toggle="false"]>.icon-supported,
-#openai_settings [data-cc-toggle="true"]>.icon-unsupported {
-    display: none;
-}
-
-#openai_settings [data-cc-toggle="true"]>.icon-supported {
-    color: var(--active);
-}
-
-#openai_settings [data-cc-toggle="false"]>.icon-unsupported {
-    color: var(--golden);
-}
-
-#advanced-formatting-cc-notice {
-    display: none;
-    gap: 5px;
-    align-items: baseline;
-    margin: 5px 0;
-    padding: 5px 10px;
-}
-
-body.chat-completion-selected #advanced-formatting-cc-notice {
-    display: flex;
-}
-
-body.chat-completion-selected #AdvancedFormatting [data-cc-null] {
-    opacity: 0.5;
-    filter: grayscale(0.5);
-    cursor: not-allowed;
-}
-
-#openai_settings:has(#openai_request_images:not(:checked)) #request_images_settings {
-    display: none;
-}
-
-#openai_settings:has(#openai_function_calling:not(:checked)) #tool_call_recurse_limit_block {
-    display: none;
-}
-
-#adaptive_p_block:has([data-tg-samplers="adaptive_target"][style*="display: none"]):has([data-tg-samplers="adaptive_decay"][style*="display: none"]) {
-    display: none;
 }
 
 .characters-page-rows > :has(> .search_unread_divider) {
