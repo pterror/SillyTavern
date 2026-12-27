@@ -358,8 +358,11 @@
 
     [data-kit='button'] [data-tone='primary'] button {
         background: var(--st-accent);
-        color: var(--st-surface);
-        /* The theme's shadow is its background's color, which is this text's own. */
+        /* Black on a light accent, white on a dark one, and never see-through: a theme's surface color may be, so it
+           can't be the text's. 0.56 is the OKLCH lightness at which black and white contrast equally (WCAG relative
+           luminance 0.179). */
+        color: oklch(from var(--st-accent) clamp(0, (0.56 - l) * 1000, 1) 0 0 / 1);
+        /* The theme's shadow is made for text on its background, not on this one. */
         text-shadow: none;
     }
 
