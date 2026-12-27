@@ -72,11 +72,19 @@ export const KitProvider = KitContext;
 
 export const useKit = (): Kit => useContext(KitContext);
 
+// Making one costs as much as drawing a button, and every text read as a string asks for the locale's.
+const formats = new Map<string, Intl.NumberFormat>();
+function numbersOf(locale: string): Intl.NumberFormat {
+    let format = formats.get(locale);
+    if (format === undefined) formats.set(locale, (format = new Intl.NumberFormat(locale)));
+    return format;
+}
+
 function envOf(kit: Kit): TextEnv {
-    const numbers = new Intl.NumberFormat(kit.locale);
+    const { locale } = kit;
     return {
         translate: (key) => kit.translate(key),
-        number: (value) => numbers.format(value),
+        number: (value) => numbersOf(locale).format(value),
         keys: (command) => kit.keys(command) ?? '',
     };
 }

@@ -2,7 +2,7 @@ import { render } from '@solidjs/web';
 import { createSignal, flush } from 'solid-js';
 import { text } from '@st/protocol/text';
 import { toElement, viewOf } from '@st/kit/host';
-import { byRole, nameOf, press, theOne } from '@st/kit/testing';
+import { byRole, nameOf, press, reach, theOne } from '@st/kit/testing';
 import type { ActionResult } from '@st/page/app';
 import type { Client } from '@st/page/client';
 import { TabProvider } from '@st/page/context';
@@ -278,13 +278,20 @@ test('a deleted message comes back by Undo, with the tab where it was', async ()
 
 test('above the end, a message can go alone or with what follows it; at the end there is one delete', async () => {
     const { host, did, article } = mount(LINE);
-    // The menus' items are there before they are opened.
-    const deletes = (at: number) =>
-        byRole(article(at), 'menuitem')
+    // A menu's items are there once it is open.
+    const deletes = async (at: number) => {
+        await reach(theOne(article(at), 'button', 'More'));
+        use(article(at), 'More');
+        await vi.waitFor(() => expect(document.activeElement?.getAttribute('role')).toBe('menuitem'));
+        const names = byRole(article(at), 'menuitem')
             .map(nameOf)
             .filter((name) => name.startsWith('Delete'));
-    expect(deletes(2)).toEqual(['Delete']);
-    expect(deletes(1)).toEqual(['Delete this message', 'Delete From Here']);
+        press(document.activeElement!, 'Escape');
+        await vi.waitFor(() => expect(document.activeElement?.getAttribute('role')).not.toBe('menuitem'));
+        return names;
+    };
+    expect(await deletes(2)).toEqual(['Delete']);
+    expect(await deletes(1)).toEqual(['Delete this message', 'Delete From Here']);
     use(article(1), 'More');
     await vi.waitFor(() => expect(document.activeElement?.getAttribute('role')).toBe('menuitem'));
     press(theOne(article(1), 'menuitem', 'Delete From Here'), 'Enter');
@@ -542,7 +549,7 @@ test('what the model writes for the user is asked for like a reply, and says why
     expect(byRole(writing.host, 'article')).toHaveLength(3);
 
     const failed = mount(LINE, { replies: [running({ type: 'impersonate', error: data('No model') })] });
-    expect(failed.host.textContent).toContain("Impersonation failed: No model");
+    expect(failed.host.textContent).toContain('Impersonation failed: No model');
     expect(failed.host.textContent).not.toContain('Writing your message');
     use(failed.host, 'Dismiss');
     await vi.waitFor(() => expect(failed.did).toEqual([['dismiss', 'r1']]));

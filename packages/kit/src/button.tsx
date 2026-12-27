@@ -5,6 +5,7 @@ import type { Text } from '@st/protocol/text';
 import { Standalone, createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
 import { Look } from './name.tsx';
+import { STATUS_STYLE, useReach } from './reach.ts';
 import { TextView, useKit, useTextString } from './text.tsx';
 import { showTips } from './tooltip.ts';
 import { openPresses } from './where.ts';
@@ -18,6 +19,7 @@ type Settled = ReturnType<typeof createSettle>;
 export function Button(props: ButtonProps & { state?: Settled | undefined }): JSX.Element {
     const kit = useKit();
     const string = useTextString();
+    const isInReach = useReach();
     const command = createMemo(() => (props.command === undefined ? undefined : kit.command(props.command)));
     const label = (): Text | undefined => command()?.label ?? props.label;
     const icon = () => command()?.icon ?? props.icon;
@@ -34,8 +36,31 @@ export function Button(props: ButtonProps & { state?: Settled | undefined }): JS
                   : command()?.run();
         if (until !== undefined) control.settle(until);
     };
+    const content = () => (
+        <>
+            <Show when={control.busy() ? 'busy' : icon()}>{(name) => <Icon name={name()} />}</Show>
+            <Show when={props.iconOnly !== true && label()}>
+                {(shown) => (
+                    <span data-part="label">
+                        <Show when={props.look} fallback={<TextView text={shown()} />}>
+                            {(thing) => (
+                                <Look thing={thing()}>
+                                    <TextView text={shown()} />
+                                </Look>
+                            )}
+                        </Show>
+                    </span>
+                )}
+            </Show>
+            <Show when={keys()}>{(shown) => <kbd data-part="keys">{shown()}</kbd>}</Show>
+        </>
+    );
     // Set once the button is drawn; only a button with `onOpen` opens on a modified or middle click.
     let presses: { pressed: (opens: true) => void } | null = null;
+    const pressed = () => {
+        if (presses !== null) presses.pressed(true);
+        else press('here');
+    };
     showTips();
     return (
         <Standalone state={control} kit="button">
@@ -53,36 +78,51 @@ export function Button(props: ButtonProps & { state?: Settled | undefined }): JS
                     );
                 }}
             >
-                <InteractButton
-                    {...{
-                        get label() {
-                            return label() === undefined ? null : string(label()!);
-                        },
-                        get disabled() {
-                            return disabled();
-                        },
-                        onPress: () => {
-                            if (presses !== null) presses.pressed(true);
-                            else press('here');
-                        },
-                    }}
+                <Show
+                    when={isInReach()}
+                    fallback={
+                        <>
+                            <button
+                                type="button"
+                                aria-disabled={disabled() ? 'true' : 'false'}
+                                aria-label={label() === undefined ? undefined : string(label()!)}
+                                data-part="button"
+                                onClick={(event) => {
+                                    // A click that opened elsewhere was taken by `openPresses`.
+                                    if (!disabled() && !event.defaultPrevented) pressed();
+                                }}
+                                onKeyDown={(event) => {
+                                    // On the key going down, as the widget takes it; the click a browser makes of the key is not made.
+                                    if (
+                                        (event.key !== 'Enter' && event.key !== ' ') ||
+                                        event.defaultPrevented ||
+                                        event.repeat
+                                    )
+                                        return;
+                                    event.preventDefault();
+                                    if (!disabled()) pressed();
+                                }}
+                            >
+                                <span style="display: contents">{content()}</span>
+                            </button>
+                            <div role="status" style={STATUS_STYLE} />
+                        </>
+                    }
                 >
-                    <Show when={control.busy() ? 'busy' : icon()}>{(name) => <Icon name={name()} />}</Show>
-                    <Show when={props.iconOnly !== true && label()}>
-                        {(shown) => (
-                            <span data-part="label">
-                                <Show when={props.look} fallback={<TextView text={shown()} />}>
-                                    {(thing) => (
-                                        <Look thing={thing()}>
-                                            <TextView text={shown()} />
-                                        </Look>
-                                    )}
-                                </Show>
-                            </span>
-                        )}
-                    </Show>
-                    <Show when={keys()}>{(shown) => <kbd data-part="keys">{shown()}</kbd>}</Show>
-                </InteractButton>
+                    <InteractButton
+                        {...{
+                            get label() {
+                                return label() === undefined ? null : string(label()!);
+                            },
+                            get disabled() {
+                                return disabled();
+                            },
+                            onPress: pressed,
+                        }}
+                    >
+                        {content()}
+                    </InteractButton>
+                </Show>
             </span>
         </Standalone>
     );

@@ -36,6 +36,12 @@ export type ChatAction = {
     /** The slash commands (`commands.ts`) that do it when they are sent. */
     readonly commands?: readonly string[];
     readonly applies: (page: ChatPage, row: Row | null) => boolean;
+    /**
+     * Whether it can't be done just now where it applies: its control stays, and takes no press. For what depends on
+     * the whole page and applies at many messages: a control that came and went with it would be made anew at each
+     * of them on every change.
+     */
+    readonly waits?: (page: ChatPage, row: Row | null) => boolean;
     /** Rejects with a Text saying why it wasn't done. */
     readonly run: (page: ChatPage, row: Row | null) => PromiseLike<unknown> | void;
     /** In place of `run` where something comes after the command; without it, the command takes nothing. */
@@ -308,9 +314,10 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         keys: ['ArrowRight'],
         keysIn: isInEmptyBox,
         commands: ['swipe'],
-        applies: (page, row) =>
-            row?.message != null &&
-            (row.message.index < row.message.count - 1 || (isIdleReplyAnywhere(row) && page.canAskAgain())),
+        applies: (_page, row) =>
+            row?.message != null && (row.message.index < row.message.count - 1 || isIdleReplyAnywhere(row)),
+        // Past the last version it asks for another one.
+        waits: (page, row) => row?.message != null && row.message.index >= row.message.count - 1 && !page.canAskAgain(),
         run: (page, row) => {
             const message = row!.message!;
             // Another version of an earlier reply stands beside it, and the line ends there; the old one keeps what
@@ -671,7 +678,10 @@ export const chatAction = (id: string): ChatAction => {
 const rowFor = (page: ChatPage, { about }: ChatAction): Row | null => (about === 'chat' ? null : page.inUse());
 
 /** Whether `action` can be done now by a key or the palette: on the message in use, or on the chat. */
-export const appliesHere = (page: ChatPage, action: ChatAction): boolean => action.applies(page, rowFor(page, action));
+export const appliesHere = (page: ChatPage, action: ChatAction): boolean => {
+    const row = rowFor(page, action);
+    return action.applies(page, row) && action.waits?.(page, row) !== true;
+};
 
 /** Runs `action` where `appliesHere` says it can be; what goes wrong shows at the message, or for the chat. */
 export function runHere(page: ChatPage, action: ChatAction): void {

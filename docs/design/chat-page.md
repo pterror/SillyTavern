@@ -177,6 +177,55 @@ the message's voice (`TextVoice`: what a model wrote, what its names stand for).
 any number of chats can be drawn at once, and a text is drawn again only when something it uses changes. A reply being written is drawn by the same component as a stored one, from `replies.running`. When the line
 has the stored message, the row for the running one goes.
 
+## The list of messages
+
+Every message of the line is in the document, in order and with everything in it, for as long as the tab lives, also
+while another tab is shown. The browser lays them out: none stands at a height that was guessed, the browser's own
+find reaches every message, and none changes size as it comes into view. It is the kit's `Feed` with `whole`
+(`packages/kit/src/whole-feed.tsx`); without `whole` a feed draws only what is near the view, as the swipes do.
+
+- **The newest messages are drawn first,** enough to fill the view, as the page opens. The rest are drawn above them a
+  few at a time, about 8 ms of each frame, the nearest first, and the feed is `aria-busy` meanwhile. Older parts that
+  come from the server later are drawn the same way.
+- **Nothing in view moves as they come.** The browser's scroll anchoring keeps the view; where it doesn't act (at the
+  very top, or in a browser without it) the feed takes back what the first message drawn moved by.
+- **The view follows the end** while it is there, as a reply grows. Any scroll upwards leaves the end, and coming
+  within 16 pixels of it going down is back at it.
+- **A change costs what changed.** A new message is one more article; an edit, a swipe or a reply being written redraws
+  its own row. The articles are siblings in groups of 32, since one put before others moves every sibling after it:
+  an older message drawn moves its group and the groups after, not every message.
+- **A control that depends on the whole page stays where it applies.** Asking for another version can't be done while
+  a reply is written; its button at every reply is then disabled, not taken away, which would make it anew at each of
+  them when the reply ends (`waits` in `actions.ts`).
+- **The controls of a message rest until it is in reach.** Each button is one of interact's widgets, with listeners
+  at the window, sizes it watches and state of its own: five of them and a menu a message cost more than everything
+  else in it, in memory, in the time to draw it, and for every event and frame after. The feed says which articles
+  are in reach (the one under a mouse, and the last): the kit's `Button` and `MenuButton` draw the same elements
+  elsewhere without the widget, and a press does the same, by pointer or key (`reach.ts`); a menu button becomes
+  the widget as it is pressed. The two are different elements, so an article changes only while no press can be
+  under way on it: a mouse is over it before it presses, a finger isn't, and neither is focus.
+- **A closed menu holds no items.** `MenuButton` makes them once the button is under the pointer, holds focus or is
+  open: each item costs as much as a button, and every message has a menu of 17.
+- **A tab that isn't shown keeps its layout** (`public/css/tabs.css`). The tabs of a group lie over one another and
+  only `visibility` tells them apart, so going back to one lays nothing out and it is scrolled where it was.
+
+What still grows with the number of messages, measured in Firefox with 100, 1,000 and 10,000 messages of about 60
+words (`MEASURED` in `whole-feed.tsx`; past it the feed warns in the console). A measurement must not look
+through the document while the page works: at 10,000 messages one `querySelectorAll` a frame took more time than
+the page did.
+
+- Memory: about half a megabyte a message, 0.2, 0.6 and 4.8 GB.
+- The time until all are drawn: 0.8 s, 6 s and 98 s, in slices of 8 ms a frame. The newest are on screen at once
+  at any length, and nothing in view moves while the others are drawn.
+- Showing or hiding the tab: 0.05, 0.2 and 1.7 s, nearly all of it the browser restyling every element for
+  `visibility`, which is inherited. Whatever else hides a tab from the screen, from focus and from the search of
+  the page is inherited too, or lays the tab out again.
+- A reply that begins or ends, which every button for another version is told of: a frame of 0.2 s at 10,000.
+- An edit that begins: 0.03, 0.04 and 0.2 s.
+- Closing the tab: 0.4 s at 1,000 and 5 s at 10,000. Loading the page again with 10,000 drawn, Firefox frees the
+  old page in a pause of 20 s some time after.
+- A change of the width, which lays every message out again.
+
 ## New on the server
 
 - `chats.messages` sends the whole line, newest messages first, and `chats.box` the unsent text.

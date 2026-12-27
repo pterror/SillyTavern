@@ -3,7 +3,7 @@ import { render } from '@solidjs/web';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { KitProvider, toElement, viewOf } from '@st/kit/host';
 import type { Kit } from '@st/kit/host';
-import { byRole, nameOf, press, theOne, type } from '@st/kit/testing';
+import { byRole, nameOf, press, reach, theOne, type } from '@st/kit/testing';
 import type { ActionResult } from '@st/page/app';
 import type { Client } from '@st/page/client';
 import { createCommands } from '@st/page/commands';
@@ -283,6 +283,7 @@ test('a chip shows whether the use is public or personal, and its menu switches 
     });
     const menu = await vi.waitFor(() => theOne(host, 'button', 'Fantasy: public'));
     theOne(host, 'button', 'Mine: personal on this character');
+    await reach(menu);
     press(menu, 'Enter');
     await vi.waitFor(() =>
         expect([...menu.closest('[data-kit=menu-button]')!.querySelectorAll('[role=menuitem]')].map(nameOf)).toEqual([
@@ -314,7 +315,9 @@ test('a draft keeps its tags and what it uses otherwise than usual', async () =>
         (type) => (type === 'tags.named' ? { ok: true, outcome: { id: 'new' } } : undefined),
     );
     const switchUse = async (from: string) => {
-        press(await vi.waitFor(() => theOne(host, 'button', from)), 'Enter');
+        const menu = await vi.waitFor(() => theOne(host, 'button', from));
+        await reach(menu);
+        press(menu, 'Enter');
         await vi.waitFor(() => expect(document.activeElement?.getAttribute('role')).toBe('menuitem'));
         press(document.activeElement!, 'Enter');
     };
