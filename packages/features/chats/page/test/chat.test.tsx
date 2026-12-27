@@ -91,6 +91,8 @@ function mount(
         const others = options.others ?? 0;
         if (options.isOfCard === true && type === 'messages.finishEdit' && !('card' in (payload as object)))
             return { ok: true, outcome: { others: 0, done: false, greeting: true } };
+        if (type === 'chats.deleteBookmark')
+            return { ok: true, outcome: { message: 'b', name: 'The gate', follow: true } };
         if (others > 0 && !('how' in (payload as object))) return { ok: true, outcome: { others, done: false } };
         return { ok: true, outcome: { binned: 'bin', cut: 'cut' } };
     };
@@ -195,10 +197,11 @@ test('shows the messages in order, with what can be done at each', () => {
     expect(byRole(host, 'article')).toHaveLength(3);
     expect(article(0).textContent).toContain('Mira');
     expect(article(1).textContent).toContain('Ana');
-    expect(buttons(article(1))).toEqual(['Edit', 'Copy', 'Delete this message', 'More']);
+    expect(buttons(article(1))).toEqual(['Edit', 'Copy', 'Bookmark', 'Delete this message', 'More']);
     expect(buttons(article(2))).toEqual([
         'Edit',
         'Copy',
+        'Bookmark',
         'Delete',
         'Continue',
         'Regenerate',
@@ -238,7 +241,7 @@ test('another version is shown by its button, and written after the last one', a
 
 test('another version of an earlier reply is written at that reply, which is not regenerated or continued', async () => {
     const { did, article } = mount(LINE);
-    expect(buttons(article(0))).toEqual(['Edit', 'Copy', 'Delete this message', 'More', 'Swipe right']);
+    expect(buttons(article(0))).toEqual(['Edit', 'Copy', 'Bookmark', 'Delete this message', 'More', 'Swipe right']);
     use(article(0), 'Swipe right');
     await vi.waitFor(() => expect(did).toContainEqual(['start', { type: 'swipe', history: '1', at: 'a' }]));
 });
@@ -305,6 +308,28 @@ test('above the end, a message can go alone or with what follows it; at the end 
     expect(host.textContent).toContain('Messages deleted.');
 });
 
+test('a message’s row shows whether it has a bookmark, and sets or removes it, with Undo', async () => {
+    const [first, second, third] = LINE.end;
+    const marked = { ...second!, bookmarks: [{ id: '5', name: data('The gate') }] };
+    const { did, article, host } = mount({ ...LINE, end: [first!, marked, third!] });
+    const icon = (at: number, name: string) =>
+        theOne(article(at), 'button', name).querySelector('[data-icon]')?.getAttribute('data-icon');
+    expect([icon(0, 'Bookmark'), icon(1, 'Remove Bookmark')]).toEqual(['bookmark-empty', 'bookmark']);
+    expect(buttons(article(1))).toEqual(['Edit', 'Copy', 'Remove Bookmark', 'Delete this message', 'More']);
+    expect(article(1).textContent).toContain('Bookmark: The gate');
+
+    use(article(0), 'Bookmark');
+    await vi.waitFor(() => expect(did).toContainEqual(['chats.bookmark', { history: '1', message: 'a' }]));
+    use(article(1), 'Remove Bookmark');
+    await vi.waitFor(() => theOne(host, 'button', 'Undo'));
+    expect(did.at(-1)).toEqual(['chats.deleteBookmark', { history: '1', bookmark: '5', onlyBare: true }]);
+    expect(host.textContent).toContain('Bookmark removed.');
+    use(host, 'Undo');
+    await vi.waitFor(() =>
+        expect(did.at(-1)).toEqual(['chats.bookmark', { history: '1', message: 'b', name: 'The gate', follow: true }]),
+    );
+});
+
 test('a message other lines have too asks there whether it goes from all of them', async () => {
     const { host, did, article } = mount(LINE, { others: 2 });
     use(article(1), 'Delete this message');
@@ -352,7 +377,7 @@ test('a reply that failed says why, until it is dismissed', async () => {
 
 test('an edit begun before a reload is still open; canceling it leaves the message, with Undo', async () => {
     const { did, article, host } = mount(LINE, { edits: { b: 'What then?' } });
-    expect(buttons(article(1))).toEqual(['Done', 'Cancel', 'Copy', 'Delete this message']);
+    expect(buttons(article(1))).toEqual(['Done', 'Cancel', 'Copy', 'Bookmark', 'Delete this message']);
     use(article(1), 'Cancel');
     await vi.waitFor(() => expect(did).toContainEqual(['messages.dropEdit', { history: '1', of: { message: 'b' } }]));
     expect(did.map(([type]) => type)).not.toContain('messages.finishEdit');

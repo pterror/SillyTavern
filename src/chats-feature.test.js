@@ -848,8 +848,18 @@ test('bookmarks, lines, and the steps of a tab', async () => {
         lines.map((/** @type {any} */ l) => [l.bookmarks, l.at]),
         [[[{ id: bookmark, name: 'The start' }], a]],
     );
-    await t.act('chats.deleteBookmark', { history, bookmark });
+    const marked = async () => (await t.line()).messages.map((/** @type {any} */ m) => [m.message, m.bookmarks]);
+    assert.deepEqual(await marked(), [[b, []], [a, [{ id: bookmark, name: 'The start' }]]], 'a message says which bookmarks are at it');
+    assert.deepEqual(await t.act('chats.deleteBookmark', { history, bookmark, onlyBare: true }), { message: a, name: 'The start', follow: false });
     await assert.rejects(t.act('chats.changeBookmark', { history, bookmark, name: 'x' }), /bookmark is gone/);
+    assert.deepEqual(await marked(), [[b, []], [a, []]]);
+
+    // One that holds settings goes only when that isn't asked about.
+    const { bookmark: holding } = await t.act('chats.bookmark', { history, message: a, name: 'Held', follow: true });
+    await writePlace(store, { level: 'bookmarks', id: `bookmark:${holding}` }, { set: { temp: 0.4 } }, { actor: null, point: { tree: BigInt(history), at: null } });
+    await assert.rejects(t.act('chats.deleteBookmark', { history, bookmark: holding, onlyBare: true }), /has settings or a name look/);
+    assert.deepEqual(await marked(), [[b, []], [a, [{ id: holding, name: 'Held' }]]]);
+    assert.deepEqual(await t.act('chats.deleteBookmark', { history, bookmark: holding }), { message: a, name: 'Held', follow: true });
 
     await t.act('chats.open', { history, at: null });
     assert.equal((await t.line()).at, null);

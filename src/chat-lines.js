@@ -65,8 +65,8 @@ const isBlockEnd = id => BigInt.asUintN(64, id * 11400714819323198485n) >> 59n =
  */
 export function messageOf(m) {
     const extra = { ...m.extra };
-    const { activations, branches = [] } = extra;
-    for (const key of ['activations', 'bookmark_link', 'branches', 'generated']) delete extra[key];
+    const { activations, bookmarks = [] } = extra;
+    for (const key of ['activations', 'bookmark_link', 'bookmarks', 'branches', 'generated']) delete extra[key];
     const authorship = authorshipOfStored(m);
     const isNobodys = extra.type === 'narrator' || extra.type === 'comment' || Array.isArray(extra.tool_invocations);
     return {
@@ -81,7 +81,7 @@ export function messageOf(m) {
         date: m.written ?? (parseTimestamp(m.send_date) || null),
         index: m.sibling_index ?? 0,
         count: m.sibling_count ?? 1,
-        bookmarks: branches,
+        bookmarks,
         activated: activations !== undefined,
         ...(m.damaged ? { damaged: /** @type {const} */ (true) } : {}),
         ...(Object.keys(authorship).length ? { authorship: /** @type {any} */ (authorship) } : {}),

@@ -3,11 +3,14 @@ import type { IconName } from './api.ts';
 
 // The icons the kit draws, by name: app code names one of these, never a font class. Each is Font Awesome's (6, solid):
 // its class, for old code that draws icons by class, and its code point in the font, which the kit draws itself
-// (style.css, `[data-part='icon']`) so that no old stylesheet's rule reaches it.
+// (style.css, `[data-part='icon']`) so that no old stylesheet's rule reaches it. `bookmark-empty` is the one drawn
+// from the regular font, as an outline (style.css); by its class alone old code draws it solid.
 const ICONS = {
     add: ['fa-plus', 0x2b],
     back: ['fa-arrow-left', 0xf060],
     backgrounds: ['fa-panorama', 0xe209],
+    bookmark: ['fa-bookmark', 0xf02e],
+    'bookmark-empty': ['fa-bookmark', 0xf02e],
     branch: ['fa-code-branch', 0xf126],
     busy: ['fa-spinner', 0xf110],
     character: ['fa-user-pen', 0xf4ff],

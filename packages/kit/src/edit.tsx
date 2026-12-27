@@ -223,11 +223,13 @@ export function Edit(props: EditProps): JSX.Element {
     // Focus left in the text would leave its keys there, with the edit over.
     createEffect(
         () => props.of.isOpen(),
-        (isOpen) => {
+        (isOpen, wasOpen) => {
             // The next edit starts without what went wrong in this one.
             if (!isOpen) for (const state of [states.cancel, states.done]) state.settle(Promise.resolve());
+            // Only as an edit ends: what it is an edit of may change while it is read, with focus on a control of its row.
+            if (isOpen || wasOpen !== true) return;
             const focused = document.activeElement;
-            if (isOpen || !holds(root, focused)) return;
+            if (!holds(root, focused)) return;
             watched?.out();
             (focused as HTMLElement).blur();
         },

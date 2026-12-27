@@ -141,7 +141,9 @@ export const actions = {
         name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1))),
         follow: v.optional(v.boolean()),
     }),
-    'chats.deleteBookmark': v.object({ history: id, bookmark: id }),
+    // Outcome: what it was (`BookmarkDeleted`), to make it again. `onlyBare`: refused if it holds more than its name and
+    // place, which would go with it: settings stated at it, or a name look.
+    'chats.deleteBookmark': v.object({ history: id, bookmark: id, onlyBare: v.optional(v.boolean(), false) }),
     // Outcome: the draft as merged with what other tabs typed. `change`: the page's id for the newest edit in it,
     // which `BoxView.includes` then reports.
     'chats.draft': v.object({ history: id, ...draft.entries, change: v.optional(v.pipe(v.string(), v.minLength(1))) }),
@@ -257,7 +259,7 @@ export type Speaker = { avatar: string; name: Data };
 export type Authorship = { persona?: string; generated?: [number, number][] };
 
 // `greeting` instead of `message` for one nothing has been written under yet. `name`: what the speaker was called then.
-// `index` of `count`: its place among those beside it. `bookmarks`: names, the newest last. `activated`: which lorebook
+// `index` of `count`: its place among those beside it. `bookmarks`: those at it, the newest last. `activated`: which lorebook
 // entries were in its prompt is kept (`@st/activations`). `hidden`: not in prompts.
 export type Message = {
     message: string | null;
@@ -271,7 +273,7 @@ export type Message = {
     date: number | null;
     index: number;
     count: number;
-    bookmarks: Data[];
+    bookmarks: { id: string; name: Data }[];
     activated: boolean;
     damaged?: true;
     authorship?: Authorship;
@@ -298,6 +300,8 @@ export type Held = { key: string; value: unknown; at: string | null };
 // whether they should, so nothing was. `greeting`: nothing was changed because it is the card's greeting, and `card`
 // didn't say whether the card's should change. `history`: where the tab is now.
 export type Changed = { done: boolean; others: number; greeting?: true; history?: string };
+// `message`: where it was, null for the start. `follow`: as for `chats.bookmark`.
+export type BookmarkDeleted = { message: string | null; name: Data; follow: boolean };
 // A state in a list: the end of a line, or a bookmarked one. `others`: how many other ends it stands for, which split off
 // at the same state, `split`, with its number from 0; null for the start. `played`: in a character's list, whether they are
 // there only as played by the user. `last`: when it was used.

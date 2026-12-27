@@ -72,6 +72,11 @@ Easy to change.
   character, it goes without a question. Undo brings all of it back, and the tab to where it was.
 - A message's buttons show while it is pointed at, focused or tapped, and always on the last one. They keep their room
   and their place in the tab order (`Row quiet` in the kit).
+- A bookmark is set and removed in the message's row: an outline where the message has none, filled where it has
+  one, in one control that keeps its place and focus (`inPlaceOf` in `actions.ts`). Removing takes all that are at
+  the message and offers Undo, which sets them again with their names. One that holds more than its name (settings
+  stated at it, a name look) isn't removed there, and the message says why: those would go with it, and Undo
+  couldn't bring them back.
 - Only replies on the line shown are drawn, stopped and cleared. `placeOf` in `rows.ts` tells which line a reply is of,
   and `start` in `repliesPorts` (`src/ui-wiring.js`) which failed ones a new one clears.
 - At a start, what is answered is the greeting shown: the message, once something was written under it, else the card's.
@@ -160,6 +165,7 @@ message and at the text box are lists of command ids, held in one place, so choo
 | `message.delete`, `message.deleteOne` | cuts one message out, with Undo; the first is its name at the end of the line, where nothing follows |
 | `message.deleteFrom` | deletes a message and what follows it on the line, as one change, with Undo |
 | `message.select` | selects or unselects a message |
+| `message.bookmark`, `message.unbookmark` | sets a bookmark at a message that has none; removes those at it, with Undo |
 | `message.versions` | lists every version of a message, the greetings among those of the first |
 | `message.attach`, `chat.attach` | attaches files to a message; to the next one |
 | `message.notes`, `chat.notes` | begins a note that applies from a message on; from the end of the line on |

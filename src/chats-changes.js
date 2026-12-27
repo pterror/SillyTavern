@@ -2,6 +2,7 @@
  * What pages do to histories (`packages/features/chats`).
  */
 import { attachFile } from './attached-files.js';
+import { bookmarkNameStyleDeletes } from './bookmark-name-styles.js';
 import { MODE } from './chat-engine.js';
 import { draftOwnerOf } from './chat-drafts.js';
 import { NO_CHARACTER, NO_HISTORY, NO_MESSAGE, refusedFor, said } from './chat-refusals.js';
@@ -13,6 +14,8 @@ import { draftEdit, dropEdit, finishEdit, greetingText } from './message-edits.j
 import { addMessages, addSwipe, deleteMessages, editMessages, setSpeaker, showMessage } from './messages-changes.js';
 import { beginAsked, changePoint, changedSaid, heldAsked } from './point-changes.js';
 import { importMessages } from './chats-import.js';
+import { readJson } from './json-entities.js';
+import { BOOKMARK_FIELD, TYPE } from './library-codes.js';
 import { changeState } from './state-changes.js';
 import { redescribed } from './state-descriptions.js';
 import { userStore } from './user-stores.js';
@@ -179,8 +182,19 @@ export function chatChanges({ shows, historyDeleted }) {
             ),
         ),
 
-        chatDeleteBookmark: inChat(async ({ store: { chats }, tree }, { bookmark }) =>
-            said(await chats.changeBookmark({ tree, bookmark, change: { delete: true } }))),
+        chatDeleteBookmark: inChat(async ({ store: { chats, lib }, tree }, { bookmark, onlyBare }) => {
+            const was = await chats.bookmarkOf(tree, bookmark);
+            if (!was) return refusedFor('unknown bookmark');
+            if (onlyBare) {
+                const settings = await readJson(lib, TYPE.bookmarkSettings, String(tree), `${BOOKMARK_FIELD}${was.id}`);
+                const looks = await bookmarkNameStyleDeletes(chats.store, [was.id]);
+                if (settings !== null || looks.length > 0) return { refused: 'This bookmark has settings or a name look, which would go with it.' };
+            }
+            const done = await chats.changeBookmark({ tree, bookmark, change: { delete: true } });
+            if (!done.ok) return refusedFor(done.reason);
+            const [message] = was.at === null ? [null] : await chats.externalIds([was.at]);
+            return { outcome: { message, name: was.name, follow: was.mode === MODE.following } };
+        }),
 
         chatDraft: inChat(async (chat, { owner: named, text, changes }) => {
             const owner = await draftOwnerOf(chat, named);

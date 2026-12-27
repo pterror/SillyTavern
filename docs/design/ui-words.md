@@ -29,7 +29,7 @@ The words the pages use, so that one thing has one name everywhere. The data mod
 | line | a state and all above it, where a change must say which lines it applies to: "Delete from This Line Only" | |
 | history | what is listed in Recent History and the recycle bin; the settings level of what is set at a message | chat, chat history |
 | message | one entry of a line | |
-| bookmark | a mark at a state | checkpoint |
+| bookmark | a mark at a state; "Bookmark", "Remove Bookmark" | checkpoint |
 | character | anyone who can be present, a persona included | somebody, people |
 | Add / Remove / Mute / Unmute Character | who is present from a message on | "have somebody leave" |
 | persona | a character in Personas; "Add to Personas", "Remove from Personas" | "put in", "take out" |

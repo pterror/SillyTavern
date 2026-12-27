@@ -32,6 +32,8 @@ export type IconName =
     | 'add'
     | 'back'
     | 'backgrounds'
+    | 'bookmark'
+    | 'bookmark-empty'
     | 'branch'
     | 'busy'
     | 'character'

@@ -4226,7 +4226,8 @@ export class ChatEngine {
     }
 
     /**
-     * Page form of a line's messages: id, sibling position, bookmarks at each, and the itemized-prompt flag.
+     * Page form of a line's messages: id, sibling position, bookmarks at each (`extra.bookmarks`, the newest last; their
+     * names also as `extra.branches`), and the itemized-prompt flag.
      * @param {bigint} tree
      * @param {bigint[]} ids
      * @param {{ damaged?: 'none' | 'last' | 'all' }} [o] as for `load`
@@ -4259,6 +4260,7 @@ export class ChatEngine {
                 if (!msg.extra || typeof msg.extra !== 'object') msg.extra = {};
                 msg.extra.bookmark_link = made[made.length - 1];
                 msg.extra.branches = made;
+                msg.extra.bookmarks = s.branches.filter(b => labels.has(b)).map(b => ({ id: String(b), name: labels.get(b) }));
             }
             if (s.itemized) msg.extra = { ...(msg.extra && typeof msg.extra === 'object' ? msg.extra : {}), [ITEMIZED_PROMPT_FLAG]: true };
             messages.push(msg);

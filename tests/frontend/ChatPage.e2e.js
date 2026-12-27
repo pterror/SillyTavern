@@ -155,6 +155,49 @@ test('an edit is kept by Done, and put back by Cancel or Escape, with Undo', asy
     await expect(mine).not.toContainText('No.');
 });
 
+test('a bookmark is set and removed in a message’s row, which shows it in every window and after a reload', async ({ page }) => {
+    const { messages, undo } = chatOf(page);
+    await send(page, 'First.');
+    await expect(messages.last()).toContainText('Mock reply 1.');
+    const mine = messages.nth(1);
+    const set = mine.getByRole('button', { name: 'Bookmark', exact: true });
+    const remove = mine.getByRole('button', { name: 'Remove Bookmark', exact: true });
+    const drawn = (/** @type {Locator} */ button) =>
+        button.locator('[data-icon]').evaluate((icon) => [icon.getAttribute('data-icon'), getComputedStyle(icon).fontWeight]);
+    const other = await page.context().newPage();
+    await testSetup.awaitST({ page: other });
+    await pick(other, /Open Latest with/, 'Mira');
+    const theirs = chatOf(other).messages.nth(1);
+    await expect(theirs).toContainText('First.');
+    await page.bringToFront();
+
+    // An outline while there is none, from the font that has outlines; the same button then, with focus still.
+    await mine.hover();
+    expect(await drawn(set)).toEqual(['bookmark-empty', '400']);
+    expect(await page.evaluate(() => document.fonts.check('400 16px st-icons', '\uf02e'))).toBe(true);
+    const row = (await mine.boundingBox())?.height;
+    await set.focus();
+    await page.keyboard.press('Enter');
+    await expect(remove).toBeFocused();
+    expect(await drawn(remove)).toEqual(['bookmark', '900']);
+    await expect(mine).toContainText('Bookmark: Bookmark 1');
+    await expect(set).toHaveCount(0);
+    await expect(theirs).toContainText('Bookmark: Bookmark 1');
+    await expect(theirs.getByRole('button', { name: 'Remove Bookmark', exact: true })).toHaveCount(1);
+
+    await page.reload();
+    await expect(mine).toContainText('Bookmark: Bookmark 1', { timeout: 30000 });
+    await use(mine, 'Remove Bookmark');
+    await expect(mine).not.toContainText('Bookmark:');
+    await expect(set).toHaveCount(1);
+    await expect(theirs).not.toContainText('Bookmark:');
+    expect((await mine.boundingBox())?.height).toBe(row);
+    await undo.click();
+    await expect(mine).toContainText('Bookmark: Bookmark 1');
+    await expect(theirs).toContainText('Bookmark: Bookmark 1');
+    await other.close();
+});
+
 test('a deleted message comes back with Undo, in its place', async ({ page }) => {
     const { messages, undo } = chatOf(page);
     await send(page, 'First.');

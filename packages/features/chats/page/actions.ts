@@ -3,7 +3,7 @@ import type { IconName, Tone } from '@st/kit';
 import { isText, text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import { OUTSIDE_MEDIA, PRESENT } from '../protocol.ts';
-import type { Actions, Message, Reached } from '../protocol.ts';
+import type { Actions, BookmarkDeleted, Message, Reached } from '../protocol.ts';
 import { hasOutside } from './attachments.ts';
 import { commandIn } from './commands.ts';
 import { NEW_NOTE } from './kinds.tsx';
@@ -36,6 +36,11 @@ export type ChatAction = {
     /** The slash commands (`commands.ts`) that do it when they are sent. */
     readonly commands?: readonly string[];
     readonly applies: (page: ChatPage, row: Row | null) => boolean;
+    /**
+     * The action whose control this one's is, where one applies only while the other doesn't: the control stays, with
+     * focus if it had it, and shows the one that applies.
+     */
+    readonly inPlaceOf?: string;
     /**
      * Whether it can't be done just now where it applies: its control stays, and takes no press. For what depends on
      * the whole page and applies at many messages: a control that came and went with it would be made anew at each
@@ -396,12 +401,41 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
             page.boxFocus.focus();
         },
     }),
+    // The two are one control (`inPlaceOf`): the outline where there is none, filled where there is one.
     onStored({
         id: 'message.bookmark',
         label: text`Bookmark`,
-        icon: 'pin',
+        icon: 'bookmark-empty',
         commands: ['checkpoint-create', 'branch-create'],
+        applies: (_page, { bookmarks }) => bookmarks.length === 0,
         run: (page, { message }) => done(page.client.send('chats.bookmark', { history: page.line.history, message })),
+    }),
+    onStored({
+        id: 'message.unbookmark',
+        inPlaceOf: 'message.bookmark',
+        label: text`Remove Bookmark`,
+        icon: 'bookmark',
+        applies: (_page, { bookmarks }) => bookmarks.length > 0,
+        // All of those at the message, so that it has none after. One that holds more than its name stays, and says so.
+        async run(page, { message, bookmarks }) {
+            const { history } = page.line;
+            const removed: BookmarkDeleted[] = [];
+            try {
+                for (const { id } of bookmarks) {
+                    const asked = { history, bookmark: id, onlyBare: true };
+                    removed.push((await done(page.client.send('chats.deleteBookmark', asked))) as BookmarkDeleted);
+                }
+            } finally {
+                if (removed.length > 0)
+                    page.offerUndo(
+                        removed.length === 1 ? text`Bookmark removed.` : text`Bookmarks removed.`,
+                        async () => {
+                            for (const { name, follow } of removed)
+                                await done(page.client.send('chats.bookmark', { history, message, name, follow }));
+                        },
+                    );
+            }
+        },
     }),
     onStored({
         id: 'message.hide',
@@ -699,15 +733,21 @@ export function runByKey(page: ChatPage, action: ChatAction, place: Place): bool
 
 /** Which actions have a control where, by id. Only those that apply are drawn. */
 export const PLACED = {
-    message: ['message.edit', 'message.copy', 'message.delete', 'message.deleteOne'],
+    message: [
+        'message.edit',
+        'message.copy',
+        'message.bookmark',
+        'message.unbookmark',
+        'message.delete',
+        'message.deleteOne',
+    ],
     /** While the message is edited, after Done and Cancel. */
-    editing: ['message.copy', 'message.delete', 'message.deleteOne'],
+    editing: ['message.copy', 'message.bookmark', 'message.unbookmark', 'message.delete', 'message.deleteOne'],
     messageMenu: [
         'message.branch',
         'message.select',
         'message.unselect',
         'message.versions',
-        'message.bookmark',
         'message.attach',
         'message.applying',
         'message.notes',

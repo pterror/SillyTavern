@@ -45,21 +45,23 @@ export function ActionButtons(props: {
     const applying = createMemo(() => props.ids.filter((id) => chatAction(id).applies(props.page, props.row())), {
         equals: (a, b) => a.join() === b.join(),
     });
+    // A control is its action's, or that of the action it stands in place of (`inPlaceOf`), whichever applies.
+    const controlOf = (id: string) => chatAction(id).inPlaceOf ?? id;
     return (
-        <For each={applying()}>
-            {(id) => {
-                const { label, icon, tone, run, waits } = chatAction(id);
+        <For each={[...new Set(applying().map(controlOf))]}>
+            {(control) => {
+                const action = () => chatAction(applying().find((id) => controlOf(id) === control) ?? control);
                 // What an action waits for changes for every message at once: a button follows it only while it can
                 // be seen, and a press asks again.
-                const isWaiting = () => waits?.(props.page, props.row()) === true;
+                const isWaiting = () => action().waits?.(props.page, props.row()) === true;
                 return (
                     <Button
-                        label={label}
-                        icon={icon}
-                        tone={tone}
+                        label={action().label}
+                        icon={action().icon}
+                        tone={action().tone}
                         iconOnly={props.iconOnly === true}
                         disabled={isSeen() && isWaiting()}
-                        onPress={() => (untrack(isWaiting) ? undefined : run(props.page, props.row()))}
+                        onPress={() => (untrack(isWaiting) ? undefined : untrack(action).run(props.page, props.row()))}
                     />
                 );
             }}
@@ -144,9 +146,7 @@ export function MessageTitle(props: { page: ChatPage; row: Row }): View {
                 <Badge of="hidden" text={text`Excluded from prompts`} />
             </Show>
             <For each={message()?.bookmarks ?? []}>
-                {(bookmark) => (
-                    <Badge of="bookmark" text={bookmark === '' ? text`Bookmark` : text`Bookmark: ${bookmark}`} />
-                )}
+                {({ name }) => <Badge of="bookmark" text={name === '' ? text`Bookmark` : text`Bookmark: ${name}`} />}
             </For>
             <Show when={message()?.message != null && props.page.isSelected(message()!.message!)}>
                 <Badge of="selected" text={text`Selected`} />
