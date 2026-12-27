@@ -71,6 +71,7 @@ import type * as Api from './api.ts';
 
 export type * from './api.ts';
 export { For, Show } from './flow.ts';
+export { useSeen } from './reach.ts';
 
 export const Stack: typeof Api.Stack = component(DrawStack);
 export const Row: typeof Api.Row = component(DrawRow);

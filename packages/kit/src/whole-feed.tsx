@@ -2,7 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, createUniqueId, flus
 import type { JSX } from '@solidjs/web';
 import { END, FeedMarks, feedDrag, idOf, isInView, isSameList } from './feed-parts.tsx';
 import { Icon } from './icons.tsx';
-import { ReachProvider } from './reach.ts';
+import { ReachProvider, SeenProvider } from './reach.ts';
 import { useTextString } from './text.tsx';
 import { drawChild } from './view.ts';
 import type { FeedProps } from './api.ts';
@@ -347,6 +347,20 @@ export function WholeFeed(props: FeedProps): JSX.Element {
         const before = focused;
         focused = id;
         if (before !== id) rest(before);
+        see(before, id);
+    };
+    // The articles whose controls can be seen (reach.ts): the one a pointer is on, a finger's until it is on another,
+    // the one holding focus and the last. Told at once, where reach lingers.
+    const seens = new Map<string, (isSeen: boolean) => void>();
+    let over: string | null = null;
+    const isSeen = (id: string) => id === over || id === focused || id === last;
+    const see = (...ids: (string | null)[]) => {
+        for (const id of ids) if (id !== null) seens.get(id)?.(isSeen(id));
+    };
+    const point = (id: string | null) => {
+        const before = over;
+        over = id;
+        if (before !== id) see(before, id);
     };
     onCleanup(() => {
         for (const timer of resting.values()) clearTimeout(timer);
@@ -417,6 +431,7 @@ export function WholeFeed(props: FeedProps): JSX.Element {
             last = end;
             if (end !== null) wake(end);
             rest(before);
+            see(before, end);
         }
         if (wanted !== null && show(wanted)) wanted = null;
     });
@@ -494,12 +509,16 @@ export function WholeFeed(props: FeedProps): JSX.Element {
                 focus(null);
             }}
             onPointerOver={(event) => {
-                if (event.pointerType !== 'mouse') return;
                 const article = event.target.closest<HTMLElement>('[role=article]');
-                hover(article !== null && article.parentElement?.parentElement === all ? idOf(article) : null);
+                const id = article !== null && article.parentElement?.parentElement === all ? idOf(article) : null;
+                point(id);
+                if (event.pointerType === 'mouse') hover(id);
             }}
             onPointerOut={(event) => {
-                if (!(event.relatedTarget instanceof Node && root.contains(event.relatedTarget))) hover(null);
+                if (event.relatedTarget instanceof Node && root.contains(event.relatedTarget)) return;
+                hover(null);
+                // What a finger was on stays as the browser has it, under the pointer until the next press.
+                if (event.pointerType === 'mouse') point(null);
             }}
         >
             <div
@@ -545,10 +564,13 @@ export function WholeFeed(props: FeedProps): JSX.Element {
                                             );
                                         const [isInReach, setInReach] = createSignal(isHeld(id));
                                         reaches.set(id, setInReach);
+                                        const [isSeenNow, setSeen] = createSignal(isSeen(id));
+                                        seens.set(id, setSeen);
                                         onCleanup(() => {
                                             if (article === active) active = null;
                                             articles.delete(id);
                                             reaches.delete(id);
+                                            seens.delete(id);
                                             clearTimeout(resting.get(id));
                                             resting.delete(id);
                                         });
@@ -565,11 +587,13 @@ export function WholeFeed(props: FeedProps): JSX.Element {
                                                 }}
                                             >
                                                 <ReachProvider value={isInReach}>
-                                                    <span id={title} data-part="heading" data-item={id}>
-                                                        {handle}
-                                                        {drawChild(props.title(id))}
-                                                    </span>
-                                                    <span data-part="body">{drawChild(props.article(id))}</span>
+                                                    <SeenProvider value={isSeenNow}>
+                                                        <span id={title} data-part="heading" data-item={id}>
+                                                            {handle}
+                                                            {drawChild(props.title(id))}
+                                                        </span>
+                                                        <span data-part="body">{drawChild(props.article(id))}</span>
+                                                    </SeenProvider>
                                                 </ReachProvider>
                                             </div>
                                         );
