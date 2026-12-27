@@ -1290,7 +1290,7 @@ async function startFakeLlamaCpp({ props = llamaCppProps, propsStatus = 200, mod
                     return res.end('{}');
                 }
                 const bytes = Array.from(Buffer.from(String(body.content)));
-                const tokens = body.with_pieces ? bytes.map((byte, id) => ({ id, piece: [byte] })) : bytes.map((_, id) => id);
+                const tokens = bytes.map((_, id) => id);
                 return res.end(JSON.stringify({ tokens }));
             }
             res.statusCode = 404;

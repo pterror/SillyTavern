@@ -1,4 +1,4 @@
-import { generatedSpansOf, validSpans, isUpstreamGenerated } from '../public/scripts/text-authorship.js';
+import { generatedSpansOf, validSpans, isUpstreamGenerated } from './text-authorship.js';
 
 /**
  * Author of a message text write, recorded with the text (`text-authorship.js`):

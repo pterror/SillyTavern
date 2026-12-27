@@ -12,10 +12,10 @@ const { keyOf } = await import('../src/settings-model/keys.js');
 const { upstreamActiveSecret } = await import('../src/endpoints/secrets.js');
 const { FILES_ASIDE } = await import('../src/settings-store.js');
 const { BUNDLE_FOLDERS } = await import('../src/bundle-files.js');
-const { canonicalStringify } = await import('../public/scripts/hash-utils.js');
-const { CONVERTED_SETTINGS, valueFromUpstream } = await import('../public/scripts/upstream-values.js');
-const { pagePathsOf, schemaOf } = await import('../public/scripts/setting-schemas.js');
-const { CONNECTION_MODE, CONNECTION_TYPE, CONNECTION_URL } = await import('../public/scripts/settings.js');
+const { canonicalStringify } = await import('../src/hash-utils.js');
+const { CONVERTED_SETTINGS, valueFromUpstream } = await import('../src/upstream-values.js');
+const { pagePathsOf, schemaOf } = await import('../src/setting-schemas.js');
+const { CONNECTION_MODE, CONNECTION_TYPE, CONNECTION_URL } = await import('../src/settings-model/settings.js');
 
 /** @typedef {import('../src/settings-model/settings-compat.js').UserModel} UserModel */
 /** @typedef {{ key: string, name: string, statements: import('../src/settings-cascade.js').Statement[] }} Preset */

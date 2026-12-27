@@ -15,7 +15,7 @@ import { PAGE as PRESETS_PAGE, VIEW as PRESETS_VIEW } from '@st/presets/protocol
 import { presetPorts } from './preset-ui-ports.js';
 import { heldOf } from './settings-held.js';
 import { coveredBy } from './settings-model/interface-places.js';
-import { settingNames } from '../public/scripts/setting-schemas.js';
+import { settingNames } from './setting-schemas.js';
 import { BOX_VIEW, MESSAGES_VIEW } from '@st/chats/protocol';
 import { chatsFeature } from '@st/chats/server';
 import { chatChanges } from './chats-changes.js';
@@ -83,7 +83,7 @@ import { activationRecordOf, resolvedActivations } from './world-info/activation
 import { countWithConnection } from './connection-counts.js';
 import { textsPorts } from './texts-ports.js';
 import { matchDefaultsOf } from './world-info/key-matching.js';
-import { WORLD_INFO_GLOBAL_DEFAULTS, worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
+import { WORLD_INFO_GLOBAL_DEFAULTS, worldInfoGlobalsOf } from './world-info-globals.js';
 import { idIn, readSettingsFor, resolveSettingsFor, settingsContextOf, settingsWriteContextOf } from './settings-reads.js';
 import { pointOfSession } from './settings-places.js';
 import { presentAt, presentIds } from './present.js';
@@ -96,11 +96,11 @@ import { backgroundOf, changeBackgroundFolders, imageThumbnails, imagesOf, remov
 import { settingsDocumentOf } from './settings-documents.js';
 import { modelListOf, rememberModelList } from './model-lists.js';
 import { koboldFlavorsVersion } from './backend-status.js';
-import { default_settings as chatCompletionDefaults } from '../public/scripts/chat-completion-defaults.js';
+import { default_settings as chatCompletionDefaults } from './chat-completion-defaults.js';
 import { readAllSettings } from './settings-store.js';
 import { changeGreetings, makeCharacter, requestOf, writeGreeting } from './endpoints/characters.js';
 import { cardTokenCounts } from './card-token-counts.js';
-import { CHAR_INFO_TAB, CHAT_OPENAI_MAX_CONTEXT, MAX_CONTEXT } from '../public/scripts/settings.js';
+import { CHAR_INFO_TAB, CHAT_OPENAI_MAX_CONTEXT, MAX_CONTEXT } from './settings-model/settings.js';
 import { editorGreeting, showEditorGreeting } from './tab-views.js';
 import { damageMessage } from './damaged.js';
 import { openReading, outsideReadings, reading } from '../engine/reads.js';
@@ -112,7 +112,7 @@ import { apiOf, chatSourceOf, connectionFor, connectionOf, connectionOfUpstream,
 import { reportedContextList } from '@st/settings/model-limits';
 import { connectionStatus, hordeModelsSource, modelsSource, nanoGptProvidersSource, openRouterProvidersSource, openRouterQuantizationsSource, secretsSource, tokenizersSource } from './pick-sources.js';
 import { valuesBySetting } from './settings-model/settings-compat.js';
-import { connectionOfPage } from '../public/scripts/connection-settings.js';
+import { connectionOfPage } from './connection-settings.js';
 
 /** @typedef {import('@st/server-ui').User} User */
 /** @typedef {import('@st/server-ui').ViewContext} ViewContext */

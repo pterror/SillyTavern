@@ -10,7 +10,7 @@ import { BUNDLE_FOLDERS, bundleFolder, listBundleFiles } from './bundle-files.js
 import { isBundledCopy, withBundledPresets } from './bundled-presets.js';
 import { assemble, catalogOf, importUpstream, modelOf, unitOfPath, upstreamBiasKeys, valuesBySetting } from './settings-model/settings-compat.js';
 import { ANY_SETTING, MODEL_LEVEL, PRESET_LEVEL, StaleStatements, changed, covers, editField, onAspect, orderIdOf, orderOf, presetId, readAlong, resolveField, singleAt, singlesOf } from './settings-cascade.js';
-import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
+import { getAtPath, setAtPath } from './hash-utils.js';
 import { SECTION_LABELS, biasPresetNamed, presetDraft, presetOf, presetsFromFiles, presetsIn, switchStatement } from './settings-model/presets.js';
 import { writeDrafts } from './settings-model/model-store.js';
 import { noSuchSelected, readUserModel, selectedIn, selectedOf, withSelected, writeUserModel } from './settings-model/user-store.js';
@@ -24,16 +24,16 @@ import { FULL_RANGE } from '@st/settings/protocol';
 import { modelListOf, modelListsVersion } from './model-lists.js';
 import { listHere, placesFor, statingPlaces, writePlace } from './settings-places.js';
 import { membersOf, touchedBy } from './settings-model/interface-places.js';
-import { pagePathsOf, schemaOf, settingNames } from '../public/scripts/setting-schemas.js';
-import { connectionOfPage } from '../public/scripts/connection-settings.js';
+import { pagePathsOf, schemaOf, settingNames } from './setting-schemas.js';
+import { connectionOfPage } from './connection-settings.js';
 import { connectionOf, limitedConnectionOf } from './connection.js';
 import { koboldCppAt, koboldFlavorsVersion, rememberKoboldFlavor } from './backend-status.js';
 import { chatTemplatesVersion, modelPlaceOf } from './model-templates.js';
 import { reading } from '../engine/reads.js';
 import { upstreamActiveSecret, writeSecret } from './endpoints/secrets.js';
 import { read } from '../packages/features/settings/setting.js';
-import { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_TYPE, CONNECTION_URL } from '../public/scripts/settings.js';
-import { strictByName } from '../public/scripts/strict-settings.js';
+import { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_TYPE, CONNECTION_URL } from './settings-model/settings.js';
+import { strictByName } from './strict-settings.js';
 
 
 const MODEL_REFUSAL = 'Values from the model can’t be changed.';
@@ -889,9 +889,6 @@ async function open(directories, handle) {
             return run;
         },
         model: () => current,
-        async reset() {
-            await document.replace(JSON.parse(fs.readFileSync(path.join(serverDirectory, 'default/content/settings.json'), 'utf8')), { upstream: true });
-        },
     };
     setSettingsDocument(directories, document);
 }

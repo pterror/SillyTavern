@@ -11,7 +11,7 @@ import { readDraft } from '../src/settings-model/model-store.js';
 import { chooseRecord, readChoices } from '../src/settings-model/book-choices.js';
 import { keyOf } from '../src/settings-model/keys.js';
 import { bookKey } from '../src/world-info-keys.js';
-import { CHAT_LOGIT_BIAS } from '../public/scripts/settings.js';
+import { CHAT_LOGIT_BIAS } from '../src/settings-model/settings.js';
 import { WORLD_INFO_LAST_OPENED } from '../src/world-info/settings.js';
 
 /** @typedef {import('../src/settings-cascade.js').Statement} Statement */

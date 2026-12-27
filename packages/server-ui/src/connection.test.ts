@@ -195,11 +195,6 @@ test('refuses a wrong CSRF token, and ends with the login', async () => {
     page.send({ id: 'one' });
     await passes();
     expect([ran, state.code, opened[0]!.closed]).toEqual([[], CLOSE.login, true]);
-
-    loggedIn = true;
-    const again = await page.connect();
-    connections.closeLogin('csrf');
-    expect(again.state.code).toBe(CLOSE.login);
 });
 
 test('closes on a message it cannot read, and on a page that never says hello', async () => {

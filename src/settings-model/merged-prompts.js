@@ -1,8 +1,8 @@
-import { pagePathsOf } from '../../public/scripts/setting-schemas.js';
-import { CONTEXT_CHAT_START, CONTEXT_EXAMPLE_SEPARATOR, SYSPROMPT_CONTENT, SYSPROMPT_ENABLED, SYSPROMPT_POST_HISTORY, USER_PROMPT_BIAS } from '../../public/scripts/settings.js';
+import { pagePathsOf } from '../setting-schemas.js';
+import { CONTEXT_CHAT_START, CONTEXT_EXAMPLE_SEPARATOR, SYSPROMPT_CONTENT, SYSPROMPT_ENABLED, SYSPROMPT_POST_HISTORY, USER_PROMPT_BIAS } from './settings.js';
 
 // Upstream keeps some prompt texts twice, for chat and text completion; here each is one setting read by both
-// (public/scripts/settings.js, near context/example_separator). These functions fold upstream's chat completion
+// (src/settings-model/settings.js, near context/example_separator). These functions fold upstream's chat completion
 // copies into those settings and back.
 
 /** Upstream chat completion key -> shared setting, with upstream's default (`shipped`). */

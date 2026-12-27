@@ -425,7 +425,7 @@ stepLlamaCpp.get('/v1/models', (_req, res) => res.send({ data: [{ id: 'from-v1-m
 stepLlamaCpp.post('/tokenize', (req, res) => {
     if (stepFake.fail) return res.sendStatus(500);
     const bytes = Array.from(Buffer.from(String(req.body.content)));
-    return res.send({ tokens: req.body.with_pieces ? bytes.map((byte, id) => ({ id, piece: [byte] })) : bytes.map((_, id) => id) });
+    return res.send({ tokens: bytes.map((_, id) => id) });
 });
 const stepServer = stepLlamaCpp.listen(0, '127.0.0.1');
 await new Promise(resolve => stepServer.once('listening', resolve));

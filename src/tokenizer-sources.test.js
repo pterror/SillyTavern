@@ -5,8 +5,8 @@ import path from 'node:path';
 import { spyOn } from 'bun:test';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { mockOutgoing } from '../tests/util/outgoing-mock.js';
-import { OFFICIAL_TOKENIZERS } from '../public/scripts/official-tokenizers.js';
-import { TOKENIZER_CHOICES } from '../public/scripts/tokenizer-choices.js';
+import { OFFICIAL_TOKENIZERS } from './official-tokenizers.js';
+import { TOKENIZER_CHOICES } from './tokenizer-choices.js';
 
 const dataRoot = fs.mkdtempSync(path.join(testTmpdir(), 'st-tokenizer-sources-'));
 globalThis.DATA_ROOT = dataRoot;

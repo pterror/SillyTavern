@@ -6,10 +6,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { write as writeCardIntoPng } from '../character-card-parser.js';
-import { worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
+import { worldInfoGlobalsOf } from '../world-info-globals.js';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
 import { layoutOfContext } from '../settings-model/upstream-layout.js';
-import { PROMPT_LAYOUT } from '../../public/scripts/settings.js';
+import { PROMPT_LAYOUT } from '../settings-model/settings.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { buildTextCompletionPrompt } = await import('./text-prompt.js');

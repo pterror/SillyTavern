@@ -14,7 +14,7 @@ import { importGroup } from './upstream-groups.js';
 import { importImageFiles } from './image-entities.js';
 import { settingsContextOf } from './settings-reads.js';
 import { linkedBooks } from './character-links.js';
-import { getAtPath } from '../public/scripts/hash-utils.js';
+import { getAtPath } from './hash-utils.js';
 
 export const UPSTREAM_META = 'upstream_import_pending';
 export const UPSTREAM_CHAR_LORE_META = 'upstream_char_lore';

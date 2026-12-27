@@ -4,9 +4,9 @@ import { isGenerationDiscarded, recordGenerationPersisted, trackGenerationPersis
 import { extractReasoningFromData, extractReasoningSignatureFromData, finishReply, finishUnstoredReply } from './reply-reasoning.js';
 import { storeReplyImages } from './reply-images.js';
 import { mergeRecords } from './world-info/activation-record.js';
-import { tokenCountText } from '../public/scripts/token-count-text.js';
+import { tokenCountText } from './token-count-text.js';
 import { countInChat } from './message-count-service.js';
-import { getStringHash } from '../public/scripts/hash-utils.js';
+import { getStringHash } from './hash-utils.js';
 
 /**
  * @param {any} data

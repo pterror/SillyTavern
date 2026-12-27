@@ -11,7 +11,7 @@ const { exampleBlocks } = await import('../example-blocks.js');
 const { notesInPrompt } = await import('../notes.js');
 const { substituteNames } = await import('../name-substitution.js');
 const { filledChat } = await import('../message-scope.js');
-const { PROMPT_LAYOUT } = await import('../../public/scripts/settings.js');
+const { PROMPT_LAYOUT } = await import('../settings-model/settings.js');
 
 const chat = [
     { name: 'Aria', mes: 'Hello there!', is_user: false },

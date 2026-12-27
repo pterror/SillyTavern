@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'bun:test';
 
 import { baseChatReplace, substituteNames } from './name-substitution.js';
-import { withOriginal } from '../public/scripts/name-macros.js';
+import { withOriginal } from './name-macros.js';
 import { extractMessageBias, withoutBiasMarkers } from './prompt-line-formatting.js';
 
 const solo = { name1: 'Ann', name2: 'Bo' };

@@ -1,5 +1,5 @@
 import { deepMerge, tryParse } from './util.js';
-import { getAtPath, setAtPath } from '../public/scripts/hash-utils.js';
+import { getAtPath, setAtPath } from './hash-utils.js';
 export { computeContentIdentityHash, stripInstallLocalFields } from './card-identity-hash.js';
 
 /**

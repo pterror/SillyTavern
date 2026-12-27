@@ -2,7 +2,7 @@
  * What a point in a history holds, by key: what the server writes there and how it reads it. The engine reads two of these
  * itself: `present:<character id>`, and a value that links a lorebook, under any key.
  */
-import { canonicalStringify } from '../public/scripts/hash-utils.js';
+import { canonicalStringify } from './hash-utils.js';
 
 export const PRESENT = 'present:';
 export const NOTE = 'note:';

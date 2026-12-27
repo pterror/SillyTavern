@@ -1,4 +1,4 @@
-import { inject_ids, persona_description_positions } from '../../public/scripts/constants.js';
+import { inject_ids, persona_description_positions } from '../constants.js';
 
 /** @enum {number} */
 export const extension_prompt_types = {

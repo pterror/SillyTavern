@@ -32,7 +32,7 @@ const { stopGeneration } = await import('../../tests/util/generation-entries.js'
 const { handleGenerationResume } = await import('./backends/llamacpp-compact-stream.js');
 const { buildRawActionKoboldRequest } = await import('./backends/kobold.js');
 const { writeAllSettings } = await import('../settings-store.js');
-const { CompactStreamDecoder } = await import('../../public/scripts/llamacpp-compact-stream.js');
+const { CompactStreamDecoder } = await import('../../packages/ui/src/llamacpp-compact-stream.js');
 
 _setHordePollingConfigForTests({ pollIntervalMs: 30, maxRetries: 50, keepaliveIntervalMs: 25 });
 

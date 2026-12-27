@@ -33,7 +33,7 @@ const { writeAllSettings } = await import('../../settings-store.js');
 const { importWorldInfoFromRaw } = await import('../worldinfo.js');
 const { writeSecret, deleteSecret, SECRET_KEYS } = await import('../secrets.js');
 const { writeBack } = await import('../../token-count-store.js');
-const { CompactStreamDecoder } = await import('../../../public/scripts/llamacpp-compact-stream.js');
+const { CompactStreamDecoder } = await import('../../../packages/ui/src/llamacpp-compact-stream.js');
 const { SentencePieceProcessor } = await import('@agnai/sentencepiece-js');
 
 const sentencepieceEncodes = [];

@@ -1,6 +1,6 @@
 import { apiOf, textTypeOf } from './connection.js';
 import { SERVER_CONTEXT_TYPES } from '@st/settings/model-limits';
-import { CONNECTION_TYPES } from '../public/scripts/connection-settings.js';
+import { CONNECTION_TYPES } from './connection-settings.js';
 import { knownModelName } from './backend-status.js';
 import { chatCompletionStatus } from './endpoints/backends/chat-completions.js';
 import { textCompletionProps, textCompletionStatus } from './endpoints/backends/text-completions.js';

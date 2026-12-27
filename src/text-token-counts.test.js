@@ -4,7 +4,7 @@ import { afterAll, test } from 'bun:test';
 const { emptyUser } = await import('../tests/converted-user.fixture.js');
 const { writeAllSettings } = await import('./settings-store.js');
 const { shownTextCounts } = await import('./text-token-counts.js');
-const { textCountKey } = await import('../public/scripts/text-count-key.js');
+const { textCountKey } = await import('./text-count-key.js');
 
 const user = await emptyUser('st-text-token-counts-test-');
 afterAll(() => user.close());

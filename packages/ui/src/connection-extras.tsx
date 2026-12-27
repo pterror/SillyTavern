@@ -27,17 +27,6 @@ export type ConnectionPorts = {
     answer: () => unknown;
 };
 
-type Stream = { read(): Promise<{ done: boolean; value?: Uint8Array }> };
-type StreamEvent = { content?: string; index?: number; control?: { warnings?: unknown; error?: unknown } };
-type CompactStream = {
-    CompactStreamDecoder: new () => { push(chunk: Uint8Array): StreamEvent[]; flush(): StreamEvent[] };
-    ResumableCompactStreamReader: new (
-        response: Response,
-        resume: string,
-        headers: () => Record<string, string>,
-    ) => Stream;
-};
-
 const messageOf = (body: unknown): string => {
     const answer = body as { error?: unknown; message?: unknown; response?: unknown } | null;
     const error = answer?.error as { message?: unknown; code?: unknown } | string | undefined;
@@ -63,10 +52,7 @@ export async function replyTo(
         quiet_to_loud: false,
     });
     if (response.ok && response.headers.get('X-ST-Stream-Format') === 'compact-v1') {
-        // The server's own decoder of its stream format.
-        const { CompactStreamDecoder, ResumableCompactStreamReader } = (await import(
-            /* @vite-ignore */ `${'/scripts/llamacpp-compact-stream.js'}`
-        )) as CompactStream;
+        const { CompactStreamDecoder, ResumableCompactStreamReader } = await import('./llamacpp-compact-stream.js');
         const reader = new ResumableCompactStreamReader(response, '/api/generation/generate/resume', headers);
         const decoder = new CompactStreamDecoder();
         let reply = '';

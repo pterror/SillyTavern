@@ -3,7 +3,7 @@
 import { closeRunRoot, guardDataRoot, openRunRoot } from './temp-run-root.js';
 import './outgoing-loopback-only.js';
 
-// Strict settings under test (public/scripts/settings-strictness.js); spawned servers inherit it.
+// Strict settings under test (src/strict-settings.js); spawned servers inherit it.
 process.env.ST_STRICT_SETTINGS = '1';
 
 const openedHere = !process.env.ST_TEST_RUN_ROOT;

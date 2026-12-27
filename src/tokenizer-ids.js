@@ -1,9 +1,8 @@
-import { OFFICIAL_TOKENIZER_IDS, OFFICIAL_TOKENIZERS } from '../public/scripts/official-tokenizers.js';
+import { OFFICIAL_TOKENIZER_IDS, OFFICIAL_TOKENIZERS } from './official-tokenizers.js';
 
 /**
  * Tokenizer ids (lowercased keys), used as the `tokenizer` setting value and in requests and responses. Upstream's
- * numeric ids are mapped only on import/export (public/scripts/upstream-values.js). Keep in sync with
- * public/scripts/tokenizers.js.
+ * numeric ids are mapped only on import/export (src/upstream-values.js).
  */
 export const tokenizers = {
     NONE: 'none',

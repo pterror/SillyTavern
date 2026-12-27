@@ -1,4 +1,4 @@
-import { isCharacterFilename } from '../public/scripts/character-filename.js';
+import { isCharacterFilename } from './character-filename.js';
 // Native Node Modules
 import path from 'node:path';
 import fs from 'node:fs';

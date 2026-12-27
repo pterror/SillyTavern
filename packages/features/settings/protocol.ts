@@ -28,7 +28,7 @@ export type { Predicate, Text };
 // that also takes a typed value.
 export type FieldKind = 'range' | 'number' | 'checkbox' | 'select' | 'choice' | 'text' | 'json' | 'pick';
 
-// A shown setting the panels can draw, with its drawer bindings (public/scripts/drawer-fields.js).
+// A shown setting the panels can draw, with its drawer bindings (packages/features/settings/drawer-fields.js).
 // `path`: its first page path, for the drawers' bindings; absent if upstream has none. `id`: element id. `excludes`:
 // setting of a number field set to 0 in the same write whenever this field is set nonzero. `generic`: the setting has
 // no drawer bindings, so the field has a made-up id (`fieldOfSetting`).

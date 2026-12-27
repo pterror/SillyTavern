@@ -6,7 +6,7 @@ import { placesFor, pointOfSession } from './settings-places.js';
 import { resolveField, singles } from './settings-cascade.js';
 import { catalogOf } from './settings-model/settings-compat.js';
 import { FULL_RANGE } from '@st/settings/protocol';
-import { pagePathsOf, withPageDefaults } from '../public/scripts/setting-schemas.js';
+import { pagePathsOf, withPageDefaults } from './setting-schemas.js';
 import { connectionFor, koboldApiOf } from './connection.js';
 import { cleanStatusUrl, fetchKoboldStatus, koboldCppAt } from './backend-status.js';
 

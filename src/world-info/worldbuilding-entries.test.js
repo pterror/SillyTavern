@@ -5,8 +5,8 @@ import { ENTRY_SETTINGS_DEFAULTS, editedEntry, entrySettingsOf, sentenceAround, 
 import { References } from './references.js';
 import { entryAsWorld } from '../world-info-engine.js';
 import { matchDefaultsOf } from './key-matching.js';
-import { worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
-import { GENERATION_TYPE_TRIGGERS } from '../../public/scripts/constants.js';
+import { worldInfoGlobalsOf } from '../world-info-globals.js';
+import { GENERATION_TYPE_TRIGGERS } from '../constants.js';
 import { MENTION_CHECKS_PER_REQUEST, MENTIONS_PER_PAGE, TEXT_LINK_READS_PER_REQUEST, TRIGGERS } from '@st/worldbuilding/protocol';
 import { TYPE } from '../library-codes.js';
 import { lorebookLibrary, readBook } from './test-lorebooks.js';

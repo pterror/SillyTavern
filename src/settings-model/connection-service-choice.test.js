@@ -1,8 +1,8 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
-import { CONNECTION_TYPES } from '../../public/scripts/connection-settings.js';
-import { CONNECTION_TYPE } from '../../public/scripts/settings.js';
+import { CONNECTION_TYPES } from '../connection-settings.js';
+import { CONNECTION_TYPE } from './settings.js';
 
 const options = () => /** @type {{ options: { value: string, group?: unknown }[] }} */ (CONNECTION_TYPE.schema.control).options;
 

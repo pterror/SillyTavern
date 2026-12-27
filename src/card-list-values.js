@@ -1,4 +1,4 @@
-import { listCreatorNotes } from '../public/scripts/hash-utils.js';
+import { listCreatorNotes } from './hash-utils.js';
 
 /**
  * @param {unknown} value

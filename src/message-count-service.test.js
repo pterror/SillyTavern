@@ -5,7 +5,7 @@ const { countForPage, countingWith, MESSAGE_COUNTS_EVENT } = await import('./mes
 const { createStoredCounter } = await import('./token-count-store.js');
 const { resolveTokenizer, tokenizerIdentity, estimateTokenCount, tokenizers } = await import('./tokenizer-resolve.js');
 const { countChatCompletionMessages } = await import('./endpoints/tokenizers.js');
-const { getStringHash } = await import('../public/scripts/hash-utils.js');
+const { getStringHash } = await import('./hash-utils.js');
 
 const directories = /** @type {import('./users.js').UserDirectoryList} */ ({});
 

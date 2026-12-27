@@ -6,11 +6,11 @@ import path from 'node:path';
 import { TYPE } from '../library-codes.js';
 import { DEAD_PATHS, assemble, catalogOf, foldLayouts, importUpstream, lostLeaves, modelOf, same, unitOfPath, upstreamBiasKeys } from './settings-compat.js';
 import { layoutOfContext } from './upstream-layout.js';
-import { PROMPT_LAYOUT } from '../../public/scripts/settings.js';
+import { PROMPT_LAYOUT } from './settings.js';
 import { holdsSection, presetOf, presetsFromFiles, presetsIn, switchStatement } from './presets.js';
 import { nameIs, resolveField, singlesOf, switchesOf } from '../settings-cascade.js';
-import { CONVERTED_SETTINGS, valueFromUpstream } from '../../public/scripts/upstream-values.js';
-import { pagePathsOf } from '../../public/scripts/setting-schemas.js';
+import { CONVERTED_SETTINGS, valueFromUpstream } from '../upstream-values.js';
+import { pagePathsOf } from '../setting-schemas.js';
 
 const CONTENT = path.join(import.meta.dirname, '../../default/content');
 const SHIPPED_FILE = JSON.parse(fs.readFileSync(path.join(CONTENT, 'settings.json'), 'utf8'));

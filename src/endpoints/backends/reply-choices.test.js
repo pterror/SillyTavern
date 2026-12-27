@@ -29,8 +29,8 @@ const textCompletions = await import('./text-completions.js');
 const chatCompletions = await import('./chat-completions.js');
 const { writeAllSettings } = await import('../../settings-store.js');
 const { writeSecret, SECRET_KEYS } = await import('../secrets.js');
-const { CompactStreamDecoder } = await import('../../../public/scripts/llamacpp-compact-stream.js');
-const { reasoningOf } = await import('../../../public/scripts/reasoning-block.js');
+const { CompactStreamDecoder } = await import('../../../packages/ui/src/llamacpp-compact-stream.js');
+const { reasoningOf } = await import('../../reasoning-block.js');
 const { SESSION_HEADER } = await import('../../request-session.js');
 const { convertedUser, writeLibraryCard, saveBranch, loadBranch, sessionAt, replyRequest } = await import('../../../tests/converted-user.fixture.js');
 

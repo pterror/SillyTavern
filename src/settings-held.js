@@ -1,8 +1,8 @@
-import { SERVER_URLS, connectionIdOf } from '../public/scripts/connection-settings.js';
-import { DEFAULT_REASONING_SETTINGS } from '../public/scripts/reasoning-defaults.js';
-import { getAtPath, hashSettingsKeys, seedKeyHashes } from '../public/scripts/hash-utils.js';
+import { SERVER_URLS, connectionIdOf } from './connection-settings.js';
+import { DEFAULT_REASONING_SETTINGS } from './reasoning-defaults.js';
+import { getAtPath, hashSettingsKeys, seedKeyHashes } from './hash-utils.js';
 import { pageSettings } from './settings-hash.js';
-import { CONNECTION_URL } from '../public/scripts/settings.js';
+import { CONNECTION_URL } from './settings-model/settings.js';
 
 // `HeldSettings`: settings the page holds outside the settings panel fields, as resolved for its range; what a preset
 // switch changes besides the fields.

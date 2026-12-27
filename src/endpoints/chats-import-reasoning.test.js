@@ -15,7 +15,7 @@ const { TYPE } = await import('../library-codes.js');
 const { importCard } = await import('./characters.js');
 const { writeAllSettings } = await import('../settings-store.js');
 const { importUpstreamData } = await import('../upstream-import.js');
-const { reasoningOf } = await import('../../public/scripts/reasoning-block.js');
+const { reasoningOf } = await import('../reasoning-block.js');
 const { convertedUser, emptyUser, writeLibraryCard, treeOf } = await import('../../tests/converted-user.fixture.js');
 
 const user = await convertedUser('st-chats-import-reasoning-test-');

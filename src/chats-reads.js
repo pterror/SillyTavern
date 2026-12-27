@@ -15,7 +15,7 @@ import { pointOfTab } from './message-writer.js';
 import { presentAt } from './present.js';
 import { idIn, resolveSettingsFor } from './settings-reads.js';
 import { descriptionsOf } from './state-descriptions.js';
-import { ALWAYS_ALLOW_CUSTOM_CSS, EXTERNAL_MEDIA_ALLOWED_OVERRIDES, EXTERNAL_MEDIA_FORBIDDEN_OVERRIDES, FORBID_EXTERNAL_MEDIA } from '../public/scripts/settings.js';
+import { ALWAYS_ALLOW_CUSTOM_CSS, EXTERNAL_MEDIA_ALLOWED_OVERRIDES, EXTERNAL_MEDIA_FORBIDDEN_OVERRIDES, FORBID_EXTERNAL_MEDIA } from './settings-model/settings.js';
 import { messageEdits } from './unfinished-edits.js';
 import { userStore } from './user-stores.js';
 import { filesWaiting } from './waiting-files.js';

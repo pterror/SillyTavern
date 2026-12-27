@@ -6,9 +6,9 @@ import { serverDirectory } from './server-directory.js';
 import { contentHash } from './content-hash.js';
 import { SECTION_LABELS, holdsSection, presetDraft, presetOf, presetsFromFiles, presetsIn } from './settings-model/presets.js';
 import { singles, singlesOf } from './settings-cascade.js';
-import { schemaOf, settingNames } from '../public/scripts/setting-schemas.js';
+import { schemaOf, settingNames } from './setting-schemas.js';
 import { fileKeyOf } from './settings-model/upstream-files.js';
-import { PROMPT_LAYOUT } from '../public/scripts/settings.js';
+import { PROMPT_LAYOUT } from './settings-model/settings.js';
 
 /** `default/content/index.json` type of the bundled files of each preset section (`SECTIONS`). */
 export const BUNDLED_TYPES = Object.freeze({

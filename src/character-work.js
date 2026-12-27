@@ -13,7 +13,7 @@ import { listsOf } from './library-engine.js';
 import { FIELD, HASH, LISTS, LISTS_FIELD } from './library-codes.js';
 import { resolveSettingsFor, settingsContextOf } from './settings-reads.js';
 import { cropOf, hashHex, normalizeCrop } from './thumbnail-urls.js';
-import { ALWAYS_ALLOW_CUSTOM_CSS } from '../public/scripts/settings.js';
+import { ALWAYS_ALLOW_CUSTOM_CSS } from './settings-model/settings.js';
 import { userStore } from './user-stores.js';
 
 /** @typedef {import('@st/server-ui').User} User */

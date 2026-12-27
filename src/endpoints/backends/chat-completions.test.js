@@ -9,7 +9,7 @@ import express from 'express';
 import { write as writeCard } from '../../character-card-parser.js';
 import '../../fetch-patch.js';
 import { Jimp, JimpMime } from '../../jimp.js';
-import { CompactStreamDecoder } from '../../../public/scripts/llamacpp-compact-stream.js';
+import { CompactStreamDecoder } from '../../../packages/ui/src/llamacpp-compact-stream.js';
 import { streamAsSetting } from '../../../tests/util/stream-as-setting.js';
 import { routerWithGenerate } from '../../../tests/util/router-with-generate.js';
 import { test } from 'bun:test';
@@ -536,7 +536,7 @@ async function run() {
             const [userMsg, reply] = (await loadBranch(user.store, { avatar: ownerId }, chatName)).messages.slice(-2);
             const [{ entity: { id: entry } }] = await lib.books.listed(book);
             const ref = { book: String(book), entry: String(entry) };
-            const { getStringHash } = await import('../../../public/scripts/hash-utils.js');
+            const { getStringHash } = await import('../../hash-utils.js');
             assert.deepEqual(reply.extra.activations, {
                 entries: [{ ref, reason: 'key', step: 1, keys: [{ key: 'lantern', in: [{ node: userMsg.node_id, spans: [[13, 20]], of: getStringHash(userMsg.mes) }] }], via: [], position: 0, depth: null, role: null }],
                 cut: [],

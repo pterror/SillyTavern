@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
 import { outsideReadings, reading } from '../engine/reads.js';
-import { inLastRound } from '../public/scripts/reply-round.js';
+import { inLastRound } from './reply-round.js';
 import { chatContext, chatSettings, pointOfReply } from './chat-request.js';
 import { storeUnsaved } from './assistant-reply-persist.js';
 import { promptFailure } from './damaged.js';

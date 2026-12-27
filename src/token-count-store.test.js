@@ -40,7 +40,7 @@ async function usedAt(table, identity, hash) {
     return (await store.tokens.read(table, identity, hash))?.used;
 }
 
-const fakeTokenize = { fail: false, contents: /** @type {string[]} */ ([]), withPieces: /** @type {boolean[]} */ ([]) };
+const fakeTokenize = { fail: false, contents: /** @type {string[]} */ ([]) };
 const fakeServer = http.createServer((req, res) => {
     let body = '';
     req.on('data', chunk => { body += chunk; });
@@ -52,21 +52,20 @@ const fakeServer = http.createServer((req, res) => {
         const parsed = JSON.parse(body);
         const content = String(parsed.content);
         fakeTokenize.contents.push(content);
-        fakeTokenize.withPieces.push(parsed.with_pieces === true);
         if (fakeTokenize.fail) {
             res.writeHead(500).end();
             return;
         }
         res.writeHead(200, { 'Content-Type': 'application/json' });
         const bytes = Array.from(Buffer.from(content));
-        res.end(JSON.stringify({ tokens: parsed.with_pieces ? bytes.map((byte, id) => ({ id, piece: [byte] })) : bytes.map((_, id) => id) }));
+        res.end(JSON.stringify({ tokens: bytes.map((_, id) => id) }));
     });
 });
 fakeServer.listen(0, '127.0.0.1');
 await new Promise(resolve => fakeServer.once('listening', resolve));
 const fakeUrl = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (fakeServer.address()).port}`;
 const tokenizerCalls = () => fakeTokenize.contents.length;
-const resetFake = () => { fakeTokenize.fail = false; fakeTokenize.contents.length = 0; fakeTokenize.withPieces.length = 0; };
+const resetFake = () => { fakeTokenize.fail = false; fakeTokenize.contents.length = 0; };
 
 try {
     const hello = 'Hello world';
@@ -398,63 +397,6 @@ try {
         await writeBack(chunksDirs, { ids: [{ identity: idC, hash: hashB, ids: [0], chunks: ['b'] }] }, 5000);
         assert.deepEqual(await readIdsRow(chunksDirs, idC, hashB), { ids: [0], chunks: ['b'] }, 'a new row with chunks');
         assert.equal(await readIdsRow(chunksDirs, 'another', hashB), null);
-    }
-
-    {
-        const counterDirs = directories;
-        const counter = () => createStoredCounter({ resolved: llamaCpp(), identity: llamaIdentity, directories: counterDirs });
-
-        resetFake();
-        const first = counter();
-        assert.deepEqual(await first.encodeTextWithChunks('aé'), { ids: [0, 1, 2], chunks: ['a', 'é'] });
-        assert.deepEqual(await first.encodeTextWithChunks('aé'), { ids: [0, 1, 2], chunks: ['a', 'é'] });
-        assert.deepEqual(fakeTokenize.withPieces, [true], 'asked once, with pieces');
-        assert.deepEqual(first.pending, { counts: [], ids: [{ identity: llamaIdentity, hash: hashAe, ids: [0, 1, 2], chunks: ['a', 'é'] }] });
-        await writeBack(counterDirs, first.pending);
-
-        resetFake();
-        const second = counter();
-        assert.deepEqual(await second.encodeTextWithChunks('aé'), { ids: [0, 1, 2], chunks: ['a', 'é'] }, 'from the table');
-        assert.equal(tokenizerCalls(), 0);
-        assert.deepEqual(second.pending.ids, [{ identity: llamaIdentity, hash: hashAe, ids: [0, 1, 2] }], 'pending, so write-back marks it used');
-
-        resetFake();
-        const plain = counter();
-        assert.deepEqual(await plain.encodeText('bé'), [0, 1, 2]);
-        await writeBack(counterDirs, plain.pending);
-        resetFake();
-        const needsChunks = counter();
-        assert.deepEqual(await needsChunks.encodeTextWithChunks('bé'), { ids: [0, 1, 2], chunks: ['b', 'é'] });
-        assert.deepEqual(fakeTokenize.withPieces, [true], 'asked again, with pieces');
-        await writeBack(counterDirs, needsChunks.pending);
-        assert.deepEqual(await readIdsRow(counterDirs, llamaIdentity, tokenKeyHash(TOKEN_KEY_KINDS.IDS, 'bé')), { ids: [0, 1, 2], chunks: ['b', 'é'] }, 'row got its chunks');
-
-        resetFake();
-        const both = counter();
-        await both.encodeText('cé');
-        assert.deepEqual(await both.encodeTextWithChunks('cé'), { ids: [0, 1, 2], chunks: ['c', 'é'] });
-        assert.deepEqual(fakeTokenize.withPieces, [false, true]);
-        assert.deepEqual(await both.encodeText('cé'), [0, 1, 2]);
-        assert.equal(tokenizerCalls(), 2, 'ids with chunks answer a plain encode');
-
-        resetFake();
-        fakeTokenize.fail = true;
-        const byCopy = createStoredCounter({ resolved: llamaCpp(gpt4), identity: llamaIdentity, directories: counterDirs });
-        const copied = await byCopy.encodeTextWithChunks('dé');
-        assert.deepEqual(copied, { ids: Array.from(await createStoredCounter({ resolved: { kind: 'local', ...gpt4, basis: 'local', localCopy: null }, identity: null, directories: counterDirs }).encodeText('dé')), chunks: null });
-        assert.deepEqual(byCopy.pending.ids.map(row => [row.identity, row.chunks]), [[await tokenizerIdentity(gpt4), null]]);
-
-        resetFake();
-        const unstored = createStoredCounter({ resolved: llamaCpp(), identity: null, directories: counterDirs });
-        assert.deepEqual(await unstored.encodeTextWithChunks('aé'), { ids: [0, 1, 2], chunks: ['a', 'é'] });
-        await unstored.encodeTextWithChunks('aé');
-        assert.deepEqual(fakeTokenize.withPieces, [true, true]);
-        assert.deepEqual(unstored.pending, { counts: [], ids: [] });
-
-        const local = createStoredCounter({ resolved: { kind: 'local', ...gpt4, basis: 'local', localCopy: null }, identity: 'tiktoken-test', directories: counterDirs });
-        const localEncoded = await local.encodeTextWithChunks('aé');
-        assert.deepEqual(Object.keys(localEncoded), ['ids']);
-        assert.deepEqual(local.pending.ids.map(row => Object.keys(row)), [['identity', 'hash', 'ids']]);
     }
 } finally {
     fakeServer.close();

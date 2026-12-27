@@ -1,7 +1,7 @@
 import { singlesOf } from './settings-cascade.js';
 import { read } from '../packages/features/settings/setting.js';
 import { GREETING } from './settings.js';
-import { CHAR_INFO_GREETING } from '../public/scripts/settings.js';
+import { CHAR_INFO_GREETING } from './settings-model/settings.js';
 
 
 /**

@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
 
-import { OFFICIAL_TOKENIZER_IDS } from '../public/scripts/official-tokenizers.js';
+import { OFFICIAL_TOKENIZER_IDS } from './official-tokenizers.js';
 import { TEXTGEN_TYPES } from './constants.js';
 import { tokenizerOf, tokenizers, TOKENIZER_TYPE_KEYS } from './tokenizer-ids.js';
-import { encodeTextByLocalTokenizerType, encodeViaTextgenAPI, getBytePieceChunks, getLocalTokenizerFileIdentity, getTiktokenIdentity, getTiktokenTokenizer, guesstimate } from './endpoints/tokenizers.js';
+import { encodeTextByLocalTokenizerType, encodeViaTextgenAPI, getLocalTokenizerFileIdentity, getTiktokenIdentity, getTiktokenTokenizer, guesstimate } from './endpoints/tokenizers.js';
 import { lookupModelTokenizer, mapResultKey } from './tokenizer-model-map.js';
 import { hasRemoteTokenizer, lookupBackendModel } from './backend-status.js';
 import { llamaCppPropsModelName, textgenLlamaCppBackend } from './llamacpp-props.js';
@@ -56,7 +56,6 @@ export { TOKENIZER_TYPE_KEYS };
  * @property {import('./tokenizer-loader.js').RegistryTokenizerOptions['registry']} [registry]
  * @property {import('./tokenizer-loader.js').RegistryTokenizerOptions['loadPinned']} [loadPinned]
  * @property {boolean} [promptStart]
- * @property {{ pieces?: Array<string|number[]> }} [piecesOut]
  * @property {{ tokenizer?: ResolvedTokenizer|LocalTokenizer|null }} [tokenizerSlot]
  */
 
@@ -138,12 +137,11 @@ export async function encodeWithTokenizerType(tokenizerType, text, options = {})
 
 /**
  * @param {EncodeWithTokenizerTypeOptions} options
- * @returns {{ addSpecial?: boolean, withPieces?: boolean }|undefined}
+ * @returns {{ addSpecial?: boolean }|undefined}
  */
 function llamaCppTokenizeOptions(options) {
     const fields = {
         ...(options.promptStart ? { addSpecial: true } : {}),
-        ...(options.piecesOut ? { withPieces: true } : {}),
     };
     return Object.keys(fields).length > 0 ? fields : undefined;
 }
@@ -156,9 +154,6 @@ function llamaCppTokenizeOptions(options) {
  */
 function remoteIds(result, apiType, options) {
     if (result && !('error' in result) && Array.isArray(result.ids) && typeof result.count === 'number') {
-        if (options.piecesOut && Array.isArray(result.pieces)) {
-            options.piecesOut.pieces = result.pieces;
-        }
         return result.ids;
     }
     throw new TokenizerFailure(`The ${apiType ?? 'text completion'} backend's tokenizer failed`, result?.unreachable === true);
@@ -458,22 +453,6 @@ export async function encodeWithTokenizer(resolved, text, options = {}) {
     }
     if (outcome) outcome.failed = true;
     return null;
-}
-
-/**
- * @param {ResolvedTokenizer} resolved
- * @param {string} text
- * @param {EncodeWithTokenizerTypeOptions} [options]
- * @returns {Promise<{ ids: number[]|null, chunks?: string[]|null }>}
- */
-export async function encodeWithTokenizerAndChunks(resolved, text, options = {}) {
-    if (!isLlamaCppTokenizer(resolved, options)) {
-        return { ids: await encodeWithTokenizer(resolved, text, options) };
-    }
-    /** @type {{ pieces?: Array<string|number[]> }} */
-    const piecesOut = {};
-    const ids = await encodeWithTokenizer(resolved, text, { ...options, piecesOut });
-    return { ids, chunks: piecesOut.pieces ? getBytePieceChunks(piecesOut.pieces) : null };
 }
 
 /**

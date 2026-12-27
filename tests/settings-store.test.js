@@ -98,19 +98,6 @@ describe('writeAllSettings', () => {
     });
 });
 
-describe('deleteAllSettings', () => {
-    test('removes both the sharded directory and any legacy file', () => {
-        store.writeAllSettings(directories, { power_user: { theme: 'dark' } });
-        expect(fs.existsSync(settingsDir())).toBe(true);
-
-        store.deleteAllSettings(directories);
-
-        expect(fs.existsSync(settingsDir())).toBe(false);
-        expect(fs.existsSync(legacyFile())).toBe(false);
-        expect(store.settingsExist(directories)).toBe(false);
-    });
-});
-
 describe('isValidSettingsKey', () => {
     test('stores a "__proto__" key as an ordinary file', () => {
         const keys = JSON.parse('{"__proto__": {"polluted": true}}');

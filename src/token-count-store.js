@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 
 import { userStore } from './user-stores.js';
-import { countWithTokenizer, encodeWithTokenizer, encodeWithTokenizerAndChunks, isLlamaCppTokenizer, tokenizerIdentity } from './tokenizer-resolve.js';
+import { countWithTokenizer, encodeWithTokenizer, tokenizerIdentity } from './tokenizer-resolve.js';
 import { countChatCompletionMessages } from './endpoints/tokenizers.js';
 export { LAST_USED_GRANULARITY_MS, PRUNE_BATCH_ROWS, PRUNE_PAUSE_MS, TOKEN_COUNT_ROW_CAP } from './token-cache-engine.js';
 
@@ -109,7 +109,6 @@ async function readOrMiss(read) {
  * @property {(text: string) => Promise<number>} countPromptText
  * @property {(messages: object[]) => Promise<number>} countChatMessage
  * @property {(text: string) => Promise<ArrayLike<number> | null>} encodeText
- * @property {(text: string) => Promise<{ ids: ArrayLike<number> | null, chunks?: string[] | null }>} encodeTextWithChunks
  * @property {(text: string) => Promise<number | null>} knownText count available without tokenizing: stored, or
  *   computed inline for in-process tokenizers; null otherwise
  * @property {(messages: object[]) => Promise<number | null>} knownChatMessage `knownText` for chat messages
@@ -162,7 +161,6 @@ export function createStoredCounter({
             countPromptText: text => countWithTokenizer(resolved, text, { ...encodeOptions, promptStart: true }),
             encodeText: text => (encode ? encode(text, {}) : encodeWithTokenizer(resolved, text, encodeOptions)),
             countChatMessage,
-            encodeTextWithChunks: text => encodeWithTokenizerAndChunks(resolved, text, encodeOptions),
             knownText: resolved.countedInPlace ? countText : async () => null,
             knownChatMessage: resolved.countedInPlace ? countChatMessage : async () => null,
             pending,
@@ -173,8 +171,7 @@ export function createStoredCounter({
     pending.ids ??= [];
     /** @type {Map<string, number | number[] | ArrayLike<number>>} */
     const seen = new Map();
-    /** @type {Map<string, { ids: ArrayLike<number>, chunks: string[] | null }>} */
-    const seenWithChunks = new Map();
+
 
     /**
      * @param {string} kind
@@ -252,51 +249,10 @@ export function createStoredCounter({
         return storedCount;
     };
 
-    /**
-     * @param {string} text
-     */
-    const storedWithChunks = async (text) => {
-        if (!isLlamaCppTokenizer(resolved, encodeOptions)) {
-            return { ids: await stored(TOKEN_KEY_KINDS.IDS, text) };
-        }
-        const hash = tokenKeyHash(TOKEN_KEY_KINDS.IDS, String(text ?? ''));
-        const readKey = `${identity}\n${hash}`;
-        if (seenWithChunks.has(readKey)) {
-            return seenWithChunks.get(readKey);
-        }
-        const idsRow = await readOrMiss(() => readIdsRow(directories, identity, hash));
-        if (idsRow !== null && idsRow.chunks !== null) {
-            push(TOKEN_KEY_KINDS.IDS, identity, hash, idsRow.ids);
-            seenWithChunks.set(readKey, idsRow);
-            return idsRow;
-        }
-
-        /** @type {TokenizerSlot} */
-        const tokenizerSlot = { tokenizer: null };
-        const result = await encodeWithTokenizerAndChunks(resolved, text, { ...encodeOptions, tokenizerSlot });
-        const actualTokenizer = tokenizerSlot.tokenizer;
-        if (actualTokenizer === null || actualTokenizer === undefined || result.ids === null) {
-            return result;
-        }
-        const actualIdentity = actualTokenizer === resolved ? identity : await tokenizerIdentity(actualTokenizer, tokenizerConnection);
-        if (actualIdentity === null) {
-            return result;
-        }
-        const writeKey = `${actualIdentity}\n${hash}`;
-        if (!seenWithChunks.has(writeKey)) {
-            const value = { ids: Array.from(result.ids), chunks: result.chunks ?? null };
-            pending.ids.push({ identity: actualIdentity, hash, ...value });
-            seen.set(writeKey, value.ids);
-            seenWithChunks.set(writeKey, value);
-        }
-        return result;
-    };
-
     return {
         countText: text => stored(TOKEN_KEY_KINDS.TEXT, text),
         countPromptText: text => stored(TOKEN_KEY_KINDS.PROMPT, text),
         encodeText: text => stored(TOKEN_KEY_KINDS.IDS, text),
-        encodeTextWithChunks: storedWithChunks,
         countChatMessage: messages => stored(TOKEN_KEY_KINDS.CC_MESSAGE, messages),
         knownText: text => readStored(TOKEN_KEY_KINDS.TEXT, text),
         knownChatMessage: messages => readStored(TOKEN_KEY_KINDS.CC_MESSAGE, messages),

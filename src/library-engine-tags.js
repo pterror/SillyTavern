@@ -9,7 +9,7 @@ import { TAG_COLOR_FIELDS, tagNameStyleForWrite, withoutTagColors } from './tag-
 import { DEFAULT_TAG_NAMES, moveImportedSettingsFile, readSettingsTagsSource } from './settings-tags-source.js';
 import { legacySettingsPath, settingsDirPath } from './settings-store.js';
 import { compareNameKeys, tagDerivedColumns, valuesAfter, valuesBefore } from './tag-order.js';
-import { normalizeTagIds, tagNameKey } from '../public/scripts/hash-utils.js';
+import { normalizeTagIds, tagNameKey } from './hash-utils.js';
 
 export const TAG_SORTS = Object.freeze({ alphabetical: 0, by_entries: 1, manual: 2 });
 

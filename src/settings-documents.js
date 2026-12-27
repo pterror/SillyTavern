@@ -12,7 +12,6 @@ import path from 'node:path';
  * @property {Record<string, any>} settings
  * @property {(next: Record<string, any>, options?: { upstream?: boolean }) => Promise<void>} replace
  *   `upstream`: `next` is in upstream format and goes through the importer
- * @property {() => Promise<void>} reset restores the shipped (upstream) defaults
  * @property {() => import('./settings-model/settings-compat.js').UserModel} model
  * @property {(context: import('./settings-document.js').SettingsView) => Record<string, any>} settingsFor
  * @property {(context: import('./settings-document.js').SettingsView, range?: { from: string, to: string }) => { settings: Record<string, any>, sources: Record<string, string>, values: Record<string, unknown>, valueSources: Record<string, string>, connection: import('../packages/features/settings/model-limits.ts').LimitedConnection }} view

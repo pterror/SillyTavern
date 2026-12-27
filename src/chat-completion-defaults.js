@@ -65,10 +65,8 @@ import {
     CONNECTION_VERTEXAI_REGION,
     CONNECTION_WORKERS_AI_ACCOUNT_ID,
     CONNECTION_ZAI_ENDPOINT,
-} from './settings.js';
+} from './settings-model/settings.js';
 
-
-export const openrouter_website_model = 'OR_Website';
 export const chat_completion_sources = {
     OPENAI: 'openai',
     CLAUDE: 'claude',
@@ -160,7 +158,7 @@ export function migrateChatCompletionSettings(settings) {
     }
 }
 
-const keyOf = (/** @type {import('../../packages/features/settings/setting.js').SettingDeclaration} */ declaration, /** @type {string | undefined} */ key = undefined) =>
+const keyOf = (/** @type {import('../packages/features/settings/setting.js').SettingDeclaration} */ declaration, /** @type {string | undefined} */ key = undefined) =>
     pageKeyOf(declaration, 'oai_settings', key);
 
 /**

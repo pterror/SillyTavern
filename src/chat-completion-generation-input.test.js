@@ -8,7 +8,7 @@ import { write as writeCard } from './character-card-parser.js';
 import './fetch-patch.js';
 import { Jimp, JimpMime } from './jimp.js';
 import { test } from 'bun:test';
-import { PROMPT_LAYOUT } from '../public/scripts/settings.js';
+import { PROMPT_LAYOUT } from './settings-model/settings.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -317,7 +317,7 @@ async function run() {
     const refOf = (/** @type {number} */ i) => ({ book: testLore, entry: String(input.worldInfoCandidates[i].id) });
     const storedMessages = (await loadBranch(user.store, { avatar }, branchName)).messages;
     const storedNodes = storedMessages.map(m => m.node_id);
-    const { getStringHash } = await import('../public/scripts/hash-utils.js');
+    const { getStringHash } = await import('./hash-utils.js');
     assert.ok(input.activations, 'activations recorded');
     assert.deepEqual(input.activations.cut, []);
     const recorded = Object.fromEntries(input.activations.entries.map(e => [JSON.stringify(e.ref), e]));

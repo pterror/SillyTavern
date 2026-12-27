@@ -1,20 +1,20 @@
 import { TYPE } from '../library-codes.js';
 import { DERIVED_SEQUENCES, templateOfFile } from '../instruct-template-format.js';
-import { canonicalStringify } from '../../public/scripts/hash-utils.js';
-import { settingsToUpdate } from '../../public/scripts/chat-completion-defaults.js';
-import { PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from '../../public/scripts/preset-file-keys.js';
-import { THEME_FIELDS } from '../../public/scripts/theme-fields.js';
+import { canonicalStringify } from '../hash-utils.js';
+import { settingsToUpdate } from '../chat-completion-defaults.js';
+import { PRESET_EXCLUDED_KEYS, TEXT_PRESET_LENGTH_KEYS } from '../preset-file-keys.js';
+import { THEME_FIELDS } from '../theme-fields.js';
 import { ANY_SETTING, PRESET_LEVEL, changed, orderIdOf, readAlong, resolveField, singleOf, singles, singlesOf } from '../settings-cascade.js';
-import { pagePathsOf, schemaOf, settingAtPage, settingNames } from '../../public/scripts/setting-schemas.js';
+import { pagePathsOf, schemaOf, settingAtPage, settingNames } from '../setting-schemas.js';
 import { sectionsOf } from './upstream-files.js';
-import { CONVERTED_SETTINGS, valueFromUpstream } from '../../public/scripts/upstream-values.js';
-import { sameColor } from '../../public/scripts/css-color.js';
+import { CONVERTED_SETTINGS, valueFromUpstream } from '../upstream-values.js';
+import { sameColor } from './css-color.js';
 import { biasListFromUpstream, biasListToUpstream } from './sampler-presets.js';
 import { BIAS_SUFFIX, holdsSection, presetDraft, presetOf, presetsIn, sectionFile, switchStatement } from './presets.js';
 import { storyWarnings } from './story-string.js';
 import { layoutOfContext, layoutOfMessages, placesPutLast } from './upstream-layout.js';
-import { DEFAULT_REASONING_SETTINGS } from '../../public/scripts/reasoning-defaults.js';
-import { CONNECTION_TYPES, connectionOfPage, connectionPage, hasModes, modeOf, modelPathOf, secretKeyOfType, typeOfPickers } from '../../public/scripts/connection-settings.js';
+import { DEFAULT_REASONING_SETTINGS } from '../reasoning-defaults.js';
+import { CONNECTION_TYPES, connectionOfPage, connectionPage, hasModes, modeOf, modelPathOf, secretKeyOfType, typeOfPickers } from '../connection-settings.js';
 import { capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities.js';
 import { connectionTypeOfApi, serverHistoryFromUpstream, serverHistoryToUpstream } from './connection-catalogs.js';
 import { tokenizerOf } from '../tokenizer-ids.js';
@@ -23,13 +23,13 @@ import { regexPresetsFromUpstream, regexScriptsFromUpstream, regexScriptsToUpstr
 import { dataBankFromUpstream, dataBankToUpstream } from './user-data.js';
 import { FOLDED_CC_KEYS, foldUpstreamPrompts } from './merged-prompts.js';
 import { WORLD_INFO_LAST_OPENED } from '../world-info/settings.js';
-import { CHAT_LOGIT_BIAS, PROMPT_LAYOUT } from '../../public/scripts/settings.js';
+import { CHAT_LOGIT_BIAS, PROMPT_LAYOUT } from './settings.js';
 import {
     CONNECTION_BYPASS_STATUS_CHECK, CONNECTION_MINIMAX_ENDPOINT, CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_OPENROUTER_ALLOW_FALLBACKS,
     CONNECTION_OPENROUTER_PROVIDERS, CONNECTION_OPENROUTER_QUANTIZATIONS, CONNECTION_POLLINATIONS_ENDPOINT, CONNECTION_PROMPT_POST_PROCESSING,
     CONNECTION_PROXY_PASSWORD, CONNECTION_SECRET, CONNECTION_SILICONFLOW_ENDPOINT, CONNECTION_TYPE, CONNECTION_URL, CONNECTION_VERTEXAI_REGION, CONNECTION_ZAI_ENDPOINT,
     REASONING_PREFIX, REASONING_SEPARATOR, REASONING_SUFFIX,
-} from '../../public/scripts/settings.js';
+} from './settings.js';
 
 const FAMILIES = Object.freeze({
     openai: { object: 'oai_settings' },

@@ -7,7 +7,7 @@ import { fetchLlamaCppProps } from './llamacpp-props.js';
 import { textServerOf } from './textgen-backend-resolve.js';
 import { bundledStatements } from './bundled-presets.js';
 import { MODEL_LEVEL, singleOf } from './settings-cascade.js';
-import { PROMPT_LAYOUT } from '../public/scripts/settings.js';
+import { PROMPT_LAYOUT } from './settings-model/settings.js';
 
 // Model to bundled template matching. By chat template: upstream's `public/scripts/chat-templates.js`
 // (`hash_derivations`, `substr_derivations`; removed here in 30791c70c), which named instruct and context templates.

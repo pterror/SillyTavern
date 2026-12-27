@@ -35,8 +35,8 @@ const { keyOf } = await import('../src/settings-model/keys.js');
 const { readUserModel, writeUserModel } = await import('../src/settings-model/user-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
 const { FILES_ASIDE } = await import('../src/settings-store.js');
-const { schemaOf, settingNames } = await import('../public/scripts/setting-schemas.js');
-const { CONNECTION_SECRET, CONNECTION_TYPE } = await import('../public/scripts/settings.js');
+const { schemaOf, settingNames } = await import('../src/setting-schemas.js');
+const { CONNECTION_SECRET, CONNECTION_TYPE } = await import('../src/settings-model/settings.js');
 const { SERVER_HINT, SWITCH, counterpartOf, enabledPresets, isDefault, plainName, presetsOf, readUpstream, resolverOf, same, switchedKeys, upstreamOf } = await import('./lost-settings.mjs');
 
 /** @typedef {import('../src/settings-cascade.js').Statement} Statement */

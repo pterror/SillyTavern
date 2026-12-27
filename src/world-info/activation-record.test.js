@@ -3,7 +3,7 @@ import { activate as activateWorldInfoEntries } from './test-globals.js';
 import { buildActivationRecord, triggeringKeys, mergeRecords } from './activation-record.js';
 import { findKeySpans } from './key-matching.js';
 import { LOOSE } from './test-globals.js';
-import { getStringHash } from '../../public/scripts/hash-utils.js';
+import { getStringHash } from '../hash-utils.js';
 
 const countTokens = async (text) => Math.ceil(text.length / 4);
 {

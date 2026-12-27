@@ -15,7 +15,7 @@ let tagNameKey;
 let tagDerivedColumns;
 beforeAll(async () => {
     fixture = await import('./converted-user.fixture.js');
-    ({ tagNameKey } = await import('../public/scripts/hash-utils.js'));
+    ({ tagNameKey } = await import('../src/hash-utils.js'));
     ({ tagDerivedColumns } = await import('../src/tag-order.js'));
 });
 

@@ -3,7 +3,7 @@ import { test } from 'bun:test';
 
 import { storyParts, storyWarnings } from './story-string.js';
 import { isDefaultLayout, layoutOfContext, layoutOfMessages, messagesOfLayout, storyOfLayout } from './upstream-layout.js';
-import { PROMPT_LAYOUT } from '../../public/scripts/settings.js';
+import { PROMPT_LAYOUT } from './settings.js';
 import { layoutProblem, missingPlaces } from '@st/settings/prompt-layout';
 
 const LAYOUT = PROMPT_LAYOUT.schema.default;

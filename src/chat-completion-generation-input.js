@@ -4,7 +4,7 @@ import { buildChatCompletionMessages, buildChatCompletionMessageExamples, charac
 import { TokenHandler } from './prompt/chat-message.js';
 import { chatModelOf, chatSourceOf, connectionFor } from './connection.js';
 import { read } from '../packages/features/settings/setting.js';
-import { CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS, CONNECTION_PROMPT_POST_PROCESSING } from '../public/scripts/settings.js';
+import { CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS, CONNECTION_PROMPT_POST_PROCESSING } from './settings-model/settings.js';
 import { tokenizerStateFor } from './connection-counts.js';
 import { activateWorldInfoEntries } from './world-info/activation.js';
 import { buildActivationRecord } from './world-info/activation-record.js';
@@ -12,7 +12,7 @@ import { bucketActivatedEntries } from './world-info/result-bucketing.js';
 import { positionedEntries } from './prompt/injections.js';
 import { withoutOutletReferences } from './prompt/model.js';
 import { notesInPrompt } from './notes.js';
-import { chatCompletionSettingsWithDefaults } from '../public/scripts/chat-completion-defaults.js';
+import { chatCompletionSettingsWithDefaults } from './chat-completion-defaults.js';
 import { countChatCompletionMessages } from './endpoints/tokenizers.js';
 import { resolveTokenizer, createTokenizerOutcome, describeTokenizer, tokenizerIdentity } from './tokenizer-resolve.js';
 import { createStoredCounter } from './token-count-store.js';
@@ -21,7 +21,7 @@ import { appendFileAttachments } from './file-attachment-inline.js';
 import { substituteNames } from './name-substitution.js';
 import { filledChat } from './message-scope.js';
 import { exampleBlocks } from './example-blocks.js';
-import { persona_description_positions } from '../public/scripts/constants.js';
+import { persona_description_positions } from './constants.js';
 
 /**
  * @typedef {Pick<import('./users.js').UserDirectoryList, 'root'>} Directories

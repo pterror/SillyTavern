@@ -24,7 +24,7 @@ const { holdsSection, switchStatement } = await import('../src/settings-model/pr
 const { catalogOf, isAppDefault } = await import('../src/settings-model/settings-compat.js');
 const { DEVICE_FIELDS, PLACE_FIELD } = await import('../src/settings-places.js');
 const { processesHolding } = await import('../src/store-processes.js');
-const { schemaOf } = await import('../public/scripts/setting-schemas.js');
+const { schemaOf } = await import('../src/setting-schemas.js');
 const { SPACE } = await import('../src/actor-ids.js');
 const { originalTheme, sameThemeValue } = await import('./former-choices.mjs');
 

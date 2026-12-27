@@ -2,8 +2,8 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { TYPE } from '../library-codes.js';
-import { chat_completion_sources } from '../../public/scripts/chat-completion-defaults.js';
-import { textgen_types } from '../../public/scripts/textgen-types.js';
+import { chat_completion_sources } from '../chat-completion-defaults.js';
+import { textgen_types } from '../textgen-types.js';
 import { CAPABILITY_SLOTS, FOLLOWS_TEXT_GENERATION, capabilitiesFromUpstream, capabilitiesToUpstream } from './capabilities.js';
 
 const json = value => JSON.parse(JSON.stringify(value));

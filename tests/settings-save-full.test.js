@@ -34,7 +34,8 @@ beforeAll(async () => {
 afterAll(() => new Promise(resolve => server.close(resolve)));
 
 beforeEach(() => {
-    settingsStore.deleteAllSettings(directories);
+    fs.rmSync(settingsStore.settingsDirPath(directories), { recursive: true, force: true });
+    fs.rmSync(settingsStore.legacySettingsPath(directories), { force: true });
 });
 
 function keyFile(key) {

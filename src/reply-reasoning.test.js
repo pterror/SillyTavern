@@ -3,7 +3,7 @@ import { describe, test } from 'bun:test';
 
 
 const { finishReply, finishUnstoredReply, splitImportedReasoning, noteReplyReasoning, noteReplyText, extractReasoningFromData, extractReasoningSignatureFromData } = await import('./reply-reasoning.js');
-const { reasoningOf, splitReasoningBlock } = await import('../public/scripts/reasoning-block.js');
+const { reasoningOf, splitReasoningBlock } = await import('./reasoning-block.js');
 
 /** @returns {import('./reply-reasoning.js').ReplyFinishSettings} */
 function settings(overrides = {}) {

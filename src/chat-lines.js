@@ -16,8 +16,8 @@ import { presentAt } from './present.js';
 import { parseTimestamp } from './timestamps.js';
 import { ReadCache } from './read-cache.js';
 import { idIn } from './settings-reads.js';
-import { getStringHash } from '../public/scripts/hash-utils.js';
-import { tokenCountText } from '../public/scripts/token-count-text.js';
+import { getStringHash } from './hash-utils.js';
+import { tokenCountText } from './token-count-text.js';
 
 /**
  * @typedef {import('./chat-request.js').ChatContext} ChatContext

@@ -12,7 +12,7 @@ import { biasListFromUpstream } from './sampler-presets.js';
 import { draft } from './entity-draft.js';
 import { presetDraft, presetOf, sectionFile, sectionStatements } from './presets.js';
 import { FOLDED_CC_KEYS } from './merged-prompts.js';
-import { CONNECTION_PRESET_KEYS } from '../../public/scripts/chat-completion-defaults.js';
+import { CONNECTION_PRESET_KEYS } from '../chat-completion-defaults.js';
 import { singles, singlesOf } from '../settings-cascade.js';
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
 

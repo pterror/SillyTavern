@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { write as writeCard } from './character-card-parser.js';
 import { test } from 'bun:test';
 
-import { PROMPT_LAYOUT } from '../public/scripts/settings.js';
+import { PROMPT_LAYOUT } from './settings-model/settings.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 

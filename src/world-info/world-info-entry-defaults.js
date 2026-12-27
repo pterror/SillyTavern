@@ -1,4 +1,4 @@
-import { GENERATION_TYPE_TRIGGERS } from './constants.js';
+import { GENERATION_TYPE_TRIGGERS } from '../constants.js';
 
 /**
  * @typedef {object} WIEntryFieldDefinition

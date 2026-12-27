@@ -8,7 +8,7 @@ import { generationIdFor, onGenerationStop, withGenerationStop } from '../genera
 import { chosenSecretFor, settingsContextOf } from '../settings-reads.js';
 import { connectionFor } from '../connection.js';
 import { read } from '../../packages/features/settings/setting.js';
-import { CONNECTION_HORDE_MODELS, CONNECTION_HORDE_TRUSTED_WORKERS_ONLY } from '../../public/scripts/settings.js';
+import { CONNECTION_HORDE_MODELS, CONNECTION_HORDE_TRUSTED_WORKERS_ONLY } from '../settings-model/settings.js';
 import {
     createGenerationRecord,
     createResumableWriter,

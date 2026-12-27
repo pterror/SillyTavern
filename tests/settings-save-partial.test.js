@@ -20,7 +20,7 @@ beforeAll(async () => {
     fs.mkdirSync(path.join(tempDir, 'backups'), { recursive: true });
     directories = { root: tempDir, backups: path.join(tempDir, 'backups') };
 
-    ({ hashSettingsKeys } = await import('../public/scripts/hash-utils.js'));
+    ({ hashSettingsKeys } = await import('../src/hash-utils.js'));
     settingsStore = await import('../src/settings-store.js');
     ({ router } = await import('../src/endpoints/settings.js'));
     const express = (await import('express')).default;
@@ -264,7 +264,7 @@ describe('POST /api/settings/save-partial dotted-path keys', () => {
 // Last: with a store, the settings are in it and no longer in files.
 describe('POST /api/settings/save-partial with a store', () => {
     test('returns text_counts for the shown texts, the saved sysprompt included', async () => {
-        const { textCountKey } = await import('../public/scripts/text-count-key.js');
+        const { textCountKey } = await import('../src/text-count-key.js');
         // The persona's description is counted, which is in the library.
         const stores = await import('../src/user-stores.js');
         const engineBinding = (await import('../engine/load.js')).loadEngine().binding;

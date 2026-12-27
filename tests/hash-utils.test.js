@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { listCreatorNotes, shallowCharacterData, LIST_CREATOR_NOTES_CHARS, getStringHash, canonicalStringify } from '../public/scripts/hash-utils.js';
+import { listCreatorNotes, shallowCharacterData, LIST_CREATOR_NOTES_CHARS, getStringHash, canonicalStringify } from '../src/hash-utils.js';
 
 describe('getStringHash', () => {
     test('is deterministic for the same string and seed', () => {

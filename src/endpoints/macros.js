@@ -8,7 +8,7 @@ import { deviceHeaderOf, sessionHeaderOf } from '../request-session.js';
 import { baseChatReplace, substituteNames } from '../name-substitution.js';
 import { idIn, readSettingsFor, settingsContextOf } from '../settings-reads.js';
 import { userStore } from '../user-stores.js';
-import { nameMacroOf } from '../../public/scripts/name-macros.js';
+import { nameMacroOf } from '../name-macros.js';
 
 /** @typedef {import('@st/protocol/voice').PersonAbout} PersonAbout */
 

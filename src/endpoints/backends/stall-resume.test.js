@@ -13,7 +13,7 @@ const {
     encodeKeepaliveFrame,
     handleGenerationResume,
 } = await import('./llamacpp-compact-stream.js');
-const { ResumableCompactStreamReader, CompactStreamDecoder } = await import('../../../public/scripts/llamacpp-compact-stream.js');
+const { ResumableCompactStreamReader, CompactStreamDecoder } = await import('../../../packages/ui/src/llamacpp-compact-stream.js');
 
 function testKeepaliveExcludedFromBuffer() {
     const record = createGenerationRecord(randomUUID());

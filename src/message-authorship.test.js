@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'bun:test';
 
 import { authoredContent } from './message-authorship.js';
-import { generatedSpansOf, macroAuthorshipOf } from '../public/scripts/text-authorship.js';
+import { generatedSpansOf, macroAuthorshipOf } from './text-authorship.js';
 
 /** @type {import('./message-authorship.js').MessageWriter} */
 const PERSON = { origin: 'person', persona: 'pat.png' };

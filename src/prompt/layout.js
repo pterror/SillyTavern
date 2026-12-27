@@ -1,5 +1,5 @@
 import { EXAMPLES, DEFAULT_ORDER, HISTORY, LAYOUT_PLACES, isOn } from '@st/settings/prompt-layout';
-import { withOriginal } from '../../public/scripts/name-macros.js';
+import { withOriginal } from '../name-macros.js';
 import { settle } from './model.js';
 import { extension_prompt_types, roleName } from './injections.js';
 

@@ -1,4 +1,4 @@
-const FRAME_SENTINEL = 0xFF;
+const FRAME_SENTINEL = 0xff;
 const FRAME_TYPE_INDEX = 0x01;
 const FRAME_TYPE_PROBABILITIES = 0x02;
 const FRAME_TYPE_REASONING = 0x03;
@@ -42,7 +42,7 @@ export class CompactStreamDecoder {
      * @returns {CompactStreamEvent[]}
      */
     push(chunk) {
-        if (chunk?.length) this.lastActivityAt = Date.now();
+        if (chunk.length > 0) this.lastActivityAt = Date.now();
 
         const buf = CompactStreamDecoder.concat(this.pending, chunk);
         this.pending = new Uint8Array(0);
@@ -57,7 +57,7 @@ export class CompactStreamDecoder {
             const merged = contentRuns.length === 1 ? contentRuns[0] : CompactStreamDecoder.concatAll(contentRuns);
             contentRuns = [];
             const text = this.textDecoder.decode(merged, { stream: true });
-            if (text.length) events.push({ content: text });
+            if (text.length > 0) events.push({ content: text });
         };
 
         let i = 0;
@@ -195,7 +195,7 @@ export class CompactStreamDecoder {
      */
     flush() {
         const text = this.textDecoder.decode();
-        return text.length ? [{ content: text }] : [];
+        return text.length > 0 ? [{ content: text }] : [];
     }
 
     /**
@@ -214,16 +214,25 @@ export class CompactStreamDecoder {
     }
 }
 
+/** @param {unknown} error */
+const nameOf = (error) => /** @type {{ name?: unknown } | null | undefined} */ (error)?.name;
+
 export class ResumableCompactStreamReader {
     /**
      * @param {Response} response
      * @param {string} resumeUrlBase
-     * @param {() => Record<string, string>} [getRequestHeaders]
+     * @param {(() => Record<string, string>) | null} [getRequestHeaders]
      * @param {number} [maxResumeAttempts]
      * @param {number} [stallTimeoutMs]
      */
-    constructor(response, resumeUrlBase, getRequestHeaders = null, maxResumeAttempts = 5, stallTimeoutMs = STREAM_STALL_TIMEOUT_MS) {
-        this.reader = response.body.getReader();
+    constructor(
+        response,
+        resumeUrlBase,
+        getRequestHeaders = null,
+        maxResumeAttempts = 5,
+        stallTimeoutMs = STREAM_STALL_TIMEOUT_MS,
+    ) {
+        this.reader = /** @type {ReadableStream<Uint8Array>} */ (response.body).getReader();
         this.generationId = response.headers.get('X-Generation-Id');
         this.resumeUrlBase = resumeUrlBase;
         this.getRequestHeaders = getRequestHeaders;
@@ -240,8 +249,11 @@ export class ResumableCompactStreamReader {
     async readWithStallTimeout() {
         let timer;
         const stalled = new Promise((_resolve, reject) => {
+            // oxlint-disable-next-line no-restricted-globals -- the stream has no answer to wait for when nothing arrives
             timer = setTimeout(() => {
-                const error = new Error(`No data received for ${this.stallTimeoutMs}ms; treating connection as stalled`);
+                const error = new Error(
+                    `No data received for ${this.stallTimeoutMs}ms; treating connection as stalled`,
+                );
                 error.name = 'StreamStallError';
                 reject(error);
             }, this.stallTimeoutMs);
@@ -250,8 +262,8 @@ export class ResumableCompactStreamReader {
         try {
             return await Promise.race([this.reader.read(), stalled]);
         } catch (error) {
-            if (error?.name === 'StreamStallError') {
-                this.reader.cancel().catch(() => { });
+            if (nameOf(error) === 'StreamStallError') {
+                this.reader.cancel().catch(() => {});
             }
             throw error;
         } finally {
@@ -261,13 +273,13 @@ export class ResumableCompactStreamReader {
 
     /** @returns {Promise<{done: boolean, value: Uint8Array | undefined}>} */
     async read() {
-        for (; ;) {
+        for (;;) {
             try {
                 const result = await this.readWithStallTimeout();
                 if (result.value) this.bytesReceived += result.value.length;
                 return result;
             } catch (error) {
-                if (error?.name === 'AbortError' || !this.generationId || this.gaveUp) throw error;
+                if (nameOf(error) === 'AbortError' || (this.generationId ?? '') === '' || this.gaveUp) throw error;
                 if (this.resumeAttempts >= this.maxResumeAttempts) {
                     this.gaveUp = true;
                     throw error;
@@ -285,15 +297,16 @@ export class ResumableCompactStreamReader {
     /** @returns {Promise<boolean>} */
     async tryResume() {
         try {
-            const url = `${this.resumeUrlBase}/${encodeURIComponent(this.generationId)}?from=${this.bytesReceived}`;
+            const url = `${this.resumeUrlBase}/${encodeURIComponent(this.generationId ?? '')}?from=${this.bytesReceived}`;
+            // oxlint-disable-next-line no-restricted-globals -- the rest of a reply's stream, which the connection doesn't carry
             const response = await fetch(url, {
                 method: 'GET',
-                headers: this.getRequestHeaders?.() ?? undefined,
+                ...(this.getRequestHeaders ? { headers: this.getRequestHeaders() } : {}),
             });
             if (!response.ok || !response.body) return false;
             this.reader = response.body.getReader();
             return true;
-        } catch (error) {
+        } catch {
             return false;
         }
     }

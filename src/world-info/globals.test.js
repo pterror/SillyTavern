@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'bun:test';
-import { WORLD_INFO_GLOBAL_DEFAULTS, worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
+import { WORLD_INFO_GLOBAL_DEFAULTS, worldInfoGlobalsOf } from '../world-info-globals.js';
 import { activateWorldInfoEntries } from './activation.js';
 
 test('reads stored values like the page', () => {

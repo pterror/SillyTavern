@@ -13,7 +13,7 @@ import {
     pipeLlamaCppCompactStream,
 } from '../src/endpoints/backends/llamacpp-compact-stream.js';
 
-import { CompactStreamDecoder } from '../public/scripts/llamacpp-compact-stream.js';
+import { CompactStreamDecoder } from '../packages/ui/src/llamacpp-compact-stream.js';
 
 /**
  * @param {Buffer|Uint8Array} bytes

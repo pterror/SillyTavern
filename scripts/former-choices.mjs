@@ -12,12 +12,12 @@ import { TYPE } from '../src/library-codes.js';
 import { itemField } from '../src/entity-values.js';
 import { singlesOf } from '../src/settings-cascade.js';
 import { SECTION_LABELS, holdsSection, presetsFromFiles, sectionStatements } from '../src/settings-model/presets.js';
-import { THEME_FIELDS } from '../public/scripts/theme-fields.js';
+import { THEME_FIELDS } from '../src/theme-fields.js';
 import { BUNDLE_FOLDERS } from '../src/bundle-files.js';
 import { FILES_ASIDE } from '../src/settings-store.js';
 import { apiOfConnectionType } from '../src/settings-model/connection-catalogs.js';
-import { CONNECTION_TYPES, connectionOfPage, modeOf, pickersOf, typeOfPickers } from '../public/scripts/connection-settings.js';
-import { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_TYPE, CONNECTION_URL } from '../public/scripts/settings.js';
+import { CONNECTION_TYPES, connectionOfPage, modeOf, pickersOf, typeOfPickers } from '../src/connection-settings.js';
+import { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_TYPE, CONNECTION_URL } from '../src/settings-model/settings.js';
 
 export const FORMER_TYPES = Object.freeze([TYPE.samplerPreset, TYPE.template, TYPE.theme]);
 

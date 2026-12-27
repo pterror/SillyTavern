@@ -1,9 +1,9 @@
 import { CHAT_COMPLETION_SOURCES, TEXTGEN_TYPES } from './constants.js';
 import { substituteNames } from './name-substitution.js';
 import { readSettingsFor } from './settings-reads.js';
-import { ReasoningType, reasoningOf, splitReasoningBlock, withReasoning } from '../public/scripts/reasoning-block.js';
-import { continuedText } from '../public/scripts/continued-text.js';
-import { chatCompletionSettingsWithDefaults } from '../public/scripts/chat-completion-defaults.js';
+import { ReasoningType, reasoningOf, splitReasoningBlock, withReasoning } from './reasoning-block.js';
+import { continuedText } from './continued-text.js';
+import { chatCompletionSettingsWithDefaults } from './chat-completion-defaults.js';
 
 export { ReasoningType };
 

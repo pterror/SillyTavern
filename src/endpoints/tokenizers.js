@@ -445,30 +445,6 @@ async function countSentencepieceArrayTokens(tokenizer, array) {
 }
 
 /**
- * @param {Array<string|number[]>} pieces
- * @returns {string[]}
- */
-export function getBytePieceChunks(pieces) {
-    const encoder = new TextEncoder();
-    const decoder = new TextDecoder();
-    const chunks = [];
-    /** @type {number[]} */
-    let pending = [];
-
-    for (const piece of pieces) {
-        pending = pending.concat(Array.from(typeof piece === 'string' ? encoder.encode(piece) : piece));
-        const chunkText = decoder.decode(new Uint8Array(pending));
-        if (chunkText === '�') {
-            continue;
-        }
-        chunks.push(chunkText);
-        pending = [];
-    }
-
-    return chunks;
-}
-
-/**
  * Gets the tokenizer model by the model name.
  * @param {string} requestModel Models to use for tokenization
  * @returns {string} Tokenizer model to use
@@ -1022,9 +998,8 @@ async function encodeViaCustomLlamaCpp(llamaCpp, text) {
  * @param {string} apiType
  * @param {object} [llamaCpp]
  * @param {boolean} [llamaCpp.addSpecial]
- * @param {boolean} [llamaCpp.withPieces]
  * @param {Record<string, string>} [llamaCpp.headers]
- * @returns {Promise<{count: number, ids: number[], pieces?: Array<string|number[]>}|{error: true, unreachable?: true}>}
+ * @returns {Promise<{count: number, ids: number[]}|{error: true, unreachable?: true}>}
  */
 export async function encodeViaTextgenAPI(request, text, baseUrl, model, apiType, llamaCpp = {}) {
     try {
@@ -1057,7 +1032,6 @@ export async function encodeViaTextgenAPI(request, text, baseUrl, model, apiType
                     'model': model,
                     'content': text,
                     ...(llamaCpp.addSpecial ? { 'add_special': true } : {}),
-                    ...(llamaCpp.withPieces ? { 'with_pieces': true } : {}),
                 });
                 break;
             case TEXTGEN_TYPES.VLLM:
@@ -1085,14 +1059,6 @@ export async function encodeViaTextgenAPI(request, text, baseUrl, model, apiType
 
         /** @type {any} */
         const data = await result.json();
-        if (apiType === TEXTGEN_TYPES.LLAMACPP && llamaCpp.withPieces) {
-            const tokens = data?.tokens;
-            if (!Array.isArray(tokens) || !tokens.every(token => Number.isInteger(token?.id) && (typeof token.piece === 'string' || Array.isArray(token.piece)))) {
-                console.warn('llama.cpp /tokenize gave no token pieces');
-                return { error: true };
-            }
-            return { count: tokens.length, ids: tokens.map(token => token.id), pieces: tokens.map(token => token.piece) };
-        }
         const count = (data?.length ?? data?.count ?? data?.value ?? data?.tokens?.length);
         const ids = (data?.tokens ?? data?.ids ?? []);
 

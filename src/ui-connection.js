@@ -141,12 +141,6 @@ function allConnections() {
 }
 
 /**
- * Closes the connections opened with a login that ended.
- * @param {string} csrfToken
- */
-export const closeLogin = csrfToken => connections?.closeLogin(csrfToken);
-
-/**
  * @param {import('ws').WebSocket} ws
  * @param {import('@st/server-ui/connection').Visitor} visitor
  */

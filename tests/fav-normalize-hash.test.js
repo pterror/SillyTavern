@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import * as hashUtils from '../public/scripts/hash-utils.js';
+import * as hashUtils from '../src/hash-utils.js';
 
 const MISSING = Symbol('missing');
 

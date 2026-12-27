@@ -1,5 +1,5 @@
 import { outsideReadings } from '../engine/reads.js';
-import { getStringHash } from '../public/scripts/hash-utils.js';
+import { getStringHash } from './hash-utils.js';
 import { countingKey, tokenizerStateFor } from './connection-counts.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
 import { extraOf, targetsOf } from './message-counts.js';

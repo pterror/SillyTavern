@@ -1,7 +1,7 @@
 import { describe, test, expect, jest, beforeAll } from 'bun:test';
 
 import { cardListValues } from '../src/card-list-values.js';
-import { shallowCharacterData } from '../public/scripts/hash-utils.js';
+import { shallowCharacterData } from '../src/hash-utils.js';
 
 /** @type {typeof import('../src/character-card-normalize.js').getCharaCardV2} */
 let getCharaCardV2;

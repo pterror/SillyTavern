@@ -1,5 +1,5 @@
 import { IGNORE_SYMBOL } from './prompt-line-formatting.js';
-import { reasoningOf } from '../public/scripts/reasoning-block.js';
+import { reasoningOf } from './reasoning-block.js';
 
 const system_message_types = {
     NARRATOR: 'narrator',

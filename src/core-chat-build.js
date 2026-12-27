@@ -1,4 +1,4 @@
-import { collectMessageTitles, isSystemChatItem } from '../public/scripts/core-chat-predicates.js';
+import { collectMessageTitles, isSystemChatItem } from './core-chat-predicates.js';
 
 /**
  * @typedef {object} CoreChatMessageExtraMedia

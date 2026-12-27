@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { oldStoreOracle } from './util/old-store-oracle.js';
-import { LIST_CREATOR_NOTES_CHARS } from '../public/scripts/hash-utils.js';
+import { LIST_CREATOR_NOTES_CHARS } from '../src/hash-utils.js';
 import { testTmpdir } from './util/temp-run-root.js';
 import { wellFormed } from '../src/well-formed.js';
 

@@ -1,6 +1,6 @@
 import { substituteNames } from './name-substitution.js';
 import { withoutBiasMarkers } from './prompt-line-formatting.js';
-import { filledMessageText } from '../public/scripts/text-authorship.js';
+import { filledMessageText } from './text-authorship.js';
 
 /**
  * What a text's name macros stand for where it was written. A null falls back to the chat's own.

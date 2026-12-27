@@ -1,4 +1,4 @@
-import { isSystemChatItem } from '../public/scripts/core-chat-predicates.js';
+import { isSystemChatItem } from './core-chat-predicates.js';
 import { TIMED, heldUnder, timedKey } from './held.js';
 import { TYPE } from './library-codes.js';
 import { HELD_EFFECTS, noTimedEffects, timedEffect } from './world-info/timed-effects.js';

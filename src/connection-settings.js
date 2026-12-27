@@ -1,5 +1,5 @@
 import { pageDefaultAt, pagePathsOf, schemaOf, settingAtPage, settingNames } from './setting-schemas.js';
-import { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_TYPE, CONNECTION_URL } from './settings.js';
+import { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_TYPE, CONNECTION_URL } from './settings-model/settings.js';
 
 // Maps connection settings (`connection/type`, `connection/mode`, `connection/url`, `connection/model`, options) to
 // and from upstream's page paths, which are keyed by `main_api`, `chat_completion_source` and text completion `type`.
@@ -11,7 +11,7 @@ import { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_TYPE, CONNECTION_URL } fr
  * `unchecked`: the service has no status check; a chosen key (or reverse proxy) counts as connected.
  * `optionalCheck`: in that mode a failed status check still connects, with the failure as a note. `proxy`:
  * `connection/url` is a reverse proxy for the service, which `connection/proxy_password` signs in to.
- * @type {Readonly<Record<import('../../packages/features/settings/settings-index.js').ConnectionType, Readonly<{ chat?: string, text?: string, api?: string, kobold?: true, unchecked?: true, optionalCheck?: 'chat' | 'text', proxy?: true }>>>}
+ * @type {Readonly<Record<import('../packages/features/settings/settings-index.js').ConnectionType, Readonly<{ chat?: string, text?: string, api?: string, kobold?: true, unchecked?: true, optionalCheck?: 'chat' | 'text', proxy?: true }>>>}
  */
 export const CONNECTION_TYPES = Object.freeze({
     openai: { chat: 'openai', proxy: true },

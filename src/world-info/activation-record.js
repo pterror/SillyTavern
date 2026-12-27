@@ -1,5 +1,5 @@
 import { findKeySpans } from './key-matching.js';
-import { getStringHash } from '../../public/scripts/hash-utils.js';
+import { getStringHash } from '../hash-utils.js';
 
 /**
  * @typedef {{ book: string, entry: string }} EntryRef `entry` is the entry's own id, `book` the lorebook it was read from

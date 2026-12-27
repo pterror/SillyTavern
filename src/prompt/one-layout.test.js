@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, test } from 'bun:test';
 
 import { write as writeCard } from '../character-card-parser.js';
-import { PROMPT_LAYOUT } from '../../public/scripts/settings.js';
+import { PROMPT_LAYOUT } from '../settings-model/settings.js';
 import { layoutOfContext, layoutOfMessages, messagesOfLayout } from '../settings-model/upstream-layout.js';
 
 // One scene, sent as messages and as one text. Every part is a mark such as @scenario@, so that the marks of a prompt

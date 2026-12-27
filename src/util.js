@@ -20,7 +20,7 @@ import { LOG_LEVELS, CHAT_COMPLETION_SOURCES, MEDIA_REQUEST_TYPE } from './const
 import { serverDirectory } from './server-directory.js';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { isFirefox } from './express-common.js';
-import { getAtPath } from '../public/scripts/hash-utils.js';
+import { getAtPath } from './hash-utils.js';
 
 /**
  * Parsed config object.
@@ -625,7 +625,7 @@ export function isUuidLike(value) {
     return typeof value === 'string' && UUID_LIKE_REGEX.test(value);
 }
 
-export { humanizedDateTime } from '../public/scripts/humanized-date.js';
+export { humanizedDateTime } from './humanized-date.js';
 
 const HUMANIZED_DATE_PATTERNS = [
     /^(\d{4})-(\d{1,2})-(\d{1,2})@(\d{1,2})h(\d{1,2})m(\d{1,2})s(\d{1,3})ms$/,

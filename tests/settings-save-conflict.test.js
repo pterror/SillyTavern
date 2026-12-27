@@ -20,7 +20,7 @@ beforeAll(async () => {
     fs.mkdirSync(path.join(tempDir, 'backups'), { recursive: true });
     directories = { root: tempDir, backups: path.join(tempDir, 'backups') };
 
-    ({ getStringHash } = await import('../public/scripts/hash-utils.js'));
+    ({ getStringHash } = await import('../src/hash-utils.js'));
     settingsStore = await import('../src/settings-store.js');
     ({ router } = await import('../src/endpoints/settings.js'));
     const express = (await import('express')).default;
@@ -67,7 +67,8 @@ function readSettingsFile() {
 }
 
 function eraseSettings() {
-    settingsStore.deleteAllSettings(directories);
+    fs.rmSync(settingsStore.settingsDirPath(directories), { recursive: true, force: true });
+    fs.rmSync(settingsStore.legacySettingsPath(directories), { force: true });
 }
 
 describe('POST /api/settings/save conflict detection', () => {

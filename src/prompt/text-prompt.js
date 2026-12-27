@@ -12,10 +12,10 @@ import { filledChat } from '../message-scope.js';
 import { createTextCompletionParameters } from '../text-completion-parameters.js';
 import { formatInstructModeExampleBlocks } from '../instruct-mode-examples.js';
 import { formatInstructModeStoryString, force_output_sequence, storyStringEndsLine } from '../instruct-template-format.js';
-import { persona_description_defaults, persona_description_positions } from '../../public/scripts/constants.js';
+import { persona_description_defaults, persona_description_positions } from '../constants.js';
 import { promptParts, samplerConfigOf } from '../prompt-itemization.js';
 import { exampleBlocks } from '../example-blocks.js';
-import { reasoningOf } from '../../public/scripts/reasoning-block.js';
+import { reasoningOf } from '../reasoning-block.js';
 import { collectSections, findNode, fitBudget, place, renderText, withoutOutletReferences } from './model.js';
 import { positionedEntries } from './injections.js';
 import { leftOutParts, sectionsOfLayout } from './layout.js';
@@ -79,7 +79,7 @@ const OPENING_BLOCK = 'opening';
  * @property {boolean} [requestTokenProbabilities]
  * @property {import('../guidance.js').Guidance} [guidance]
  * @property {import('../world-info/activation.js').WIEntry[]} [worldInfoCandidates]
- * @property {import('../../public/scripts/world-info-globals.js').WorldInfoGlobals} worldInfoGlobals
+ * @property {import('../world-info-globals.js').WorldInfoGlobals} worldInfoGlobals
  * @property {() => number} [worldInfoRandom]
  * @property {import('../world-info/timed-effects.js').TimedEffects} [timedEffects] what the point the prompt is for holds
  * @property {(entries: any[]) => Promise<string[]>} [textsOf] `candidateTexts`

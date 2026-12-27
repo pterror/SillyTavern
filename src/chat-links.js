@@ -1,8 +1,8 @@
 import { CHAT_TEXT_LINK_READS_PER_RESPONSE } from '@st/worldbuilding/protocol';
 import { storedImageUrl } from '@st/name-styles/name-style';
 
-import { getStringHash } from '../public/scripts/hash-utils.js';
-import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
+import { getStringHash } from './hash-utils.js';
+import { worldInfoGlobalsOf } from './world-info-globals.js';
 import { lorebookKey, lorebookValue } from './held.js';
 import { playedAt } from './played.js';
 import { readSettingsFor, settingsContextOf } from './settings-reads.js';

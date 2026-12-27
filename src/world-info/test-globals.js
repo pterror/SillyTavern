@@ -1,11 +1,11 @@
 import { activateWorldInfoEntries } from './activation.js';
-import { worldInfoGlobalsOf } from '../../public/scripts/world-info-globals.js';
+import { worldInfoGlobalsOf } from '../world-info-globals.js';
 
 /** @type {import('./key-matching.js').MatchDefaults} */
 export const LOOSE = Object.freeze({ caseSensitive: false, matchWholeWords: false });
 
 /**
- * @param {Partial<import('../../public/scripts/world-info-globals.js').WorldInfoGlobals>} [overrides]
+ * @param {Partial<import('../world-info-globals.js').WorldInfoGlobals>} [overrides]
  */
 export function globalsWith(overrides = {}) {
     const given = Object.fromEntries(Object.entries(overrides).filter(([, value]) => value !== undefined));

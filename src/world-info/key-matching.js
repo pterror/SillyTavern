@@ -3,7 +3,7 @@ import { substituteNames } from '../name-substitution.js';
 /** @typedef {{caseSensitive: boolean, matchWholeWords: boolean}} MatchDefaults */
 
 /**
- * @param {import('../../public/scripts/world-info-globals.js').WorldInfoGlobals} globals
+ * @param {import('../world-info-globals.js').WorldInfoGlobals} globals
  * @returns {MatchDefaults}
  */
 export function matchDefaultsOf(globals) {
@@ -116,7 +116,7 @@ export class WorldInfoBuffer {
     /**
      * @param {string[]} messages
      * @param {object} globalScanData
-     * @param {import('../../public/scripts/world-info-globals.js').WorldInfoGlobals} globals
+     * @param {import('../world-info-globals.js').WorldInfoGlobals} globals
      */
     constructor(messages, globalScanData, globals) {
         this.#globalDefaults = matchDefaultsOf(globals);

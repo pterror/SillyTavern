@@ -1,7 +1,7 @@
 import { DEFAULT_ORDER, EXAMPLES, HISTORY, LAYOUT_PLACES, isOn, isOverridable, isPlace } from '@st/settings/prompt-layout';
 import { keyOf } from '@st/protocol/text';
-import { canonicalStringify } from '../../public/scripts/hash-utils.js';
-import { PROMPT_LAYOUT } from '../../public/scripts/settings.js';
+import { canonicalStringify } from '../hash-utils.js';
+import { PROMPT_LAYOUT } from './settings.js';
 import { FIELD_OF_PLACE, placeOfField, storyParts } from './story-string.js';
 
 // Upstream has one prompt list for chat completion (`prompts`, `prompt_order`, `wi_format`) and a story string for text

@@ -1,4 +1,4 @@
-import { shallowCharacterData } from '../public/scripts/hash-utils.js';
+import { shallowCharacterData } from './hash-utils.js';
 
 /**
  * @param {object} data

@@ -2,8 +2,8 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { TYPE } from '../library-codes.js';
-import { default_settings as ccDefaults } from '../../public/scripts/chat-completion-defaults.js';
-import { CONNECTION_TYPES, hasModes, modeOf, modelPathOf, pickersOf, typeOfPickers } from '../../public/scripts/connection-settings.js';
+import { default_settings as ccDefaults } from '../chat-completion-defaults.js';
+import { CONNECTION_TYPES, hasModes, modeOf, modelPathOf, pickersOf, typeOfPickers } from '../connection-settings.js';
 import { presetDraft, presetsIn, sectionFile, sectionStatements } from './presets.js';
 import { assemble, modelOf, unitOfPath } from './settings-compat.js';
 import { singles, singlesOf } from '../settings-cascade.js';
@@ -127,8 +127,8 @@ test('secret_id changed at the inactive path wins', () => {
 });
 
 test('connection/mode, url and model declare the backends connectionPage has a page path for', async () => {
-    const { connectionOfPage, connectionPage } = await import('../../public/scripts/connection-settings.js');
-    const { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_URL } = await import('../../public/scripts/settings.js');
+    const { connectionOfPage, connectionPage } = await import('../connection-settings.js');
+    const { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_URL } = await import('./settings.js');
     /** @type {Record<string, Set<string>>} */
     const held = { [CONNECTION_MODE.name]: new Set(), [CONNECTION_URL.name]: new Set(), [CONNECTION_MODEL.name]: new Set() };
     for (const type of Object.keys(CONNECTION_TYPES)) {

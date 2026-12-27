@@ -38,8 +38,6 @@ export type Connections = {
     accept(visitor: Visitor, socket: Socket): { receive(data: string | Uint8Array): void; closed(code: number): void };
     // Pages connected now.
     count(): number;
-    // Closes the connections opened with this CSRF token, e.g. because the login ended.
-    closeLogin(token: string): void;
 };
 
 const HELLO_WITHIN_MS = 10_000;
@@ -296,9 +294,6 @@ export function createConnections({ open, uploads }: ConnectionsOptions): Connec
 
     return {
         count: () => [...windows.values()].filter((window) => window.socket).length,
-        closeLogin(token) {
-            for (const window of windows.values()) if (window.csrf === token) refuse(window, CLOSE.login);
-        },
         accept(visitor, socket) {
             let window: Kept | null = null;
             let state: 'waiting' | 'opening' | 'open' | 'closed' = 'waiting';

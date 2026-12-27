@@ -1,4 +1,4 @@
-import { getStringHash } from '../public/scripts/hash-utils.js';
+import { getStringHash } from './hash-utils.js';
 
 /** @typedef {import('./greeting-items.js').GreetingModel} GreetingModel */
 

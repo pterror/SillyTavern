@@ -1,4 +1,4 @@
-import { substituteNames as substituteNameMacros } from '../public/scripts/name-macros.js';
+import { substituteNames as substituteNameMacros } from './name-macros.js';
 
 /**
  * Values for the name macros.

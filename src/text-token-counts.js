@@ -3,7 +3,7 @@ import { personaOf } from './persona-records.js';
 import { playedAt } from './played.js';
 import { userStore } from './user-stores.js';
 import { countWithConnection } from './connection-counts.js';
-import { textCountKey } from '../public/scripts/text-count-key.js';
+import { textCountKey } from './text-count-key.js';
 
 /**
  * Token counts by `textCountKey`, using the selected connection's tokenizer.

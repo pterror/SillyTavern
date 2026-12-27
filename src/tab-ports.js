@@ -1,7 +1,7 @@
 import { userStore } from './user-stores.js';
 import { newSessionKey } from './chat-engine.js';
 import { copyTabStatements, pointOfSession } from './settings-places.js';
-import { schemaOf } from '../public/scripts/setting-schemas.js';
+import { schemaOf } from './setting-schemas.js';
 import { lastUsedTab, useTab } from './tab-use.js';
 import { readWindow, windowHomes, writeWindow } from './windows.js';
 import { NO_HISTORY, refusedFor } from './chat-refusals.js';

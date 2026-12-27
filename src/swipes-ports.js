@@ -2,7 +2,7 @@
  * What the list of swipes (`packages/features/swipes`) reads and changes: a message's swipes, a start's greetings, or
  * a character's.
  */
-import { macroAuthorshipOf, scopedMacroSources } from '../public/scripts/text-authorship.js';
+import { macroAuthorshipOf, scopedMacroSources } from './text-authorship.js';
 import { getEngine } from '../engine/load.js';
 import { tabChat } from './chat-request.js';
 import { refusedFor } from './chat-refusals.js';

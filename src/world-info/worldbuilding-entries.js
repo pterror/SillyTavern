@@ -1,4 +1,4 @@
-import { isCharacterFilename } from '../../public/scripts/character-filename.js';
+import { isCharacterFilename } from '../character-filename.js';
 import { FILTER_ITEMS_LIMIT, MENTIONS_PER_PAGE } from '@st/worldbuilding/protocol';
 import { FIELD, TYPE } from '../library-codes.js';
 import { thumbnailsOf } from '../thumbnail-urls.js';
@@ -6,7 +6,7 @@ import { entryAsWorld, keysOfEntry } from '../world-info-engine.js';
 import { entryEdited } from './entry-edited.js';
 import { parseRegexFromString } from './key-matching.js';
 import { storedImageUrl } from '@st/name-styles/name-style';
-import { newWorldInfoEntryDefinition, newWorldInfoEntryTemplate } from '../../public/scripts/world-info-entry-defaults.js';
+import { newWorldInfoEntryDefinition, newWorldInfoEntryTemplate } from './world-info-entry-defaults.js';
 
 export const SENTENCE_SIDE_CHARACTERS = 200;
 const SENTENCE_WINDOW = 4 * SENTENCE_SIDE_CHARACTERS;

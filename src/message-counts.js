@@ -1,4 +1,4 @@
-import { tokenCountText } from '../public/scripts/token-count-text.js';
+import { tokenCountText } from './token-count-text.js';
 
 /**
  * @typedef {object} CountSources

@@ -1,10 +1,10 @@
-import { SETTINGS } from '../../packages/features/settings/settings-index.js';
-import { PAGE_DEFAULTS, PAGE_PATHS } from './upstream-paths.js';
+import { SETTINGS } from '../packages/features/settings/settings-index.js';
+import { PAGE_DEFAULTS, PAGE_PATHS } from '../packages/features/settings/upstream-paths.js';
 
 // Lookups over SETTINGS from packages/features/settings/settings-index.js and over the page paths of upstream-paths.js.
 // Shared by server and page. A name missing from SETTINGS is not a setting.
 
-/** @typedef {import('../../packages/features/settings/settings-index.js').SettingData} SettingData */
+/** @typedef {import('../packages/features/settings/settings-index.js').SettingData} SettingData */
 
 /** Predicate matching display settings (schema `view: true`). */
 export const VIEW_SETTINGS = Object.freeze({ key: 'view', equals: true });
@@ -23,7 +23,7 @@ for (const data of Object.values(SETTINGS)) frozen(data);
 
 /**
  * @param {string} name
- * @returns {(SettingData & import('../../src/settings-cascade.js').Schema) | undefined}
+ * @returns {(SettingData & import('./settings-cascade.js').Schema) | undefined}
  */
 export function schemaOf(name) {
     return Object.hasOwn(SETTINGS, name) ? /** @type {any} */ (SETTINGS[name]) : undefined;
@@ -62,7 +62,7 @@ export function pagePathsOf(name) {
  * Returns the setting's key within `container` (`oai_settings`, `textgenerationwebui_settings`, ...). Pass `key` for
  * settings with several paths in one container (e.g. the model, one key per API type). Throws unless `key` is one of
  * them, or, without `key`, unless there is exactly one.
- * @param {import('../../packages/features/settings/setting.js').SettingDeclaration} declaration
+ * @param {import('../packages/features/settings/setting.js').SettingDeclaration} declaration
  * @param {string} container
  * @param {string} [key]
  * @returns {string}

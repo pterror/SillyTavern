@@ -1,4 +1,4 @@
-import { characterBasename } from '../public/scripts/character-filename.js';
+import { characterBasename } from './character-filename.js';
 import { CARD_COLUMNS, assembleCard, splitCard } from './character-card-storage.js';
 import { withV2FieldsOnTop } from './character-card-normalize.js';
 import { computeContentIdentityHash } from './card-identity-hash.js';
@@ -27,7 +27,7 @@ import { LIBRARY_LABELS, cursorWeights, cursorWeightsOf, searchClauses } from '.
 import { WorldInfoEngine, isEntryList, newBookRecords } from './world-info-engine.js';
 import { wrote } from '../engine/reads.js';
 import { changing } from '../engine/changes.js';
-import { normalizeFav, normalizeTagIds } from '../public/scripts/hash-utils.js';
+import { normalizeFav, normalizeTagIds } from './hash-utils.js';
 
 export { FIELD, HASH, TAG_KEY_PREFIX, TYPE, textEdit, wtf8Length, itemField, valueRecords };
 

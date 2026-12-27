@@ -1,4 +1,4 @@
-import { THEME_FIELDS } from '../public/scripts/theme-fields.js';
+import { THEME_FIELDS } from './theme-fields.js';
 import { presetsGivingFor } from './settings-reads.js';
 
 export const ITEMIZED_PROMPT_FLAG = 'has_itemized_prompt';

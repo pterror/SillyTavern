@@ -1,17 +1,17 @@
 import { TYPE } from '../library-codes.js';
-import { presetLengthKeys } from '../../public/scripts/preset-file-keys.js';
-import { CONNECTION_PRESET_KEYS, migrateChatCompletionSettings, settingsToUpdate } from '../../public/scripts/chat-completion-defaults.js';
-import { connectionOfPage } from '../../public/scripts/connection-settings.js';
+import { presetLengthKeys } from '../preset-file-keys.js';
+import { CONNECTION_PRESET_KEYS, migrateChatCompletionSettings, settingsToUpdate } from '../chat-completion-defaults.js';
+import { connectionOfPage } from '../connection-settings.js';
 import { draft } from './entity-draft.js';
 import { onAspect, presetId, singles, singlesOf, switchesOf } from '../settings-cascade.js';
-import { schemaOf } from '../../public/scripts/setting-schemas.js';
-import { migrateInstructModeSettings } from '../../public/scripts/formatting-template-fields.js';
+import { schemaOf } from '../setting-schemas.js';
+import { migrateInstructModeSettings } from './formatting-template-fields.js';
 import { storyWarnings } from './story-string.js';
 import { isDefaultLayout, layoutOfContext, layoutOfMessages, messagesOfLayout, placesPutLast, storyOfLayout } from './upstream-layout.js';
 import { FOLDED_SETTINGS, foldedCcFile, statesFoldedPrompt, unfoldedCcFile } from './merged-prompts.js';
 import { fileOfTemplate, templateOfFile } from '../instruct-template-format.js';
-import { CHAT_LOGIT_BIAS, KOBOLD_GUI_SETTINGS, PROMPT_LAYOUT } from '../../public/scripts/settings.js';
-import { valueFromUpstream, valueToUpstream } from '../../public/scripts/upstream-values.js';
+import { CHAT_LOGIT_BIAS, KOBOLD_GUI_SETTINGS, PROMPT_LAYOUT } from './settings.js';
+import { valueFromUpstream, valueToUpstream } from '../upstream-values.js';
 import { UPSTREAM_FILES, fileKeyOf, sectionsOf } from './upstream-files.js';
 
 /**

@@ -3,7 +3,7 @@ import { afterAll, test } from 'bun:test';
 
 const { writeAllSettings } = await import('./settings-store.js');
 const { readReplyFinishSettings } = await import('./reply-reasoning.js');
-const { continuedText } = await import('../public/scripts/continued-text.js');
+const { continuedText } = await import('./continued-text.js');
 const { convertedUser } = await import('../tests/converted-user.fixture.js');
 
 const user = await convertedUser('st-reply-finish-settings-test-');

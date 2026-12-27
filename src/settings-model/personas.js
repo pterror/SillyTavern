@@ -1,5 +1,5 @@
 import { singles, singlesOf } from '../settings-cascade.js';
-import { schemaOf } from '../../public/scripts/setting-schemas.js';
+import { schemaOf } from '../setting-schemas.js';
 import { PERSONA_DESCRIPTION_DEPTH, PERSONA_DESCRIPTION_POSITION, PERSONA_DESCRIPTION_ROLE } from '../../packages/features/personas/settings.js';
 
 /**

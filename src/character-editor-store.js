@@ -12,7 +12,7 @@ import { baseOf, mergeApart } from './draft-merge.js';
 import { greetingOperation, hashGreetingText } from './greeting-ops.js';
 import { readTabAside, writeTabAside } from './tab-states.js';
 import { thumbnailsOf } from './thumbnail-urls.js';
-import { setAtPath } from '../public/scripts/hash-utils.js';
+import { setAtPath } from './hash-utils.js';
 import { greetingOfKey } from '@st/character-editor/protocol';
 
 /**

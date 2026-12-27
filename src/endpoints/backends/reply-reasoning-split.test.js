@@ -16,8 +16,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const { generateTextCompletion } = await import('./text-completions.js');
 const { router: generationRouter } = await import('../generation.js');
 const { writeAllSettings } = await import('../../settings-store.js');
-const { CompactStreamDecoder } = await import('../../../public/scripts/llamacpp-compact-stream.js');
-const { reasoningOf } = await import('../../../public/scripts/reasoning-block.js');
+const { CompactStreamDecoder } = await import('../../../packages/ui/src/llamacpp-compact-stream.js');
+const { reasoningOf } = await import('../../reasoning-block.js');
 const { SESSION_HEADER } = await import('../../request-session.js');
 const { convertedUser, writeLibraryCard, saveBranch, loadBranch, sessionAt, replyRequest } = await import('../../../tests/converted-user.fixture.js');
 

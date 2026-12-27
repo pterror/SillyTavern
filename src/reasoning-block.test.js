@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'bun:test';
 
-import { ReasoningType, reasoningOf, withReasoning } from '../public/scripts/reasoning-block.js';
+import { ReasoningType, reasoningOf, withReasoning } from './reasoning-block.js';
 
 test('reasoningOf: returns no block for empty, cleared or placeholder forms', () => {
     assert.equal(reasoningOf(undefined), null);

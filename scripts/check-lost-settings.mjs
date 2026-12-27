@@ -29,8 +29,8 @@ const { readUserModel } = await import('../src/settings-model/user-store.js');
 const { processesHolding } = await import('../src/store-processes.js');
 const { FILES_ASIDE } = await import('../src/settings-store.js');
 const { BUNDLE_FOLDERS } = await import('../src/bundle-files.js');
-const { pagePathsOf, settingAtPage, settingNames } = await import('../public/scripts/setting-schemas.js');
-const { CONNECTION_SECRET } = await import('../public/scripts/settings.js');
+const { pagePathsOf, settingAtPage, settingNames } = await import('../src/setting-schemas.js');
+const { CONNECTION_SECRET } = await import('../src/settings-model/settings.js');
 const { PROFILE_HINT, SERVER_HINT, at, counterpartOf, inOurForms, isDefault, presetsOf, readUpstream, resolverOf, same, switchedKeys, upstreamOf } = await import('./lost-settings.mjs');
 
 const SHORT = 60;

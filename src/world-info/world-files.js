@@ -1,6 +1,6 @@
 import extract from 'png-chunks-extract';
 
-import { newWorldInfoEntryTemplate } from '../../public/scripts/world-info-entry-defaults.js';
+import { newWorldInfoEntryTemplate } from './world-info-entry-defaults.js';
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PNG_WORLD_KEYWORD = 'naidata';

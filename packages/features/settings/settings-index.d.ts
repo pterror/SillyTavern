@@ -50,7 +50,7 @@ export type SectionTag =
 
 export type Tag = PageTag | SectionTag;
 
-// Connection types: the keys of public/scripts/connection-settings.js CONNECTION_TYPES, which is typed against this.
+// Connection types: the keys of src/connection-settings.js CONNECTION_TYPES, which is typed against this.
 export type ConnectionType =
     | 'openai'
     | 'claude'
@@ -171,7 +171,7 @@ export type ControlKind = Control['kind'];
 //   overrides) rather than at `user`. `copied: false`: a tab opened from another doesn't inherit the statement.
 // - `defaultFrom`: setting whose value is the default when none is stated.
 // - `connection`: connection part (`type`, `mode`, `url`, `model`, `secret`, or a type's `option`), mapped to page
-//   paths by public/scripts/connection-settings.js.
+//   paths by src/connection-settings.js.
 // - `excludes`: setting set to 0 in the same write whenever this one is set nonzero.
 type Cascade = {
     readonly default?: unknown;
@@ -221,7 +221,7 @@ export type Predicate =
     | { readonly or: readonly Predicate[] }
     | { readonly not: Predicate };
 
-// Element ids and layout the upstream drawers' panels need (public/scripts/drawer-fields.js).
+// Element ids and layout the upstream drawers' panels need (packages/features/settings/drawer-fields.js).
 export type DrawerField = {
     readonly element: string;
     readonly block?: string;
@@ -242,11 +242,9 @@ export declare const PAGE_TAGS: readonly PageTag[];
 export declare const BACKENDS: Readonly<Record<Backend, Text>>;
 export declare const SETTINGS: Readonly<Record<string, SettingData>>;
 export declare const PLACES: Readonly<Record<string, Predicate>>;
-// public/scripts/upstream-paths.js
+// packages/features/settings/upstream-paths.js
 export declare const PAGE_PATHS: Readonly<Record<string, readonly string[]>>;
 export declare const PAGE_DEFAULTS: Readonly<Record<string, unknown>>;
-// public/scripts/drawer-fields.js
+// packages/features/settings/drawer-fields.js
 export declare const DRAWER_FIELDS: Readonly<Record<string, DrawerField>>;
 export declare const DRAWER_GROUPS: Readonly<Record<string, DrawerGroup>>;
-// Repository paths of the declaration modules and the tables above.
-export declare const MODULES: readonly string[];

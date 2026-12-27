@@ -1,4 +1,4 @@
-import { characterBasename, isCharacterFilename, characterImageExtensions } from '../../public/scripts/character-filename.js';
+import { characterBasename, isCharacterFilename, characterImageExtensions } from '../character-filename.js';
 import path from 'node:path';
 import fs from 'node:fs';
 import { promises as fsPromises } from 'node:fs';
@@ -21,7 +21,7 @@ import { cropOf, normalizeCrop } from '../thumbnail-urls.js';
 import { importRisuSprites } from '../card-import-extras.js';
 import { ByafParser } from '../byaf.js';
 import { CharXParser, persistCharXAssets } from '../charx.js';
-import { setAtPath } from '../../public/scripts/hash-utils.js';
+import { setAtPath } from '../hash-utils.js';
 import { sentDamaged } from '../damaged.js';
 import { applyGreetingsModelToCard } from '../greeting-list.js';
 import { defaultPositionOf, greetingOperation, hashGreetingText } from '../greeting-ops.js';

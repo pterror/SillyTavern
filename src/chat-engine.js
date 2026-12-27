@@ -10,7 +10,7 @@ import { linkedLorebook, startOf } from './held.js';
 import { TYPE } from './library-codes.js';
 import { ITEMIZED_PROMPT_FLAG } from './prompt-itemization.js';
 import { deleteSettings, withSettings, withSettingsApart } from './prompt-settings.js';
-import { jsonHash } from '../public/scripts/hash-utils.js';
+import { jsonHash } from './hash-utils.js';
 import { searchClauses } from './search-clauses.js';
 import { SPACE, actorIds, idOf } from './actor-ids.js';
 import { hashGreetingText } from './greeting-ops.js';

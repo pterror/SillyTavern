@@ -1,6 +1,6 @@
-import { nameMacrosIn } from '../public/scripts/name-macros.js';
+import { nameMacrosIn } from './name-macros.js';
 import { messageScopeOf } from './message-scope.js';
-import { scopedMacroSources, macroAuthorshipOf } from '../public/scripts/text-authorship.js';
+import { scopedMacroSources, macroAuthorshipOf } from './text-authorship.js';
 
 /** @typedef {import('./message-scope.js').TextScope} TextScope */
 /** @typedef {import('./endpoints/macros.js').MacroPlace} MacroPlace */

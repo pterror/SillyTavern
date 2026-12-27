@@ -75,7 +75,7 @@ function viaOf(keys, recurseParts, recurseTexts, entry, defaults) {
  * @param {string[]} chatMessages
  * @param {object} options
  * @param {number} options.maxContext
- * @param {import('../../public/scripts/world-info-globals.js').WorldInfoGlobals} options.globals
+ * @param {import('../world-info-globals.js').WorldInfoGlobals} options.globals
  * @param {object} [options.globalScanData]
  * @param {{name1?: string, name2?: string}} [options.macroContext]
  * @param {(text: string) => Promise<number>} options.countTokens

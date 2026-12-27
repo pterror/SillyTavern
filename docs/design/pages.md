@@ -8,7 +8,6 @@ Step 3 of the [backlog](../backlog.md): the part for a page is read when that pa
 - What pages and the server exchange (`client-server.md`): keep what a device got across reloads and resume from there; send dependent questions in one trip; show changes at once, also offline; send stored bytes as they are.
 - Each action saves once, so none is left half done when the server stops (the actions listed in `saves` in the features' `server.ts`).
 - Request timing built into the architecture, with no code per endpoint: time per step and size of the answer's large parts, always measured, sent only when asked for.
-- Code both sides use moves out of `public/scripts/` into a shared package (77 files in `src/` import from there).
 - Everything on interact and one design system: fewer settings, settings next to what they affect, fewer affordances, no needless mouse travel, clicks or steps, no clutter, nothing to memorize, no condescending wording (prior art: `~/git/cyoa`, `~/git/pteraworld/src/games`).
 - Rewrite every label, hint and message written under the old "clear to a layperson" rule.
 - Heading toward 30k lines (now over 260k; not a hard budget). Direction, not settled: the extension-points design, `docs/design/modules.md` at 362049b6f.

@@ -6,10 +6,10 @@ import { hordeTextModels } from './endpoints/horde.js';
 import { openRouterCredits, openRouterModelProviders } from './endpoints/openrouter.js';
 import { nanoGptCredits, nanoGptModelProviders } from './endpoints/nanogpt.js';
 import { scopeNamesOf } from './endpoints/macros.js';
-import { MODEL_LIST_FIELDS, secretKeyOfType } from '../public/scripts/connection-settings.js';
-import { MODEL_CHOICES, NANOGPT_PROVIDERS, OPENROUTER_PROVIDERS, OPENROUTER_QUANTIZATIONS } from '../public/scripts/provider-choices.js';
-import { TOKENIZER_CHOICES } from '../public/scripts/tokenizer-choices.js';
-import { CHAT_GROUP_MODELS, CHAT_SORT_MODELS, CONNECTION_BYPASS_STATUS_CHECK, CONNECTION_TYPE } from '../public/scripts/settings.js';
+import { MODEL_LIST_FIELDS, secretKeyOfType } from './connection-settings.js';
+import { MODEL_CHOICES, NANOGPT_PROVIDERS, OPENROUTER_PROVIDERS, OPENROUTER_QUANTIZATIONS } from './provider-choices.js';
+import { TOKENIZER_CHOICES } from './tokenizer-choices.js';
+import { CHAT_GROUP_MODELS, CHAT_SORT_MODELS, CONNECTION_BYPASS_STATUS_CHECK, CONNECTION_TYPE } from './settings-model/settings.js';
 import { read } from '../packages/features/settings/setting.js';
 import { idIn } from './settings-reads.js';
 

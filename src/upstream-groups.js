@@ -3,7 +3,7 @@
  */
 import path from 'node:path';
 
-import { normalizeFav } from '../public/scripts/hash-utils.js';
+import { normalizeFav } from './hash-utils.js';
 import { FIELD, HISTORY_PICTURE_FIELD, TYPE } from './library-codes.js';
 import { startOf, statementKey } from './held.js';
 import { userImageKey } from './image-entities.js';

@@ -5,7 +5,7 @@
 import {
     CHAT_NAMES_BEHAVIOR, SEND_ON_ENTER, THEME_AVATAR_STYLE, THEME_CHAT_DISPLAY, THEME_TOASTR_POSITION, TOKENIZER,
     WORLD_INFO_CHARACTER_STRATEGY,
-} from './settings.js';
+} from './settings-model/settings.js';
 
 /** Our tokenizer name -> upstream numeric tokenizer id. */
 const UPSTREAM_TOKENIZERS = Object.freeze({

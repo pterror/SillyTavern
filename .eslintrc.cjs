@@ -1,33 +1,3 @@
-const pageTokenCounters = 'getTokenCountAsync|getPromptTokenCountAsync|getTokenCount|getTokenCountWithAnswer|getTokenCountsAsyncBatch|getTokenCountsWithTokenizer|countTokensOpenAI|countTokensOpenAIAsync|getTextTokens';
-const noPageDomWatching = [
-    {
-        selector: "NewExpression[callee.name='MutationObserver']",
-        message: 'No MutationObserver in the page: the code that changes the DOM notifies dependents (call or event). Legacy observers carry an eslint-disable comment.',
-    },
-];
-
-const pageGeneration = [
-    {
-        selector: "Literal[value=/api.(backends.[a-z-]+.generate|novelai.generate|horde.generate-text)/]",
-        message: 'Generate via /api/generation (generate, prompt or raw); the server builds the prompt for the connection.',
-    },
-    {
-        selector: "TemplateElement[value.raw=/api.(backends.[a-z-]+.generate|novelai.generate|horde.generate-text)/]",
-        message: 'Generate via /api/generation (generate, prompt or raw); the server builds the prompt for the connection.',
-    },
-];
-
-const noPageTokenCounting = [
-    {
-        selector: `CallExpression[callee.name=/^(${pageTokenCounters})$/]`,
-        message: 'No token counting in the page: counts come back in save/reply/chat-open responses; /tokens and message counters use countWithConnection.',
-    },
-    {
-        selector: `CallExpression[callee.property.name=/^(${pageTokenCounters})$/]`,
-        message: 'No token counting in the page: counts come back in save/reply/chat-open responses; /tokens and message counters use countWithConnection.',
-    },
-];
-
 module.exports = {
     root: true,
     extends: [
@@ -122,20 +92,6 @@ module.exports = {
             },
             globals: {
                 globalThis: 'readonly',
-            },
-        },
-        {
-            files: ['public/**/*.js'],
-            rules: {
-                'no-restricted-syntax': ['error',
-                    {
-                        selector: "CallExpression[callee.name='saveSettingsDebounced'][arguments.length=0]",
-                        message: "saveSettingsDebounced() requires at least one settings key — pass the key(s) you modified, e.g. saveSettingsDebounced('power_user').",
-                    },
-                    ...noPageTokenCounting,
-                    ...noPageDomWatching,
-                    ...pageGeneration,
-                ],
             },
         },
         {

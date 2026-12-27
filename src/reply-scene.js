@@ -11,8 +11,8 @@ import { candidateTexts, resolveWorldInfoCandidates } from './world-info/candida
 import { lorebooksAt } from './world-info/lorebooks-at.js';
 import { noTimedEffects } from './world-info/timed-effects.js';
 import { PERSONA_DESCRIPTION_DEPTH, PERSONA_DESCRIPTION_POSITION, PERSONA_DESCRIPTION_ROLE } from '../packages/features/personas/settings.js';
-import { persona_description_positions as POSITION } from '../public/scripts/constants.js';
-import { worldInfoGlobalsOf } from '../public/scripts/world-info-globals.js';
+import { persona_description_positions as POSITION } from './constants.js';
+import { worldInfoGlobalsOf } from './world-info-globals.js';
 
 /**
  * Whom a reply is written for, `{{user}}`. The last three are upstream's numbers, which the prompt builders use.

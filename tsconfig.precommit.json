@@ -9,15 +9,11 @@
         "module": "ESNext",
         "moduleResolution": "Bundler",
         "skipLibCheck": true,
-        "types": ["node"],
-        "paths": {
-            "/*": ["./public/*"]
-        }
+        "types": ["node"]
     },
     "include": [
         "public/**/*.js",
         "src/**/*.js",
-        "public/global.d.ts",
         "src/types/*.d.ts"
     ],
     "exclude": [
@@ -26,7 +22,6 @@
         "backups",
         "data",
         "public/lib/**",
-        "public/scripts/extensions/third-party/**",
         "**/dist/**",
         "**/*.min.js"
     ]

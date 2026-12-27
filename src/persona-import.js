@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { isCharacterFilename } from '../public/scripts/character-filename.js';
+import { isCharacterFilename } from './character-filename.js';
 import { avatarFile, avatarImage, writeWithAvatar } from './character-avatars.js';
 import { PNG_SIGNATURE, cardImage } from './card-image.js';
 import { nativeCardMime } from './character-card-parser.js';

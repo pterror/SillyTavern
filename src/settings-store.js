@@ -4,7 +4,7 @@ import path from 'node:path';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 
 import { SETTINGS_FILE } from './constants.js';
-import { getAtPath, setAtPath, settingsWithoutCharLore } from '../public/scripts/hash-utils.js';
+import { getAtPath, setAtPath, settingsWithoutCharLore } from './hash-utils.js';
 import { settingsDocumentOf } from './settings-documents.js';
 
 export const FILES_ASIDE = 'settings.before-model';
@@ -277,14 +277,3 @@ export function writeAllSettings(directories, fullObject) {
     return Promise.resolve();
 }
 
-/**
- * @param {import('./users.js').UserDirectoryList} directories
- * @returns {Promise<void>}
- */
-export function deleteAllSettings(directories) {
-    const document = documentOf(directories);
-    if (document) return document.reset();
-    fs.rmSync(settingsDirPath(directories), { recursive: true, force: true });
-    fs.rmSync(legacySettingsPath(directories), { force: true });
-    return Promise.resolve();
-}

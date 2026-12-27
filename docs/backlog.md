@@ -10,7 +10,7 @@ The goal is to get rid of the old UI, of loading whole things, and of upstream's
 Step 4 in order (Claude's choice, "up to u"):
 
 1. Slow page load.
-2. The four drawers left in the top bar and the bar: gone (what went with them is under "Lost in the migration"). The old page's start code, jQuery and its dialogs are gone too: the app starts by itself (`packages/ui/src/entry.ts`), and the dialogs are on the kit. Left: the world activation settings on the old JSX (`packages/features/settings/world-info`), and the files in `public/` that the server and the packages use, which are to move out of it.
+2. The four drawers left in the top bar and the bar: gone (what went with them is under "Lost in the migration"). The old page's start code, jQuery and its dialogs are gone too: the app starts by itself (`packages/ui/src/entry.ts`), and the dialogs are on the kit. The files the server and the packages use are out of `public/`, which holds only what a browser fetches. Left: the world activation settings on the old JSX (`packages/features/settings/world-info`).
 3. The kit, which the user calls "poisoned still" (December 26): the `@scope` fences, `data-kit`, the `--SmartTheme*` variables, icons built around old stylesheets. After the old UI, because next to it a cleaned kit would be poisoned again.
 4. Loading states (skeletons instead of "Loading…"), starting with the chat page, then the remaining pages.
 

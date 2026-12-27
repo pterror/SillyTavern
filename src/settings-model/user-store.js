@@ -1,7 +1,7 @@
 import { STATEMENT_PREFIX, TYPE } from '../library-codes.js';
 import { basedOn, historyWrites } from '../entity-values.js';
 import { changing } from '../../engine/changes.js';
-import { canonicalStringify } from '../../public/scripts/hash-utils.js';
+import { canonicalStringify } from '../hash-utils.js';
 import { draft } from './entity-draft.js';
 import { USER_LISTS } from './refs.js';
 import { FOLLOWS_TEXT_GENERATION } from './capabilities.js';

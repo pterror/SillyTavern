@@ -233,7 +233,7 @@ test('heldOf: returns preset-changed values outside the panel fields', async () 
     assert.equal(Object.hasOwn(held.completions.textgenerationwebui_settings, 'server_urls'), false);
     assert.equal('power_user.main_text_color' in held.hashes, false, 'the page saves no settings that it applies by name');
     const { pageSettings } = await import('./settings-hash.js');
-    const { getStringHash } = await import('../public/scripts/hash-utils.js');
+    const { getStringHash } = await import('./hash-utils.js');
     const page = pageSettings(document.view({}).settings);
     assert.equal(Object.hasOwn(held.apis.kai_settings, 'streaming_kobold'), true);
     assert.equal(held.hashes.kai_settings, getStringHash(JSON.stringify(page.kai_settings, null, 4)), 'hashes match pageWrite check');
@@ -279,9 +279,6 @@ test('shows a write at once and keeps it after reopen', async () => {
     await settingsStore.writeNamedSettings(directories, { ...back, firstRun: false });
     await reopen(directories, 'writes');
     assert.equal(settingsStore.readAllSettings(directories).firstRun, false);
-    await settingsStore.deleteAllSettings(directories);
-    await reopen(directories, 'writes');
-    assert.equal(settingsStore.readAllSettings(directories).firstRun, SHIPPED.firstRun);
 });
 
 test('serverConnected records history; page save keeps it', async () => {
@@ -787,7 +784,7 @@ test('setting at two page paths: written value wins in either mode', async () =>
 test('model level: a llama.cpp chat template gives its bundled templates, below every stored level', async () => {
     const { settingsDocumentOf } = await import('./settings-documents.js');
     const { clearChatTemplateMemory, rememberChatTemplate } = await import('./model-templates.js');
-    const { CONNECTION_TYPE, CONNECTION_URL, INSTRUCT_INPUT_SEQUENCE } = await import('../public/scripts/settings.js');
+    const { CONNECTION_TYPE, CONNECTION_URL, INSTRUCT_INPUT_SEQUENCE } = await import('./settings-model/settings.js');
     const handle = 'model-level';
     const directories = seedUser(handle, SHIPPED_FILE);
     await openSettingsDocument(directories, handle);

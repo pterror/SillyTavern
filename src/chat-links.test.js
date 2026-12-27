@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { afterAll, describe, expect, mock, test } from 'bun:test';
 
-import { getStringHash } from '../public/scripts/hash-utils.js';
+import { getStringHash } from './hash-utils.js';
 import { linkListRecords } from './character-links.js';
 import { startOf } from './held.js';
 import { TYPE } from './library-codes.js';

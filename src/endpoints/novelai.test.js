@@ -32,7 +32,7 @@ const { writeAllSettings } = await import('../settings-store.js');
 const { writeSecret, SECRET_KEYS } = await import('./secrets.js');
 const { forwardAndPersistCompactStream } = await import('./backends/text-completions.js');
 const { novelAiTokenLogprobs } = await import('../reply-logprobs.js');
-const { CompactStreamDecoder } = await import('../../public/scripts/llamacpp-compact-stream.js');
+const { CompactStreamDecoder } = await import('../../packages/ui/src/llamacpp-compact-stream.js');
 const { writeBack } = await import('../token-count-store.js');
 const { resolveTokenizer, tokenizerIdentity } = await import('../tokenizer-resolve.js');
 

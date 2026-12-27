@@ -1,7 +1,7 @@
 import { FIELDS } from '@st/settings/protocol';
-import { getAtPath, getStringHash, setAtPath } from '../public/scripts/hash-utils.js';
-import { APPLIED_KEYS, PAGE_SETTINGS } from '../public/scripts/page-setting-names.js';
-import { pagePathsOf } from '../public/scripts/setting-schemas.js';
+import { getAtPath, getStringHash, setAtPath } from './hash-utils.js';
+import { APPLIED_KEYS, PAGE_SETTINGS } from './page-setting-names.js';
+import { pagePathsOf } from './setting-schemas.js';
 import { SERVER_HISTORY_PATH } from './settings-model/settings-compat.js';
 
 export const SERVER_OWNED_PATHS = ['background', ...FIELDS.map(field => field.path)];

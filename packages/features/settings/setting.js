@@ -4,8 +4,8 @@
 // modules import only this file, so the server and the page (by repository path, as the server serves it) can both
 // load them. Setting names are opaque: no code parses them. Metadata types: settings-index.d.ts `SettingData`.
 //
-// Declarations name nothing of upstream or the page: upstream paths are in public/scripts/upstream-paths.js and
-// src/settings-model/upstream-files.js, the drawers' element ids in public/scripts/drawer-fields.js.
+// Declarations name nothing of upstream or the page: upstream paths are in packages/features/settings/upstream-paths.js and
+// src/settings-model/upstream-files.js, the drawers' element ids in packages/features/settings/drawer-fields.js.
 
 /** @typedef {import('./settings-index.js').Text} Text */
 /** @typedef {import('./settings-index.js').Tag} Tag */

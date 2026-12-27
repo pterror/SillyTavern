@@ -8,7 +8,7 @@ import bytes from 'bytes';
 import { getConfigValue, generateTimestamp, isPlainObject, removeOldBackups } from '../util.js';
 import { getAllUserHandles, getUserDirectories } from '../users.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
-import { CHAR_LORE_PATH, getStringHash, seedKeyHashes, setAtPath, settingsWithoutCharLore } from '../../public/scripts/hash-utils.js';
+import { CHAR_LORE_PATH, getStringHash, seedKeyHashes, setAtPath, settingsWithoutCharLore } from '../hash-utils.js';
 import { pageSettings, pageSettingsHash, pageWrite, sentToPage, withServerOwned } from '../settings-hash.js';
 import {
     readAllSettings,
@@ -27,8 +27,8 @@ import { idIn, settingsContextOf, stateSettingFor } from '../settings-reads.js';
 import { deviceHeaderOf, deviceIdOf, sessionHeaderOf } from '../request-session.js';
 import { LEVELS } from '../settings-cascade.js';
 import { changeDevice, deviceSeen, listDevices, registerDevice } from '../settings-places.js';
-import { VIEW_SETTINGS } from '../../public/scripts/setting-schemas.js';
-import { PAGE_SETTINGS } from '../../public/scripts/page-setting-names.js';
+import { VIEW_SETTINGS } from '../setting-schemas.js';
+import { PAGE_SETTINGS } from '../page-setting-names.js';
 
 const ENABLE_ACCOUNTS = !!getConfigValue('enableUserAccounts', false, 'boolean');
 const ENABLE_REQUEST_COMPRESSION = !!getConfigValue('performance.requestCompression.enabled', false, 'boolean');

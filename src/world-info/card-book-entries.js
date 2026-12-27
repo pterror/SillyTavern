@@ -1,4 +1,4 @@
-import { newWorldInfoEntryDefinition } from '../../public/scripts/world-info-entry-defaults.js';
+import { newWorldInfoEntryDefinition } from './world-info-entry-defaults.js';
 import { world_info_position } from './result-bucketing.js';
 
 const fallback = (/** @type {string} */ field) => newWorldInfoEntryDefinition[field].default;

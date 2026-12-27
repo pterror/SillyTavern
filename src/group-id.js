@@ -1,4 +1,4 @@
-import { isCharacterFilename } from '../public/scripts/character-filename.js';
+import { isCharacterFilename } from './character-filename.js';
 
 const GROUP_ID_PATTERN = /^\d+$/;
 
