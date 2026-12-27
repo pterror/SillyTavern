@@ -34,6 +34,10 @@ function controlAt(target: EventTarget | null): Pick<Shown, 'marked' | 'control'
     const control = target.closest(CONTROL);
     const marked = target.closest(MARKED) ?? control?.querySelector(MARKED) ?? null;
     if (marked === null) return null;
+    // What the control opened is drawn in it (a menu button's menu) and is no part of it: an item there isn't the
+    // button. Focus comes to one while the menu is being shown, when no other popover can be.
+    const opened = target.closest('[popover]');
+    if (opened !== null && marked.contains(opened)) return null;
     return { marked, control: control ?? marked.querySelector(CONTROL) ?? marked };
 }
 
