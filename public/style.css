@@ -465,6 +465,12 @@ input[type='checkbox']:focus-visible {
 .chat-text img {
     display: block;
     margin-inline: auto;
+    /* Never wider than the text it is in, nor taller than the window; `height: auto` keeps the shape of a picture
+       that states its size in attributes, and `object-fit` when both limits apply to one. */
+    max-width: 100%;
+    max-height: 100dvh;
+    height: auto;
+    object-fit: contain;
 }
 
 .chat-text .text-fade-in {
