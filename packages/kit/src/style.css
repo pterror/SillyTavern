@@ -359,6 +359,8 @@
     [data-kit='button'] [data-tone='primary'] button {
         background: var(--st-accent);
         color: var(--st-surface);
+        /* The theme's shadow is its background's color, which is this text's own. */
+        text-shadow: none;
     }
 
     /* A disabled one is drawn as any disabled control. */
