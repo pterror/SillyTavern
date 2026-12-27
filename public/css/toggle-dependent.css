@@ -203,6 +203,11 @@
 
 /* movingUI*/
 
+body.movingUI #sheld,
+body.movingUI .draggable {
+    resize: both;
+}
+
 label[for="trim_spaces"]:has(input:checked) i.warning {
     display: none;
 }
@@ -212,8 +217,16 @@ label[for="trim_spaces"]:not(:has(input:checked)) small {
     opacity: 1;
 }
 
+#banned_tokens_block_ooba:not(:has(#send_banned_tokens_textgenerationwebui:checked)) #banned_tokens_controls_ooba {
+    filter: brightness(0.5);
+}
+
 label[for="bind_preset_to_connection"]:has(input:checked) {
     color: var(--active);
+}
+
+#adaptive_p_block:has([data-tg-samplers="adaptive_target"][style*="display: none"]):has([data-tg-samplers="adaptive_decay"][style*="display: none"]) {
+    display: none;
 }
 
 .characters-page-rows > :has(> .search_unread_divider) {

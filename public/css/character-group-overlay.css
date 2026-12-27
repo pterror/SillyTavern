@@ -17,6 +17,23 @@
     background-color: var(--SmartThemeQuoteColor);
 }
 
+body:not(.charGalleryView) .characters-page-rows.group_overlay_mode_select .character_select_container {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+}
+
+body.charGalleryView .characters-page-rows.group_overlay_mode_select .character_select {
+    position: relative;
+}
+
+body.charGalleryView .characters-page-rows.group_overlay_mode_select .bulk_select_checkbox {
+    position: absolute;
+    top: 0.5em;
+    left: 0.5em;
+    z-index: 1;
+}
+
 :is(#bulkEditButton, [id$="-bulkEditButton"]).bulk_edit_overlay_active {
     color: var(--golden);
 }
