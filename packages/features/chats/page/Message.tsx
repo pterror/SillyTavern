@@ -10,7 +10,6 @@ import {
     MenuButton,
     Name,
     Note,
-    Push,
     Row as Line,
     Section,
     Show,
@@ -196,6 +195,8 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
     const version = () => text`${message()!.index + 1} of ${message()!.count}`;
     const isQuiet = () => !page.isNewest(row().key) && row().reply === null;
     const canEdit = () => message() !== null && running() === null;
+    // Whether the row asks which lines a change to this message is for, in place of its controls.
+    const isAsked = () => isStored() && page.questions.at(message()!.message) !== null;
     const edit = (at: number) => {
         page.edits.open(message()!, at);
     };
@@ -225,19 +226,64 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
                     <UserText cssName="mes_reasoning" source={reasoning()} voice={reasoningVoice()} />
                 </Section>
             </Show>
-            <For
-                each={isEditing() ? [page.edits.keyOf(message()!)] : []}
-                fallback={
-                    <UserText
-                        cssName="mes_text"
-                        source={source()}
-                        voice={voice()}
-                        onPress={canEdit() ? edit : undefined}
-                    />
+            <Edit
+                of={editing}
+                row={
+                    <Show when={row().sending === null}>
+                        <Show
+                            when={running() === null}
+                            fallback={<ActionButtons page={page} ids={PLACED.running} row={row} />}
+                        >
+                            <Show when={!isAsked()} fallback={<Question page={page} at={message()!.message} />}>
+                                <Line quiet={isQuiet()}>
+                                    <ActionButtons page={page} ids={PLACED.message} row={row} iconOnly />
+                                    <ActionButtons page={page} ids={PLACED.reply} row={row} iconOnly />
+                                    <ActionMenu page={page} ids={PLACED.messageMenu} row={row} />
+                                </Line>
+                            </Show>
+                        </Show>
+                    </Show>
+                }
+                rowMore={
+                    <Show when={!isAsked()} fallback={<Question page={page} at={message()!.message} isEditing />}>
+                        <ActionButtons page={page} ids={PLACED.editing} row={row} iconOnly />
+                    </Show>
+                }
+                rowEnd={
+                    // Unseen while the text is edited, its room would only make a row that the question wraps taller.
+                    <Show when={running() === null && row().sending === null && !(isEditing() && isAsked())}>
+                        <Line quiet={isQuiet()}>
+                            <ActionButtons page={page} ids={PLACED.versionBefore} row={row} iconOnly />
+                        </Line>
+                        <Show when={(message()?.count ?? 0) > 1}>
+                            <Show
+                                when={chatAction('message.versions').applies(page, row())}
+                                fallback={<Badge of="version" text={version()} />}
+                            >
+                                <Button
+                                    label={version()}
+                                    onPress={() => chatAction('message.versions').run(page, row())}
+                                />
+                            </Show>
+                        </Show>
+                        <Line quiet={isQuiet()}>
+                            <ActionButtons page={page} ids={PLACED.versionAfter} row={row} iconOnly />
+                        </Line>
+                    </Show>
                 }
             >
-                {(edited) => (
-                    <Edit of={editing}>
+                <For
+                    each={isEditing() ? [page.edits.keyOf(message()!)] : []}
+                    fallback={
+                        <UserText
+                            cssName="mes_text"
+                            source={source()}
+                            voice={voice()}
+                            onPress={canEdit() ? edit : undefined}
+                        />
+                    }
+                >
+                    {(edited) => (
                         <UserTextEditor
                             document={page.edits.document(edited)}
                             label={text`Edit message`}
@@ -245,108 +291,69 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
                             at={page.edits.caretOf(edited)}
                             find
                         />
-                        <Show when={isStored()}>
-                            <Question page={page} at={message()!.message} isEditing />
-                        </Show>
-                    </Edit>
-                )}
-            </For>
-            <Attachments
-                attached={running() === null ? attached() : []}
-                quiet={!page.isNewest(row().key)}
-                outside={message() !== null && page.changes.loadsOutside(message()!)}
-                onRemove={isStored() ? takeOff : undefined}
-            />
-            <Show when={running() === null}>
-                <ActionButtons page={page} ids={PLACED.outside} row={row} />
-            </Show>
-            <Show when={running()?.text === null && reasoning() === ''}>
-                <Status tone="busy" text={text`Waiting for the reply…`} />
-            </Show>
-            <Show when={row().sending !== null}>
-                <Status tone="busy" text={text`Sending…`} />
-            </Show>
-            <Show when={message()?.damaged}>
-                <Status tone="warning" text={text`Part of this message can’t be read.`} />
-            </Show>
-            <Show when={row().reply?.error}>
-                {(error) => (
-                    <Line>
-                        <Show
-                            when={row().reply?.unsaved}
-                            fallback={
-                                <>
-                                    <Status tone="error" text={text`No reply: ${error()}`} />
-                                    <Button
-                                        label={text`Dismiss`}
-                                        icon="close"
-                                        onPress={() => page.dismiss(row().reply!.id)}
-                                    />
-                                </>
-                            }
-                        >
-                            <Status tone="error" text={text`${error()}`} />
-                            <Button
-                                label={text`Retry`}
-                                icon="save"
-                                onPress={() => page.saveReply(row().reply!.id)}
-                            />
-                            <Button
-                                label={text`Discard`}
-                                icon="delete"
-                                tone="danger"
-                                onPress={() => page.dismiss(row().reply!.id)}
-                            />
-                        </Show>
-                    </Line>
-                )}
-            </Show>
-            <Show when={page.failure(row().key)}>
-                {(why) => (
-                    <Status
-                        tone="error"
-                        text={why()}
-                        action={{ label: text`Dismiss`, onPress: () => page.setFailure(row().key, null) }}
-                    />
-                )}
-            </Show>
-            <Show when={!isEditing() && row().sending === null}>
-                <Line>
-                    <Show when={running() !== null}>
-                        <ActionButtons page={page} ids={PLACED.running} row={row} />
-                    </Show>
-                    <Show when={running() === null}>
-                        <Line quiet={isQuiet()}>
-                            <ActionButtons page={page} ids={PLACED.message} row={row} iconOnly />
-                            <ActionButtons page={page} ids={PLACED.reply} row={row} iconOnly />
-                            <ActionMenu page={page} ids={PLACED.messageMenu} row={row} />
-                        </Line>
-                        <Push>
-                            <Line quiet={isQuiet()}>
-                                <ActionButtons page={page} ids={PLACED.versionBefore} row={row} iconOnly />
-                            </Line>
-                            <Show when={(message()?.count ?? 0) > 1}>
-                                <Show
-                                    when={chatAction('message.versions').applies(page, row())}
-                                    fallback={<Badge of="version" text={version()} />}
-                                >
-                                    <Button
-                                        label={version()}
-                                        onPress={() => chatAction('message.versions').run(page, row())}
-                                    />
-                                </Show>
-                            </Show>
-                            <Line quiet={isQuiet()}>
-                                <ActionButtons page={page} ids={PLACED.versionAfter} row={row} iconOnly />
-                            </Line>
-                        </Push>
-                    </Show>
-                </Line>
-            </Show>
-            <Show when={isStored()}>
-                <Show when={!isEditing()}>
-                    <Question page={page} at={message()!.message} />
+                    )}
+                </For>
+                <Attachments
+                    attached={running() === null ? attached() : []}
+                    quiet={!page.isNewest(row().key)}
+                    outside={message() !== null && page.changes.loadsOutside(message()!)}
+                    onRemove={isStored() ? takeOff : undefined}
+                />
+                <Show when={running() === null}>
+                    <ActionButtons page={page} ids={PLACED.outside} row={row} />
                 </Show>
+                <Show when={running()?.text === null && reasoning() === ''}>
+                    <Status tone="busy" text={text`Waiting for the reply…`} />
+                </Show>
+                <Show when={row().sending !== null}>
+                    <Status tone="busy" text={text`Sending…`} />
+                </Show>
+                <Show when={message()?.damaged}>
+                    <Status tone="warning" text={text`Part of this message can’t be read.`} />
+                </Show>
+                <Show when={row().reply?.error}>
+                    {(error) => (
+                        <Line>
+                            <Show
+                                when={row().reply?.unsaved}
+                                fallback={
+                                    <>
+                                        <Status tone="error" text={text`No reply: ${error()}`} />
+                                        <Button
+                                            label={text`Dismiss`}
+                                            icon="close"
+                                            onPress={() => page.dismiss(row().reply!.id)}
+                                        />
+                                    </>
+                                }
+                            >
+                                <Status tone="error" text={text`${error()}`} />
+                                <Button
+                                    label={text`Retry`}
+                                    icon="save"
+                                    onPress={() => page.saveReply(row().reply!.id)}
+                                />
+                                <Button
+                                    label={text`Discard`}
+                                    icon="delete"
+                                    tone="danger"
+                                    onPress={() => page.dismiss(row().reply!.id)}
+                                />
+                            </Show>
+                        </Line>
+                    )}
+                </Show>
+                <Show when={page.failure(row().key)}>
+                    {(why) => (
+                        <Status
+                            tone="error"
+                            text={why()}
+                            action={{ label: text`Dismiss`, onPress: () => page.setFailure(row().key, null) }}
+                        />
+                    )}
+                </Show>
+            </Edit>
+            <Show when={isStored()}>
                 <Changes page={page} at={message()!.message} />
             </Show>
         </>

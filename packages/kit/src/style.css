@@ -1616,11 +1616,20 @@
         border-radius: var(--st-radius);
     }
 
-    /* The text of a message stays where it is as its editor opens: the frame goes around it. */
+    /* The text of an article stays where it is as its editor opens: the frame goes around it. */
     [data-kit='feed'] [data-kit='user-text-editor'] [data-part='editor'] {
         --st-frame: calc(var(--st-space-1) + 2 * var(--st-hairline));
         min-block-size: 1lh;
         margin: calc(-1 * var(--st-frame)) calc(-1 * var(--st-frame)) 0;
+    }
+
+    /* A text with a row under it is where it was read as its editor opens, and takes the same room: the editor has no
+       frame of its own, and its field's border is drawn around the text's box, not in it. */
+    [data-kit='edit'][data-row] [data-kit='user-text-editor'] [data-part='editor'] {
+        min-block-size: 1lh;
+        margin: calc(-1 * var(--st-hairline));
+        padding: 0;
+        border: none;
     }
 
     [data-kit='user-text-editor'] textarea[data-part='editor'] {
@@ -1687,6 +1696,53 @@
 
     [data-kit='edit'][data-open] > [data-part='actions'] {
         visibility: visible;
+    }
+
+    /* With a row, the Edit is a plain block, as what holds it lays out blocks; the frame of the edit is an outline around
+       the text and the row, which takes no room. */
+    [data-kit='edit'][data-row] {
+        display: block;
+        border-radius: var(--st-radius);
+    }
+
+    [data-kit='edit'][data-row][data-open] {
+        outline: var(--st-hairline) solid var(--st-border);
+        outline-offset: var(--st-space-1);
+    }
+
+    [data-kit='edit'] > [data-part='row'],
+    [data-kit='edit'] > [data-part='row'] > :is([data-part='editing'], [data-part='end']) {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--st-space-2);
+    }
+
+    [data-kit='edit'] > [data-part='row'] > [data-part='end'] {
+        margin-inline-start: auto;
+    }
+
+    /* Below a text whose end is out of view, the row stays at the bottom of the view; presses between its controls go to
+       the text under it. */
+    [data-kit='edit'][data-open] > [data-part='row'] {
+        position: sticky;
+        inset-block-end: 0;
+        z-index: 1;
+        pointer-events: none;
+    }
+
+    /* The patch behind the controls, over the text when the row is at the bottom of the view: no taller than the row,
+       or it would cover the end of the text's last line just above. */
+    [data-kit='edit'] > [data-part='row'] > [data-part='editing'] {
+        background: var(--st-surface);
+        box-shadow:
+            calc(-1 * var(--st-space-1)) 0 var(--st-surface),
+            var(--st-space-1) 0 var(--st-surface);
+        pointer-events: auto;
+    }
+
+    [data-kit='edit'][data-open] > [data-part='row'] > [data-part='end'] {
+        visibility: hidden;
     }
 
     /* The grid scrolls itself and draws only the rows in view, which interact places absolutely within it; its height

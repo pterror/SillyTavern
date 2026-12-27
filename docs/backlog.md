@@ -30,6 +30,7 @@ Fixing something on an old page that step 4 replaces is not a task.
 The user, December 26: "we shouldnt lose functionality from a migration but not urgent".
 
 - Chat page: enlarging a character's picture by clicking it; a sound on new messages; continuing by sending an empty message; expanding reasoning by default; token probabilities. Compare the old chat with the new page for more.
+- A message being edited: moving it up or down, and adding a reasoning block to one that has none. Both were buttons in upstream's edit mode; each needs an operation on the history. Copy and Delete, the other two, are in the row under the message while it is edited.
 - Settings that still apply but have no place: CFG (global and per character). The user uses none of these.
 - Gone with the drawers, to come back as pages: the editors for logit bias, sampler order, macro colors and auto-continue; "Sampler Select" and the list of setting statements; the connection status always in sight (the Connection page shows it); prompt cost figures; the version shown in the app.
 - Gone with the drawers, values kept in the store but without a control because nothing reads them: message sound, streamed text updates per second, messages to load, send to continue, expanded message actions, auto-save of message edits, reasoning auto-expand and show hidden, alert on world overflow, menu bar position.

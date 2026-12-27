@@ -158,6 +158,12 @@ export function messageEdits(options: {
         /** Where the caret goes as its editor is drawn; undefined for an edit not begun here, which takes no focus. */
         caretOf: (key: string) => untrack(opened).get(key),
         document: (key: string): TextDocument => editingOf(key).writer.document,
+        /** The message's text as it is shown: what is typed in its editor, once that is saved, if it has one. */
+        async shown(message: Message): Promise<string> {
+            const key = keyOf(message);
+            if (all.has(key)) await saved(key);
+            return untrack(() => line.edit(key)) ?? message.text;
+        },
         /** Opens an editor on the message, its caret at `caret` or the end. */
         open(message: Message, caret?: number) {
             const key = keyOf(message);

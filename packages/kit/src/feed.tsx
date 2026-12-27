@@ -55,6 +55,14 @@ function followEnd(feed: HTMLElement): { toEnd: () => void; stop: () => void } {
     };
 }
 
+/** Whether all of `article` is in its feed's view, or it fills the view: revealing it then moves nothing. */
+function isInView(article: HTMLElement): boolean {
+    const view = article.closest('[role=feed]')?.getBoundingClientRect();
+    if (view === undefined) return false;
+    const { top, bottom } = article.getBoundingClientRect();
+    return (top >= view.top && bottom <= view.bottom) || (top <= view.top && bottom >= view.bottom);
+}
+
 /**
  * Articles in interact's feed (the APG feed pattern), each named by its title and holding its own controls; only
  * those near the view are drawn, and what is in view stays in place as articles above it are measured. `start` is the
@@ -88,8 +96,8 @@ export function Feed(props: FeedProps): JSX.Element {
                 return;
             }
             const drawn = articleOf(reveal.id);
-            if (drawn) drawn.scrollIntoView({ block: 'center' });
-            else setOpened({ active: reveal.id });
+            if (!drawn) setOpened({ active: reveal.id });
+            else if (!isInView(drawn)) drawn.scrollIntoView({ block: 'center' });
         },
         { defer: true },
     );

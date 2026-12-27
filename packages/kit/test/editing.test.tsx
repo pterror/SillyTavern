@@ -9,6 +9,7 @@ import {
     Avatar,
     Button,
     Deck,
+    Edit,
     Section,
     Show,
     Stack,
@@ -329,6 +330,47 @@ test('undoScopes reports the part of the innermost UndoScope focus is in, and nu
     setShown(false);
     flush();
     expect(scopes.focused()).toBeNull();
+});
+
+test('an Edit with a row draws Done and Cancel in place of its controls while the text is edited, its end kept, inert', async () => {
+    const [isOpen, setOpen] = createSignal(false);
+    const done = vi.fn();
+    const button = (label: ReturnType<typeof text>) => view(Button, { label, onPress: () => undefined });
+    const m = mounted(() =>
+        toElement(
+            view(Edit, {
+                of: { isOpen, begin: () => undefined, cancel: () => undefined, done, left: () => undefined },
+                get row() {
+                    return button(text`Edit`);
+                },
+                get rowMore() {
+                    return button(text`Copy`);
+                },
+                get rowEnd() {
+                    return button(text`Next`);
+                },
+            }),
+        ),
+    );
+    const end = m.host.querySelector('[data-kit=edit] > [data-part=row] > [data-part=end]')!;
+    const pressable = () => [...m.host.querySelectorAll('button')].filter((each) => !end.contains(each)).map(nameOf);
+    expect(pressable()).toEqual(['Edit']);
+    expect([end.hasAttribute('inert'), nameOf(end.querySelector('button')!)]).toEqual([false, 'Next']);
+    setOpen(true);
+    flush();
+    expect(pressable()).toEqual(['Done', 'Cancel', 'Copy']);
+    expect([end.hasAttribute('inert'), nameOf(end.querySelector('button')!)]).toEqual([true, 'Next']);
+    // Once the buttons have dropped what the edit before left them with, which they do as an Edit is drawn too.
+    await Promise.resolve();
+    flush();
+    press(
+        [...m.host.querySelectorAll('button')].find((each) => nameOf(each) === 'Done')!,
+        'Enter',
+    );
+    expect(done).toHaveBeenCalledWith({ byKey: false });
+    setOpen(false);
+    flush();
+    expect(pressable()).toEqual(['Edit']);
 });
 
 test('Toolbar is one tab stop of named tools: a press runs an action, or asks a toggle for its other state', async () => {
