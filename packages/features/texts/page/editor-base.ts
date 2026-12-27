@@ -95,18 +95,19 @@ function unclippedSpace(element: Element) {
     return space;
 }
 
+// Made once for all editors: each theme made is a stylesheet of its own, and a browser restyles the whole document
+// for a new stylesheet, every message of a long chat for each edit begun.
+const LOOK = EditorView.theme({
+    '&': { maxHeight: 'var(--st-editor-max-height, 75dvh)' },
+    '.cm-scroller': { overflow: 'auto' },
+    '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'currentColor' },
+    '.cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': {
+        background: 'color-mix(in srgb, Highlight 55%, transparent)',
+    },
+});
+
 /**
  * The editor grows with its text up to its greatest height, then scrolls; its caret and selection follow the theme
  * (CodeMirror's caret is black); its tooltips stay where nothing cuts them off.
  */
-export const editorLook = (): Extension => [
-    EditorView.theme({
-        '&': { maxHeight: 'var(--st-editor-max-height, 75dvh)' },
-        '.cm-scroller': { overflow: 'auto' },
-        '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'currentColor' },
-        '.cm-selectionBackground, &.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': {
-            background: 'color-mix(in srgb, Highlight 55%, transparent)',
-        },
-    }),
-    tooltips({ tooltipSpace: (view) => unclippedSpace(view.dom) }),
-];
+export const editorLook = (): Extension => [LOOK, tooltips({ tooltipSpace: (view) => unclippedSpace(view.dom) })];
