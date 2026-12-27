@@ -28,6 +28,7 @@ const ICONS = {
     help: ['fa-circle-question', 0xf059],
     history: ['fa-clock-rotate-left', 0xf1da],
     image: ['fa-image', 0xf03e],
+    keys: ['fa-keyboard', 0xf11c],
     info: ['fa-circle-info', 0xf05a],
     later: ['fa-arrow-right', 0xf061],
     layout: ['fa-table-cells-large', 0xf009],

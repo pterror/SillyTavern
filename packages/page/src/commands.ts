@@ -13,6 +13,11 @@ import { mouseParse } from '@pterror/interact-keybinds/mouse-parse';
 export type Command = {
     id: string;
     label: string;
+    /**
+     * Other words that find it in the palette: what upstream calls it ("Lorebook" for a world) and upstream's slash
+     * commands that do the same (`/regen`). As `all` and `available` give them, the user's own come after these.
+     */
+    aliases?: readonly string[];
     /** Classes added to the command's menu and palette rows */
     className?: string;
     /** Heading in the help list, cheatsheet and key settings */
@@ -58,8 +63,17 @@ export type Placement = {
     everywhere?: boolean;
 };
 
+/** What the user changed, per command id: bindings in place of the command's, aliases beside the command's */
 export type Overrides = Readonly<
-    Record<string, Readonly<{ keys?: readonly string[]; mouse?: readonly string[]; pad?: readonly string[] }>>
+    Record<
+        string,
+        Readonly<{
+            keys?: readonly string[];
+            mouse?: readonly string[];
+            pad?: readonly string[];
+            aliases?: readonly string[];
+        }>
+    >
 >;
 
 export type BindingStorage = {
@@ -110,6 +124,25 @@ function taken(event: Event): boolean {
     return event.defaultPrevented || (event instanceof KeyboardEvent && event.isComposing);
 }
 
+/** The aliases in a stored override; anything else that was stored there is dropped */
+function storedAliases(override: Overrides[string] | undefined): readonly string[] {
+    const stored: unknown = override?.aliases;
+    return Array.isArray(stored) ? stored.filter((each): each is string => typeof each === 'string') : NO_ALIASES;
+}
+
+const NO_ALIASES: readonly string[] = [];
+
+/** An override's bindings */
+function withoutAliases(override: Overrides[string]): Overrides[string] {
+    return Object.fromEntries(Object.entries(override).filter(([field]) => field !== 'aliases'));
+}
+
+/** `overrides` with `id`'s replaced by `entry`, or without `id` if `entry` is empty */
+function withEntry(overrides: Overrides, id: string, entry: Overrides[string]): Overrides {
+    const rest = Object.fromEntries(Object.entries(overrides).filter(([each]) => each !== id));
+    return Object.keys(entry).length > 0 ? { ...rest, [id]: entry } : rest;
+}
+
 /** Display parts per binding, e.g. `['Ctrl', 'K']` */
 export function displayedBindings(command: Pick<Command, 'keys' | 'mouse'>): readonly (readonly string[])[] {
     return bindingParts({
@@ -120,7 +153,8 @@ export function displayedBindings(command: Pick<Command, 'keys' | 'mouse'>): rea
 
 export type Commands = ReturnType<typeof createCommands>;
 
-export function createCommands() {
+/** `aliasesOf`: more aliases for the command of an id, beside those it states; asked once, as it is registered */
+export function createCommands({ aliasesOf }: { aliasesOf?: (id: string) => readonly string[] } = {}) {
     const registrations: Registration[] = [];
     const listeners = new Set<() => void>();
     let store = bindingStore({ load: () => ({}), save: () => undefined });
@@ -129,8 +163,11 @@ export function createCommands() {
     let stops: (() => void)[] = [];
     let watchingOverlays = false;
     let pauses = 0;
+    /** Each command's own aliases by id, built when first asked for after the registrations changed */
+    let builtIn: Map<string, readonly string[]> | undefined;
 
     function tell() {
+        builtIn = undefined;
         for (const listener of listeners) listener();
     }
 
@@ -139,10 +176,12 @@ export function createCommands() {
         return list.map((command) => {
             const override = Object.hasOwn(overrides, command.id) ? overrides[command.id] : undefined;
             if (!override) return command;
+            const own = storedAliases(override);
             return {
                 ...command,
                 ...(override.keys ? { keys: override.keys } : {}),
                 ...(override.mouse ? { mouse: override.mouse } : {}),
+                ...(own.length > 0 ? { aliases: [...(command.aliases ?? []), ...own] } : {}),
             };
         });
     }
@@ -209,7 +248,16 @@ export function createCommands() {
 
     /** Returns an unregister function */
     function registerCommands(list: readonly Command[], placement: Placement = {}): () => void {
-        const registration: Registration = { commands: list, placement };
+        const named =
+            aliasesOf === undefined
+                ? list
+                : list.map((command) => {
+                      const more = aliasesOf(command.id);
+                      return more.length === 0
+                          ? command
+                          : { ...command, aliases: [...(command.aliases ?? []), ...more] };
+                  });
+        const registration: Registration = { commands: named, placement };
         registrations.push(registration);
         if (placement.everywhere === true) watchOverlays();
         rebind();
@@ -237,9 +285,13 @@ export function createCommands() {
         return withOverrides(all);
     }
 
-    /** First registration per id whose `when` holds and whose target contains focus (or is the window) */
-    function availableCommands(): readonly Command[] {
-        const focused = typeof document === 'undefined' ? null : document.activeElement;
+    /**
+     * First registration per id whose `when` holds and whose target contains `focused` (or is the window). `focused`
+     * defaults to the element with focus; one that takes focus to list them (the palette's field) gives where it was.
+     */
+    function availableCommands(
+        focused: Element | null = typeof document === 'undefined' ? null : document.activeElement,
+    ): readonly Command[] {
         const seen = new Set<string>();
         const found: Command[] = [];
         for (const { commands, placement } of registrations) {
@@ -293,13 +345,66 @@ export function createCommands() {
         tell();
     }
 
-    /** Override store in the shape keybinds' settings and rebind expect */
+    let bindingsFrom: Overrides | undefined;
+    let bindings: Overrides = {};
+    /** The stored overrides without aliases; the same object until the store changes, as rebind compares by identity */
+    function bindingsOnly(): Overrides {
+        const all: Overrides = store.get();
+        if (all !== bindingsFrom) {
+            bindingsFrom = all;
+            bindings = Object.fromEntries(
+                Object.entries(all).flatMap(([id, override]) => {
+                    const rest = withoutAliases(override);
+                    return Object.keys(rest).length > 0 ? [[id, rest]] : [];
+                }),
+            );
+        }
+        return bindings;
+    }
+
+    /**
+     * Override store in the shape keybinds' settings and rebind expect: bindings only. They write an id's override
+     * whole, so the user's aliases are kept out of their sight and put back on each write.
+     */
     const bindingOverrides = {
-        get: () => store.get(),
+        get: bindingsOnly,
         set: (overrides: Overrides) => {
-            store.set(overrides);
+            let next = overrides;
+            for (const [id, override] of Object.entries(store.get())) {
+                const own = storedAliases(override);
+                if (own.length > 0) next = withEntry(next, id, { ...next[id], aliases: own });
+            }
+            store.set(next);
         },
         watch: (listener: () => void) => store.watch(listener),
+    };
+
+    /** The user's own aliases per command, stored with their bindings, and the commands' own */
+    const aliases = {
+        /** The command's own, as first registered */
+        builtIn: (id: string): readonly string[] => {
+            if (builtIn === undefined) {
+                builtIn = new Map();
+                for (const { commands } of registrations) {
+                    for (const command of commands) {
+                        if (!builtIn.has(command.id)) builtIn.set(command.id, command.aliases ?? NO_ALIASES);
+                    }
+                }
+            }
+            return builtIn.get(id) ?? NO_ALIASES;
+        },
+        own: (id: string): readonly string[] => {
+            const overrides: Overrides = store.get();
+            return storedAliases(Object.hasOwn(overrides, id) ? overrides[id] : undefined);
+        },
+        /** Trimmed, without empty ones and repeats */
+        setOwn: (id: string, list: readonly string[]) => {
+            const own = [...new Set(list.map((each) => each.trim()).filter((each) => each !== ''))];
+            const overrides: Overrides = store.get();
+            const rest = withoutAliases((Object.hasOwn(overrides, id) ? overrides[id] : undefined) ?? {});
+            store.set(withEntry(overrides, id, own.length > 0 ? { ...rest, aliases: own } : rest));
+        },
+        watch: (listener: () => void) => watchCommands(listener),
     };
 
     type Entry = { label: string; category: string; keys?: readonly string[]; mouse?: readonly string[] };
@@ -382,6 +487,7 @@ export function createCommands() {
         watch: watchCommands,
         keepBindingsIn,
         overrides: bindingOverrides,
+        aliases,
         schema: commandSchema,
         conflicts: bindingConflicts,
     };

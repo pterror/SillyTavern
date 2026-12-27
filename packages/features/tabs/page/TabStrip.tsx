@@ -1,4 +1,4 @@
-import { getOwner, runWithOwner } from 'solid-js';
+import { createEffect, getOwner, runWithOwner } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Avatar, Button, Tabs } from '@st/kit';
 import type { MenuAction, Placement, TabItem, View } from '@st/kit';
@@ -17,7 +17,8 @@ const worded = (said: string): Text => text`${said as Data}`;
 
 /**
  * The kit's `Tabs` for group `group`'s tabs, over `body`, the group's body, which keeps its identity. `animated`: the
- * resolved animated-thumbnails setting. `focused`: the group input goes to.
+ * resolved animated-thumbnails setting. `focused`: the group input goes to. `corner`: an element this strip holds at its
+ * far end for as long as it is given; it is one element, so the strip given it takes it from where it was.
  */
 export function TabStrip(props: {
     model: TabsModel;
@@ -26,6 +27,7 @@ export function TabStrip(props: {
     group: string;
     focused: boolean;
     body: HTMLElement;
+    corner?: HTMLElement | undefined;
 }): JSX.Element {
     const tabs = () => props.model.tabsOf(props.list, props.group);
     const tabOf = (id: string) => props.list.tabs.find((tab) => tab.id === id);
@@ -79,6 +81,14 @@ export function TabStrip(props: {
                 : others.findIndex((each) => each.id === placement.after) + 1;
         return props.model.move(tab, { group: props.group, to: Math.max(to, 0) });
     };
+    const cornerPlace = document.createElement('div');
+    cornerPlace.className = 'strip-corner';
+    createEffect(
+        () => props.corner,
+        (held) => {
+            if (held !== undefined) cornerPlace.append(held);
+        },
+    );
     const on = (run: (tab: Tab) => void) => (id: string) => {
         const tab = tabOf(id);
         if (tab !== undefined) run(tab);
@@ -102,12 +112,15 @@ export function TabStrip(props: {
             onKeep: on((tab) => props.model.keep(tab)),
             onReorder: reorder,
             actions,
-            end: viewOf(Button, {
-                label: worded(props.model.t('New tab')),
-                icon: 'add',
-                iconOnly: true,
-                onPress: () => props.model.newTab(props.group),
-            }),
+            end: [
+                viewOf(Button, {
+                    label: worded(props.model.t('New tab')),
+                    icon: 'add',
+                    iconOnly: true,
+                    onPress: () => props.model.newTab(props.group),
+                }),
+                slotOf(cornerPlace),
+            ],
         }),
     );
 }

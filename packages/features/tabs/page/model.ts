@@ -25,6 +25,19 @@ export type TabAction = { name: string; label: string; run: () => void };
 export const groupsIn = (grid: GridView): GroupView[] =>
     grid.cells.flatMap(({ node }) => (node.type === 'group' ? [node] : groupsIn(node)));
 
+// The group nearest the grid's top right corner that isn't collapsed: cells of upper rows first, and of a row the
+// rightmost first.
+export const topEndGroup = (grid: GridView): GroupView | null => {
+    const cells = [...grid.cells].sort((a, b) =>
+        a.row === b.row ? b.col + b.colSpan - (a.col + a.colSpan) : a.row - b.row,
+    );
+    for (const { node } of cells) {
+        const found = node.type === 'group' ? (node.collapsed ? null : node) : topEndGroup(node);
+        if (found !== null) return found;
+    }
+    return null;
+};
+
 // Root's active tab if it is a layout tab.
 export const shownLayout = (list: ListView): Tab | null => {
     const tab = list.tabs.find((each) => each.id === list.root.active);

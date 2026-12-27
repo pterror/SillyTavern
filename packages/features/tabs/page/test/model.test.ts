@@ -1,8 +1,8 @@
 import { expect, test, vi } from 'vite-plus/test';
 import type { Client } from '@st/page/client';
 import { holdClosing } from '@st/page/closing';
-import type { ListView, Tab } from '../../protocol.ts';
-import { tabsModel } from '../model.ts';
+import type { GridView, GroupView, ListView, Tab } from '../../protocol.ts';
+import { tabsModel, topEndGroup } from '../model.ts';
 
 const tab = (id: string, session: string): Tab => ({
     id,
@@ -44,4 +44,22 @@ test("a tab closes only once what holds its session's closing settles", async ()
     expect(send).not.toHaveBeenCalled();
     write();
     await vi.waitFor(() => expect(send).toHaveBeenCalledWith('tabs.close', { id: 't1' }));
+});
+
+test('the group in the top right corner is the rightmost of the top row that is drawn, inside nested grids too', () => {
+    const group = (id: string, collapsed = false): GroupView => ({
+        type: 'group',
+        id,
+        tabs: [],
+        active: null,
+        collapsed,
+    });
+    const cell = (row: number, col: number, node: GroupView | GridView) => ({ row, col, rowSpan: 1, colSpan: 1, node });
+    const grid = (cells: GridView['cells']): GridView => ({ type: 'grid', rows: [0.5, 0.5], cols: [0.5, 0.5], cells });
+    const inner = grid([cell(1, 0, group('low')), cell(0, 0, group('upper'))]);
+    expect(topEndGroup(grid([cell(0, 0, group('left')), cell(1, 1, group('below')), cell(0, 1, inner)]))?.id).toBe(
+        'upper',
+    );
+    expect(topEndGroup(grid([cell(0, 0, group('left')), cell(0, 1, group('right', true))]))?.id).toBe('left');
+    expect(topEndGroup(grid([cell(0, 0, group('only', true))]))).toBeNull();
 });

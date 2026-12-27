@@ -52,6 +52,7 @@ export type IconName =
     | 'help'
     | 'history'
     | 'image'
+    | 'keys'
     | 'info'
     | 'later'
     | 'layout'

@@ -3,7 +3,7 @@ import type { JSX } from '@solidjs/web';
 import type { Client, PageWindow } from '@st/page/client';
 import type { Axis, GridView, GroupView, ListView, Tab } from '../protocol.ts';
 import type { PageOpener } from './compat.ts';
-import { groupOf, shownGroups, shownLayout } from './model.ts';
+import { groupOf, shownGroups, shownLayout, topEndGroup } from './model.ts';
 import type { TabsModel } from './model.ts';
 import { PageTabs } from './PageTabs.tsx';
 import { TabStrip } from './TabStrip.tsx';
@@ -27,6 +27,8 @@ type Props = {
     chat: () => JSX.Element;
     // Called with the visible tabs whenever they change: each drawn group's active tab.
     inSight: (tabs: readonly Tab[]) => void;
+    // Held at the far end of the strip in the window's top right corner (the palette's field).
+    corner?: HTMLElement | undefined;
 };
 
 // Root's strip over its active tab: a layout tab's grid of groups, or a content tab's body. Each group is a strip over
@@ -76,6 +78,20 @@ export function Layout(props: Props) {
     };
 
     const common = { model: props.model, animated: props.animated };
+    // A top strip holding only one layout tab shows nothing to choose, so it isn't drawn.
+    const soleLayout = (list: ListView) => {
+        const [only, ...rest] = list.root.tabs;
+        return rest.length === 0 && list.tabs.find((tab) => tab.id === only)?.layout != null;
+    };
+    // The group whose strip holds `corner`: the one drawn in the window's top right corner. Null where no strip is
+    // drawn, and `corner` gets a row of its own.
+    const cornerGroup = (list: ListView): string | null => {
+        if (narrow()) return drawn(list)[0]?.id ?? null;
+        if (!soleLayout(list)) return list.root.id;
+        const layout = shownLayout(list);
+        return layout ? (topEndGroup(layout.layout!.grid)?.id ?? null) : null;
+    };
+    const cornerIn = (list: ListView, group: string) => (cornerGroup(list) === group ? props.corner : undefined);
     // Pointer input in an unfocused group activates its tab, focusing the group.
     const focusGroup = (list: ListView, group: GroupView) => {
         if (list.focus !== group.id && group.active !== null)
@@ -122,6 +138,7 @@ export function Layout(props: Props) {
                         group={group.node.id}
                         focused={group.list.focus === group.node.id}
                         body={body}
+                        corner={cornerIn(group.list, group.node.id)}
                     />
                 </div>
             </Show>
@@ -236,11 +253,6 @@ export function Layout(props: Props) {
             </div>
         );
     };
-    // A top strip holding only one layout tab shows nothing to choose, so it isn't drawn.
-    const soleLayout = (list: ListView) => {
-        const [only, ...rest] = list.root.tabs;
-        return rest.length === 0 && list.tabs.find((tab) => tab.id === only)?.layout != null;
-    };
     const RootBody = (root: { list: ListView }) => (
         <Show
             when={shownLayout(root.list)}
@@ -260,7 +272,16 @@ export function Layout(props: Props) {
                 <RootBody list={root.list} />
             </div>
         ) as HTMLElement;
-        return <TabStrip {...common} list={root.list} group={root.list.root.id} focused body={body} />;
+        return (
+            <TabStrip
+                {...common}
+                list={root.list}
+                group={root.list.root.id}
+                focused
+                body={body}
+                corner={cornerIn(root.list, root.list.root.id)}
+            />
+        );
     };
     const Root = (root: { list: ListView }) => (
         <Show when={!soleLayout(root.list)} fallback={<RootBody list={root.list} />}>
@@ -272,6 +293,9 @@ export function Layout(props: Props) {
         <Show when={view()}>
             {(list) => (
                 <>
+                    <Show when={cornerGroup(list()) === null ? props.corner : undefined}>
+                        {(corner) => <div class="layout-corner" ref={(row: HTMLDivElement) => row.append(corner())} />}
+                    </Show>
                     <Show
                         when={!narrow()}
                         fallback={

@@ -135,7 +135,7 @@ test.describe('Hotkeys', () => {
         await page.keyboard.press('Shift+P');
         await page.keyboard.up('Control');
         await expect(overlay(page)).toHaveCount(0);
-        await expect(page.locator('.commandPalette [role=combobox]')).toBeFocused();
+        await expect(page.locator('.commandPaletteField')).toBeFocused();
         await page.keyboard.press('Escape');
         await expect(page.locator('.commandPalette')).toBeHidden();
     });

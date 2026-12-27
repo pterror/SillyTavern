@@ -11,16 +11,25 @@ afterEach(() => {
     document.body.replaceChildren();
 });
 
-function setup() {
+function setup(found?: () => readonly Command[]) {
     const commands = createCommands();
     const surfaces = commandSurfaces({
         commands,
         focusActions: createFocusActions(commands, (text) => text),
         t: (text) => text,
+        ...(found === undefined ? {} : { found }),
     });
+    document.body.append(surfaces.paletteField);
     stops.push(() => surfaces.stop());
     return { commands, surfaces };
 }
+
+const rows = () => [...document.querySelectorAll('[role="option"]')].map((row) => row.textContent);
+const typeIn = (typed: string) => {
+    const field = document.querySelector<HTMLInputElement>('[role="combobox"]')!;
+    field.value = typed;
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+};
 
 const remove: Command = {
     id: 'remove',
@@ -108,23 +117,10 @@ test('evaluates availability once per shortcuts opening', () => {
 });
 
 test('the palette lists what was found once something is typed, as it is at each opening', () => {
-    const commands = createCommands();
     let ran = 0;
     let found = [{ id: 'setting:a', label: 'Chat: Send with Enter', category: 'Chat', run: () => void (ran += 1) }];
-    const surfaces = commandSurfaces({
-        commands,
-        focusActions: createFocusActions(commands, (text) => text),
-        t: (text) => text,
-        found: () => found,
-    });
-    stops.push(() => surfaces.stop());
+    const { commands, surfaces } = setup(() => found);
     stops.push(commands.register([remove]));
-    const rows = () => [...document.querySelectorAll('[role="option"]')].map((row) => row.textContent);
-    const typeIn = (typed: string) => {
-        const field = document.querySelector<HTMLInputElement>('[role="combobox"]')!;
-        field.value = typed;
-        field.dispatchEvent(new InputEvent('input', { bubbles: true }));
-    };
     surfaces.palette.set(true);
     expect(rows()).not.toContain('Chat: Send with Enter');
     typeIn('enter send');
@@ -135,4 +131,95 @@ test('the palette lists what was found once something is typed, as it is at each
     surfaces.palette.set(true);
     typeIn('enter send');
     expect(rows()).toEqual([]);
+});
+
+test('the palette finds a command by an alias after those found by label, and names the alias', () => {
+    const { commands, surfaces } = setup();
+    const stored: Record<string, { aliases?: readonly string[] }> = {};
+    commands.keepBindingsIn({ load: () => stored, save: () => undefined });
+    stops.push(
+        commands.register([
+            { ...remove, id: 'world', label: 'Add World', aliases: ['Lorebook'] },
+            { ...remove, id: 'import', label: 'Import a lorebook' },
+        ]),
+    );
+    commands.aliases.setOwn('import', ['grimoire']);
+    surfaces.palette.set(true);
+    typeIn('lore');
+    expect(rows()).toEqual(['Import a lorebook', 'Add WorldLorebook']);
+    expect(document.querySelector('[role="option"] .command-alias')?.textContent).toBe('Lorebook');
+    typeIn('world');
+    expect(rows()).toEqual(['Add World']);
+    typeIn('grim');
+    expect(rows()).toEqual(['Import a lorebookgrimoire']);
+});
+
+test('the palette opens from its field, under it, and closes when the field loses focus', () => {
+    const { commands, surfaces } = setup();
+    const before = document.createElement('button');
+    document.body.append(before);
+    before.focus();
+    stops.push(commands.register([remove]));
+    const field = surfaces.paletteField;
+    const list = document.querySelector('.commandPalette')!;
+    expect(field.placeholder).toContain('K');
+    expect(list.matches(':popover-open')).toBe(false);
+    field.focus();
+    expect(list.matches(':popover-open')).toBe(true);
+    expect(field.getAttribute('aria-expanded')).toBe('true');
+    expect(rows()).toContain('Remove');
+    before.focus();
+    expect(list.matches(':popover-open')).toBe(false);
+    field.value = 'rem';
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    expect(surfaces.palette.get()).toBe(true);
+    expect(rows()).toEqual(['Remove']);
+});
+
+test('lists the commands of where focus was before the field took it, and gives focus back there', () => {
+    const { commands, surfaces } = setup();
+    const box = document.createElement('textarea');
+    document.body.append(box);
+    let ran = 0;
+    stops.push(
+        commands.register([{ ...remove, id: 'here', label: 'Here', run: () => void (ran += 1) }], { target: box }),
+    );
+    box.focus();
+    surfaces.paletteField.focus();
+    expect(rows()).toContain('Here');
+    expect(rows()).not.toContain('CancelEsc');
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((row) => row.textContent === 'Here')!.click();
+    expect(ran).toBe(1);
+    expect(document.activeElement).toBe(box);
+});
+
+test('the key settings keep the aliases typed for a command, beside its keys', () => {
+    const { commands, surfaces } = setup();
+    let stored: Record<string, { keys?: readonly string[]; aliases?: readonly string[] }> = {};
+    commands.keepBindingsIn({ load: () => stored, save: (next) => void (stored = next) });
+    stops.push(commands.register([{ ...remove, id: 'world', label: 'Add World', aliases: ['Lorebook'], keys: ['a'] }]));
+    const panel = document.createElement('div');
+    document.body.append(panel);
+    stops.push(surfaces.keySettings(panel));
+    const part = () =>
+        [...panel.querySelectorAll('[role="group"] > div')]
+            .find((row) => row.firstElementChild?.textContent === 'Add World')!
+            .querySelector('[data-keybinds="aliases"]')!;
+    expect(part().textContent).toBe('Lorebook');
+    const field = part().querySelector('input')!;
+    field.value = ' grimoire,, book of lore ';
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(stored).toEqual({ world: { aliases: ['grimoire', 'book of lore'] } });
+    expect(part().querySelector('input')!.value).toBe('grimoire, book of lore');
+    expect(commands.all().find((command) => command.id === 'world')?.aliases).toEqual([
+        'Lorebook',
+        'grimoire',
+        'book of lore',
+    ]);
+    // A change of keys writes the command's override whole; the aliases stay.
+    commands.overrides.set({ world: { keys: ['b'] } });
+    expect(stored).toEqual({ world: { keys: ['b'], aliases: ['grimoire', 'book of lore'] } });
+    commands.overrides.set({});
+    expect(stored).toEqual({ world: { aliases: ['grimoire', 'book of lore'] } });
+    expect(commands.overrides.get()).toEqual({});
 });

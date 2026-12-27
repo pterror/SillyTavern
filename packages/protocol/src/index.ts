@@ -106,6 +106,9 @@ export const chatName = ({ name, people }: Pick<Chat, 'name' | 'people'>): Data 
 // act for (the last chat tab the user was in, or the page's target).
 export type PageSpec = { id: string; actsOnChat: boolean };
 
+// The page of each command's keys and aliases. It belongs to no feature: the page draws it from its command registry.
+export const KEYS_PAGE: PageSpec = { id: 'keys', actsOnChat: false };
+
 export const viewActions = {
     'view.open': v.object({ key: v.string() }),
     'view.close': v.object({ key: v.string() }),

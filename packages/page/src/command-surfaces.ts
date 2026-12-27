@@ -2,9 +2,6 @@ import { bindingParts } from '@pterror/interact-keybinds/binding-parts';
 import { bound } from '@pterror/interact-keybinds/bound';
 import { keybinds } from '@pterror/interact-keybinds/keybinds';
 import { modifierOpens } from '@pterror/interact-keybinds/modifier-opens';
-import { rebindKeys, rebindMouse } from '@pterror/interact-keybinds/rebind-inputs';
-import { settings } from '@pterror/interact-keybinds-settings/settings';
-import type { Input } from '@pterror/interact-keybinds-settings/settings';
 import { categoryHeaders } from '@pterror/interact-list/category-headers';
 import { dismiss } from '@pterror/interact-list/dismiss';
 import { groupMount } from '@pterror/interact-list/group-mount';
@@ -15,11 +12,12 @@ import { render } from '@pterror/interact-list/render';
 import { cheatsheetKeys } from '@pterror/interact-menus/cheatsheet-keys';
 import { commandRow } from '@pterror/interact-menus/command-row';
 import { contextMenu } from '@pterror/interact-menus/context-menu';
-import { palette } from '@pterror/interact-menus/palette';
 import type { Command, Commands } from './commands.ts';
 import type { FocusActions } from './focus-actions.ts';
+import { keySettingsIn } from './key-settings.ts';
 import { keyStrings } from './key-strings.ts';
 import type { Strings } from './key-strings.ts';
+import { paletteAt } from './palette.ts';
 
 export type Anchor = { getBoundingClientRect(): { left: number; top: number; right: number; bottom: number } };
 
@@ -109,41 +107,6 @@ function cheatsheetOver(
     };
 }
 
-/**
- * keybinds' settings panel for non-hidden commands. Rebuilt when the schema changes, not on override changes.
- * Commands are paused while a binding is recorded.
- */
-function keySettingsIn(commands: Commands, element: HTMLElement, strings: Strings): () => void {
-    const recorded = (input: Input): Input => ({
-        ...input,
-        record: (options) => {
-            const resume = commands.pause();
-            const stop = input.record(options);
-            return () => {
-                stop();
-                resume();
-            };
-        },
-    });
-    const inputs = [recorded(rebindKeys({ strings })), recorded(rebindMouse({ strings }))];
-    let appliedSchema = '';
-    let stop: () => void = () => undefined;
-    const make = () => {
-        const schema = commands.schema();
-        const now = JSON.stringify(schema);
-        if (now === appliedSchema) return;
-        appliedSchema = now;
-        stop();
-        stop = settings({ element, inputs, overrides: commands.overrides, schema, strings });
-    };
-    make();
-    const stopWatching = commands.watch(make);
-    return () => {
-        stopWatching();
-        stop();
-    };
-}
-
 // `command-group-start` draws a rule above the first item of a menu group.
 function drawRow(element: Element, command: Command, startsGroup: boolean) {
     element.setAttribute('class', [command.className ?? '', startsGroup ? 'command-group-start' : ''].join(' ').trim());
@@ -163,31 +126,35 @@ export function commandSurfaces({ commands, focusActions, t, found = () => [] }:
     const strings = keyStrings(t);
     let groupStarts = new Set<string>();
     const paletteElement = surface('commandPalette');
-    let onlyFound: ReadonlySet<string> = new Set();
-    const commandPalette = palette<Command>({
+    let onlyFound: ReadonlySet<Command> = new Set();
+    const commandPalette = paletteAt<Command>({
         hoverDelay: 0,
-        commands: () => {
+        commands: (from) => {
             const more = found();
-            onlyFound = new Set(more.map((command) => command.id));
+            onlyFound = new Set(more);
             return [
-                ...commands.available().filter((command) => command.id !== 'palette.open' && command.hidden !== true),
+                ...commands
+                    .available(from)
+                    .filter((command) => command.id !== 'palette.open' && command.hidden !== true),
                 ...more,
             ];
         },
-        matches: (command, typed) => {
-            const words = typed.trim().toLocaleLowerCase();
-            if (words === '') return !onlyFound.has(command.id);
-            const label = command.label.toLocaleLowerCase();
-            return words.split(/\s+/u).every((word) => label.includes(word));
-        },
+        untilTyped: (command) => onlyFound.has(command),
         describe: partsOf(strings),
         decorate: (command, row) => {
             drawRow(row, command, false);
         },
         element: paletteElement,
-        strings,
+        label: t('Command palette'),
     });
-    commandPalette.field.classList.add('text_pole');
+    commandPalette.field.classList.add('text_pole', 'commandPaletteField');
+    // The key that opens the palette, as bound now.
+    const hint = () => {
+        const keys = commands.displayedKeys('palette.open');
+        commandPalette.field.placeholder =
+            keys === undefined ? t('Find a command') : t('Find a command (${0})').replace('${0}', keys);
+    };
+    const stopHint = commands.watch(hint);
     const menuElement = surface('commandMenu');
     const menu = contextMenu<Command>({
         element: menuElement,
@@ -202,13 +169,9 @@ export function commandSurfaces({ commands, focusActions, t, found = () => [] }:
         keybinds(commandPalette.keys, { target: commandPalette.field }),
         keybinds(menu.keys, { target: menuElement }),
     ];
-    // Handle Escape here so it doesn't also reach handlers underneath (closing a drawer)
+    // Handle Escape here so it doesn't also reach handlers underneath (closing a drawer). The palette's own is among its
+    // keys, bound on its field.
     const stopCancels = [
-        focusActions.attach(paletteElement, {
-            cancel: () => {
-                commandPalette.open.set(false);
-            },
-        }),
         focusActions.attach(menuElement, {
             cancel: () => {
                 menu.close();
@@ -273,6 +236,11 @@ export function commandSurfaces({ commands, focusActions, t, found = () => [] }:
 
     return {
         palette: commandPalette.open,
+        /**
+         * The palette's field, for the app to place where it is always in sight; the list opens under it. Its
+         * placeholder names the key that opens the palette.
+         */
+        paletteField: commandPalette.field,
         /** Opens below `anchor`; does nothing if `list` is empty */
         openMenu: (anchor: Anchor, list: readonly Command[], starts: ReadonlySet<string> = new Set()) => {
             groupStarts = new Set(starts);
@@ -288,12 +256,13 @@ export function commandSurfaces({ commands, focusActions, t, found = () => [] }:
                 placed.map(({ command }) => command),
             );
         },
-        /** Returns a function that removes the panel */
-        keySettings: (element: HTMLElement) => keySettingsIn(commands, element, strings),
+        /** Draws the keys and aliases of each command in `element`. Returns a function that removes them */
+        keySettings: (element: HTMLElement) => keySettingsIn(commands, element, { ...strings, aliases: t('Aliases') }),
         stop() {
             for (const stopCancel of stopCancels) stopCancel();
             for (const stopKeys of stopSurfaceKeys) stopKeys();
             stopCommands();
+            stopHint();
             stopClose();
             stopTrigger();
             stopSheet();

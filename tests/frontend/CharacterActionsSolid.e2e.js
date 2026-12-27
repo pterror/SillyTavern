@@ -55,7 +55,7 @@ test('the palette\'s Favorite acts on the selection of the visible tab only', as
 
     await page.keyboard.press('ControlOrMeta+k');
     const palette = page.locator('.commandPalette');
-    await expect(palette.locator('[role=combobox]')).toBeFocused();
+    await expect(page.locator('.commandPaletteField')).toBeFocused();
     await page.keyboard.type('Favorite');
     await expect(palette.locator('[role=option]').first()).toContainText('Favorite');
     await page.keyboard.press('Enter');

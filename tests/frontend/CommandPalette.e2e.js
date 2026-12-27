@@ -21,7 +21,7 @@ test.describe('commands', () => {
         const palette = page.locator('.commandPalette');
         await expect(palette).toBeVisible();
         expect(await palette.evaluate(element => element.matches(':popover-open'))).toBe(true);
-        await expect(palette.locator('[role=combobox]')).toBeFocused();
+        await expect(page.locator('.commandPaletteField')).toBeFocused();
         await page.keyboard.type('edit last');
         await expect(palette.locator('[role=option]').first()).toContainText('Edit Last Message');
         await page.keyboard.press('Enter');
@@ -36,7 +36,7 @@ test.describe('commands', () => {
         await openChat(page);
         await chatBox(page).click();
         await page.keyboard.press(`${MOD}+Shift+p`);
-        await expect(page.locator('.commandPalette [role=combobox]')).toBeFocused();
+        await expect(page.locator('.commandPaletteField')).toBeFocused();
         await page.keyboard.press('Escape');
         await expect(page.locator('.commandPalette')).toBeHidden();
         await expect(chatBox(page)).toBeFocused();
@@ -47,7 +47,7 @@ test.describe('commands', () => {
         await page.locator('#user-settings-button .drawer-toggle').click();
         await expect(page.locator('#user-settings-block')).toHaveClass(/openDrawer/);
         await page.keyboard.press(`${MOD}+k`);
-        await expect(page.locator('.commandPalette [role=combobox]')).toBeFocused();
+        await expect(page.locator('.commandPaletteField')).toBeFocused();
         await page.keyboard.press('Escape');
         await expect(page.locator('.commandPalette')).toBeHidden();
         await expect(page.locator('#user-settings-block')).toHaveClass(/openDrawer/);
@@ -102,6 +102,71 @@ test.describe('commands', () => {
         await closeKeySettings();
         await page.keyboard.press(`${MOD}+Shift+y`);
         await expect(cheatsheet).toHaveCount(0);
+    });
+
+    test('.commandPaletteField is in the tab strip, opens on a click and finds by an alias', async ({ page }) => {
+        await openChat(page);
+        const field = page.locator('#tab_strip .commandPaletteField');
+        await expect(field).toBeVisible();
+        await expect(field).toHaveAttribute('placeholder', /K\)$/);
+        const palette = page.locator('.commandPalette');
+        await expect(palette).toBeHidden();
+        await field.click();
+        await expect(palette).toBeVisible();
+        await page.keyboard.type('lorebooks');
+        const first = palette.locator('[role=option]').first();
+        await expect(first).toContainText('Worlds');
+        await expect(first.locator('.command-alias')).toHaveText('Lorebooks');
+        // A label is found before an alias, and names none.
+        await field.fill('world');
+        await expect(first).toContainText('Add World');
+        await expect(first.locator('.command-alias')).toHaveCount(0);
+        await field.fill('/regen');
+        await expect(first).toContainText('Regenerate');
+        await expect(first.locator('.command-alias')).toHaveText('/regenerate');
+        await page.keyboard.press('Escape');
+        await expect(palette).toBeHidden();
+        await expect(field).toHaveValue('');
+        await expect(field).not.toBeFocused();
+    });
+
+    test('.keys-page keeps the aliases typed for a command, beside its keys', async ({ page }) => {
+        await openChat(page);
+        const kept = () => page.evaluate(async () => (await import('/scripts/power-user.js')).power_user.keybindings);
+        const palette = page.locator('.commandPalette');
+        await page.keyboard.press(`${MOD}+k`);
+        await page.keyboard.type('hotkeys');
+        await palette.locator('[role=option]', { hasText: /^Keyboard ShortcutsHotkeys$/ }).click();
+        const keys = page.locator('.page-tab:not([hidden]) .keys-page');
+        await expect(keys).toBeVisible();
+        const rowOf = (/** @type {string} */ label) => keys.locator('[role=group] > div', { has: page.locator(`xpath=span[1][normalize-space()="${label}"]`) });
+        await expect(rowOf('Regenerate Last Reply').locator('[data-keybinds=aliases] small')).toHaveText('/regenerate, /regen, Reroll');
+        const row = rowOf('New tab');
+        const aliases = row.locator('[data-keybinds=aliases] input');
+        await aliases.fill('fresh tab, blank');
+        await aliases.press('Enter');
+        expect(await kept()).toEqual({ 'tab.new': { aliases: ['fresh tab', 'blank'] } });
+        await expect(aliases).toBeFocused();
+
+        await page.keyboard.press(`${MOD}+k`);
+        await page.keyboard.type('blank');
+        const first = palette.locator('[role=option]').first();
+        await expect(first).toContainText('New tab');
+        await expect(first.locator('.command-alias')).toHaveText('blank');
+        await page.keyboard.press('Escape');
+        await expect(aliases).toBeFocused();
+
+        // A change of the command's keys leaves its aliases.
+        await row.locator('[data-keybinds=add]', { hasText: 'Key' }).click();
+        await page.keyboard.press(`${MOD}+Shift+y`);
+        await expect(row.locator('[data-keybinds=keys]')).toHaveCount(2);
+        expect(await kept()).toEqual({ 'tab.new': { keys: ['alt+n', '$mod+shift+y'], aliases: ['fresh tab', 'blank'] } });
+        await row.locator('[data-keybinds=reset]').click();
+        expect(await kept()).toEqual({ 'tab.new': { aliases: ['fresh tab', 'blank'] } });
+        await expect(aliases).toHaveValue('fresh tab, blank');
+        await aliases.fill('');
+        await aliases.press('Enter');
+        expect(await kept()).toEqual({});
     });
 
     /**

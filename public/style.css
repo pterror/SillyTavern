@@ -1300,14 +1300,8 @@ input[type="range"].macro-colors-hue {
     padding: 6px;
 }
 
-.commandPalette [role="combobox"] {
-    width: 100%;
-    margin: 0 0 6px;
-}
-
-/* Fixed height so filtering doesn't move the input */
 .commandPalette [role="listbox"] {
-    height: min(60vh, 24em);
+    max-height: min(60vh, 24em);
     overflow-y: auto;
 }
 
@@ -1351,6 +1345,12 @@ input[type="range"].macro-colors-hue {
 .commandPalette .command-icon + span,
 .commandMenu .command-icon + span {
     flex: 1;
+}
+
+/* The alias a row was found by, after its label */
+.commandPalette .command-alias {
+    margin-inline-start: 0.75em;
+    opacity: 0.6;
 }
 
 .commandPalette .command-icon,
@@ -1454,6 +1454,13 @@ input[type="range"].macro-colors-hue {
     font-size: var(--mainFontSize);
 }
 
+/* As a page of its own (the "Keyboard Shortcuts" tab) */
+.keys-page {
+    width: min(100%, 70em);
+    margin-inline: auto;
+    padding: 10px 16px;
+}
+
 /* Overrides .menu_button's size, which is defined later in this file */
 .keyBindings button[data-keybinds] {
     width: auto;
@@ -1542,6 +1549,28 @@ input[type="range"].macro-colors-hue {
 
 .keyBindings kbd {
     font-size: 0.9em;
+}
+
+/* A command's aliases, at the row's far end: its own, then the field for the user's */
+.keyBindings [data-keybinds="aliases"] {
+    display: flex;
+    flex: 0 1 24em;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-inline-start: auto;
+}
+
+.keyBindings [data-keybinds="aliases"] > small {
+    opacity: 0.6;
+    text-align: end;
+}
+
+.keyBindings [data-keybinds="aliases"] > input {
+    flex: 0 0 11em;
+    width: 11em;
+    margin: 0;
+    padding-block: 2px;
 }
 
 .keyBindings [data-keybinds="prompt"],

@@ -301,6 +301,7 @@ export function chatCommands(options: {
         label: t(action.name ?? action.label),
         category: t(action.about === 'chat' ? text`Messages` : text`Message`),
         icon: iconClass(action.icon),
+        ...(action.commands === undefined ? {} : { aliases: action.commands.map((name) => `/${name}`) }),
         ...(action.keys === undefined ? {} : { keys: action.keys, typing: true }),
         when: () => {
             const page = active();

@@ -13,7 +13,9 @@ import { KitProvider, iconClass, toElement, viewOf } from '@st/kit/host';
 import type { View } from '@st/kit';
 import { KitRoot, editorOf, kitOf } from './kit-root.tsx';
 import { settingFinder } from './setting-finder.ts';
+import { upstreamWords } from './upstream-words.ts';
 import { PAGE as PRESETS_PAGE } from '@st/presets/protocol';
+import { KEYS_PAGE } from '@st/protocol';
 import type { ViewPush } from '@st/protocol';
 
 export type { ViewPush } from '@st/protocol';
@@ -220,7 +222,8 @@ export function start({ session, notices, translation, placeNotices }: Connected
     });
     // Like the character list, images follow the animated-thumbnails setting as resolved for old code's tab.
     const backgrounds = backgroundsCompat(client);
-    const commands = createCommands();
+    const words = upstreamWords(t);
+    const commands = createCommands({ aliasesOf: words.ofCommand });
     const settings = client.view<SettingsView>(SETTINGS_VIEW);
     const sendsOnEnter = () => {
         const choice = untrack(() => appearance.inWindow('send_on_enter'));
@@ -238,6 +241,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
             client,
             editorOf,
             t,
+            words,
             open: (page, setting) =>
                 void tabs.openPageFromShown(page).then((opened) => {
                     if ('error' in opened) notices.failed(opened.error);
@@ -655,6 +659,17 @@ export function start({ session, notices, translation, placeNotices }: Connected
         body: () => toElement(viewOf(Help, {})),
     };
 
+    pages[KEYS_PAGE.id] = {
+        label: t('Keyboard Shortcuts'),
+        icon: 'keys',
+        body: () => (
+            <div
+                class="keys-page keyBindings"
+                ref={(panel: HTMLDivElement) => onCleanup(surfaces.keySettings(panel))}
+            />
+        ),
+    };
+
     const opening = chatOpening({
         home: pageWindow.home,
         client,
@@ -837,6 +852,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
                     launcher={(from) => toElement(launcher(from))}
                     chat={() => <InTab page={() => <ChatTab />} />}
                     drawn={appearance.dress}
+                    corner={surfaces.paletteField}
                     inSight={(shown) =>
                         tabDialogs.inSight(
                             new Set(shown.flatMap((tab) => (tab.kind === 'chat' ? [tab.id, oldDialogs] : [tab.id]))),
