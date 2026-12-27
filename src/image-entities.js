@@ -146,22 +146,6 @@ export function userImageKey(relative) {
 /**
  * @param {LibraryEngine} lib
  * @param {number} type
- * @param {string} key
- * @param {import('./thumbnail-urls.js').Crop | null} crop
- */
-export function setImageCrop(lib, type, key, crop) {
-    return lib.serialized(type, key, async () => {
-        const stored = await lib.entity(type, key);
-        if (!stored) return false;
-        const records = valueRecords(stored.id, stored, { [CROP_FIELD]: normalizeCrop(crop) });
-        if (records.length) await lib.store.commit(records);
-        return true;
-    });
-}
-
-/**
- * @param {LibraryEngine} lib
- * @param {number} type
  * @param {string[]} keys
  * @param {import('./thumbnail-urls.js').ThumbnailKind} kind
  * @returns {Promise<Map<string, import('./thumbnail-urls.js').Thumbnails>>}

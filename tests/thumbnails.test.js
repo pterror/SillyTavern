@@ -135,7 +135,6 @@ beforeAll(async () => {
     app.use('/api/chats', (await import('../src/endpoints/chats.js')).router);
     app.use('/thumbnail', thumbnails.router);
     app.use('/api/characters', (await import('../src/endpoints/characters.js')).router);
-    app.use('/api/images', (await import('../src/endpoints/images.js')).router);
     app.use('/user/images', (req, res, next) => express.static(user.directories.userImages)(req, res, next));
     server = app.listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
@@ -420,33 +419,25 @@ describe('characters without an avatar', () => {
     });
 });
 
-describe('/api/images', () => {
-    test.each(['Alice #1', '100%23 # literal', 'spaces and ünicode'])('upload keeps folder name %s', async folder => {
-        const saved = await (await post('/api/images/upload', { image: png.toString('base64'), format: 'png', ch_name: folder, filename: 'bg%23#1' })).json();
+describe('saveUserImageFile', () => {
+    test.each(['Alice #1', '100%23 # literal', 'spaces and ünicode'])('keeps folder name %s', async folder => {
+        const { saveUserImageFile } = await import('../src/endpoints/images.js');
+        const saved = await saveUserImageFile(user.directories, user.store.lib, { buffer: png, format: 'png', subFolder: folder, filename: 'bg%23#1' });
         const rawKey = `user/images/${folder}/bg%23#1.png`;
         expect(saved.path).toBe('/' + rawKey.split('/').map(encodeURIComponent).join('/'));
         expect((await get(saved.path)).bytes.equals(png)).toBe(true);
         expect((await user.store.lib.ids(codes.TYPE.userImage, [rawKey]))[0]).not.toBeNull();
     });
 
-    test('upload creates a userImage entity', async () => {
-        const saved = await (await post('/api/images/upload', { image: png.toString('base64'), format: 'png', ch_name: 'Alice', filename: 'bg' })).json();
+    test('creates a userImage entity', async () => {
+        const { saveUserImageFile } = await import('../src/endpoints/images.js');
+        const saved = await saveUserImageFile(user.directories, user.store.lib, { buffer: png, format: 'png', subFolder: 'Alice', filename: 'bg' });
         expect(saved.path).toBe('/user/images/Alice/bg.png');
-        expect(saved.thumbnail).toBe(urls.stillUrl(identity.stillHash(png), 'avatar'));
+        expect(urls.thumbnailsFor(/** @type {any} */ (saved.metadata), 'avatar', null).thumbnail).toBe(urls.stillUrl(identity.stillHash(png), 'avatar'));
         const bgThumbnails = await images.imageThumbnails(user.store.lib, codes.TYPE.userImage, [images.userImageKey(saved.path)], 'bg');
         const tile = /** @type {string} */ (bgThumbnails.get('user/images/Alice/bg.png')?.thumbnail);
         expect(tile).toBe(urls.stillUrl(identity.stillHash(png), 'bg'));
         expect((await get(tile)).status).toBe(200);
     });
 
-    test('crop and get-crop set and read an upload crop', async () => {
-        const saved = await (await post('/api/images/upload', { image: png.toString('base64'), format: 'png', ch_name: '7', filename: 'group' })).json();
-        expect(await (await post('/api/images/get-crop', { path: saved.path })).json()).toEqual({ crop: null });
-        const crop = { x: 10, y: 10, width: 100, height: 150 };
-        const cropped = await (await post('/api/images/crop', { path: saved.path, crop })).json();
-        expect(cropped.thumbnail).toBe(urls.stillUrl(identity.stillHash(png), 'avatar', crop));
-        expect(await (await post('/api/images/get-crop', { path: saved.path })).json()).toEqual({ crop });
-        expect((await get(cropped.thumbnail)).status).toBe(200);
-        expect((await post('/api/images/crop', { path: '../escape.png', crop })).status).toBe(400);
-    });
 });

@@ -1,10 +1,5 @@
-import express from 'express';
-import { connectionSecret } from './secrets.js';
-import { connectionOfRequest } from '../settings-reads.js';
-import { carriedSettings } from './settings.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
 
-export const router = express.Router();
 const API_NANOGPT = 'https://nano-gpt.com/api';
 
 /**
@@ -96,23 +91,6 @@ export async function nanoGptCredits(key) {
     return result;
 }
 
-router.post('/credits', carriedSettings('credits weren\'t checked'), async (req, res) => {
-    try {
-        const key = connectionSecret(req.user.directories, (await connectionOfRequest(req)).secret);
-
-        if (!key) {
-            console.warn('NanoGPT API key not found');
-            return res.sendStatus(400);
-        }
-
-        const result = await nanoGptCredits(key);
-        return result === null ? res.sendStatus(500) : res.json(result);
-    } catch (error) {
-        console.error(error);
-        return res.sendStatus(500);
-    }
-});
-
 /**
  * Whether NanoGPT lets a request choose `model`'s provider, and the ids of its available providers.
  * @param {string} model
@@ -142,18 +120,3 @@ export async function nanoGptModelProviders(model) {
         providers,
     };
 }
-
-router.post('/models/providers', async (req, res) => {
-    try {
-        const { model } = req.body;
-
-        if (!model) {
-            return res.status(400).json({ supportsProviderSelection: false, providers: [] });
-        }
-
-        return res.json(await nanoGptModelProviders(model));
-    } catch (error) {
-        console.error(error);
-        return res.sendStatus(500);
-    }
-});

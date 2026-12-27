@@ -579,26 +579,6 @@ export function readSecretState(directories) {
     }
     return result;
 }
-
-/**
- * Reads each key's newest secret from the secrets file
- * @param {import('../users.js').UserDirectoryList} directories User directories
- * @returns {Record<string, string>} Secrets
- */
-export function getAllSecrets(directories) {
-    const secrets = new SecretManager(directories).getAllSecrets();
-    const result = /** @type {Record<string, string>} */ ({});
-    for (const [key, values] of Object.entries(secrets)) {
-        // Skip migration marker
-        if (key === SECRET_KEYS._MIGRATED) {
-            continue;
-        }
-        if (Array.isArray(values) && values.length > 0) {
-            result[key] = values[values.length - 1].value;
-        }
-    }
-    return result;
-}
 //#endregion
 
 /**
@@ -644,90 +624,6 @@ router.post('/read', (request, response) => {
     } catch (error) {
         console.error('Error reading secret state:', error);
         return response.send({});
-    }
-});
-
-router.post('/view', (request, response) => {
-    try {
-        if (!allowKeysExposure) {
-            console.error('secrets.json could not be viewed unless allowKeysExposure in config.yaml is set to true');
-            return response.sendStatus(403);
-        }
-
-        const secrets = getAllSecrets(request.user.directories);
-
-        if (!secrets) {
-            return response.sendStatus(404);
-        }
-
-        return response.send(secrets);
-    } catch (error) {
-        console.error('Error viewing secrets:', error);
-        return response.sendStatus(500);
-    }
-});
-
-router.post('/find', (request, response) => {
-    try {
-        const { key, id } = request.body;
-
-        if (!key) {
-            return response.status(400).send('Key is required');
-        }
-
-        if (!allowKeysExposure && !EXPORTABLE_KEYS.includes(key)) {
-            console.error('Cannot fetch secrets unless allowKeysExposure in config.yaml is set to true');
-            return response.sendStatus(403);
-        }
-
-        const manager = new SecretManager(request.user.directories);
-        const state = manager.getSecretState();
-
-        if (!state[key]) {
-            return response.sendStatus(404);
-        }
-
-        const secretValue = manager.readSecret(key, id);
-        return response.send({ value: secretValue });
-    } catch (error) {
-        console.error('Error finding secret:', error);
-        return response.sendStatus(500);
-    }
-});
-
-router.post('/delete', (request, response) => {
-    try {
-        const { key, id } = request.body;
-
-        if (!key) {
-            return response.status(400).send('Key and ID are required');
-        }
-
-        const manager = new SecretManager(request.user.directories);
-        manager.deleteSecret(key, id);
-
-        return response.sendStatus(204);
-    } catch (error) {
-        console.error('Error deleting secret:', error);
-        return response.sendStatus(500);
-    }
-});
-
-router.post('/rename', (request, response) => {
-    try {
-        const { key, id, label } = request.body;
-
-        if (!key || !id || !label) {
-            return response.status(400).send('Key, ID, and label are required');
-        }
-
-        const manager = new SecretManager(request.user.directories);
-        manager.renameSecret(key, id, label);
-
-        return response.sendStatus(204);
-    } catch (error) {
-        console.error('Error renaming secret:', error);
-        return response.sendStatus(500);
     }
 });
 

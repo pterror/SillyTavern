@@ -1,5 +1,4 @@
-import express from 'express';
-import { getVersion, delay, Cache, tryParse } from '../util.js';
+import { getVersion, delay, Cache } from '../util.js';
 import { promptFailure } from '../damaged.js';
 import { connectionSecret } from './secrets.js';
 import { buildRawActionKoboldRequest } from './backends/kobold.js';
@@ -22,12 +21,11 @@ import {
     writeStoredMessagesFrame,
 } from './backends/llamacpp-compact-stream.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
-import { sendReply, statusReply } from '../status-reply.js';
+import { statusReply } from '../status-reply.js';
 
 const ANONYMOUS_KEY = '0000000000';
 const HORDE_TEXT_MODEL_METADATA_URL = 'https://raw.githubusercontent.com/db0/AI-Horde-text-model-reference/main/db.json';
 const cache = new Cache(60 * 1000);
-export const router = express.Router();
 
 const HORDE_MAX_RETRIES_DEFAULT = 480;
 const HORDE_POLL_INTERVAL_MS_DEFAULT = 2500;
@@ -80,45 +78,6 @@ async function getClientAgent() {
     const version = await getVersion();
     return version?.agent || 'SillyTavern:UNKNOWN:Cohee#1207';
 }
-
-/**
- * @param {string} route AI Horde API path, starting with `/`
- * @param {Record<string, string>} [headers]
- * @returns {Promise<any>} parsed JSON response
- */
-async function hordeApi(route, headers = {}) {
-    const response = await fetchOutgoing(`https://aihorde.net/api/v2${route}`, {
-        headers: { 'Client-Agent': await getClientAgent(), ...headers },
-    });
-    if (!response.ok) {
-        const body = tryParse(await response.text());
-        throw new Error(`AI Horde answered ${response.status}: ${body?.message ?? response.statusText}`);
-    }
-    return response.json();
-}
-
-router.post('/text-workers', async (request, response) => {
-    try {
-        const cachedWorkers = cache.get('workers');
-
-        if (cachedWorkers && !request.body.force) {
-            return response.send(cachedWorkers);
-        }
-
-        const agent = await getClientAgent();
-        const fetchResult = await fetchOutgoing('https://aihorde.net/api/v2/workers?type=text', {
-            headers: {
-                'Client-Agent': agent,
-            },
-        });
-        const data = await fetchResult.json();
-        cache.set('workers', data);
-        return response.send(data);
-    } catch (error) {
-        console.error(error);
-        response.sendStatus(500);
-    }
-});
 
 async function getHordeTextModelMetadata() {
     const response = await fetchOutgoing(HORDE_TEXT_MODEL_METADATA_URL);
@@ -184,10 +143,8 @@ export async function hordeTextModels(force) {
     }
 }
 
-router.post('/text-models', async (request, response) => sendReply(response, await hordeTextModels(Boolean(request.body?.force))));
-
 /**
- * AI Horde status check: whether the Horde answers, as the status route says it.
+ * AI Horde status check: whether the Horde answers.
  * @returns {Promise<import('../status-reply.js').StatusReply>}
  */
 export async function hordeStatus() {
@@ -206,8 +163,6 @@ export async function hordeStatus() {
         return response.sendStatus(500).reply;
     }
 }
-
-router.post('/status', async (_, response) => sendReply(response, await hordeStatus()));
 
 /**
  * Stops polling a Horde job and cancels it on the Horde.
@@ -423,22 +378,4 @@ export const generateHorde = withGenerationStop(async (request, response) => {
     }
 
     return streamHordeGeneration({ response, jobId: submitData.id, agent, rawActionPersist, warnings });
-});
-
-
-router.post('/user-info', async (request, response) => {
-    const api_key_horde = connectionSecret(request.user.directories, chosenSecretFor(request.user.directories, await settingsContextOf(request.user.directories, { request })));
-
-    if (!api_key_horde) {
-        return response.send({ anonymous: true });
-    }
-
-    try {
-        const sharedKey = await hordeApi(`/sharedkeys/${encodeURIComponent(api_key_horde)}`).catch(() => null);
-        const user = await hordeApi('/find_user', { apikey: api_key_horde });
-        return response.send({ user, sharedKey, anonymous: false });
-    } catch (error) {
-        console.error('Could not load the AI Horde user:', error);
-        return response.status(502).send({ error: { message: error.message } });
-    }
 });

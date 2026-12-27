@@ -109,7 +109,6 @@ console.log('tokenizer-resolve.test.js: encodeWithTokenizerType stub-dispatch as
 
 const http = await import('node:http');
 const fs = await import('node:fs');
-const express = (await import('express')).default;
 
 const {
     resolveTokenizer,
@@ -423,28 +422,19 @@ await check('an unrecognized api, or textgen with nothing set -> estimate', asyn
     }
 });
 
-await check('textgen /status on OOBA remembers encode support; resolving then probes nothing', async () => {
-    const { router } = await import('./endpoints/backends/text-completions.js');
+await check('textgen status check on OOBA remembers encode support; resolving then probes nothing', async () => {
+    const { textCompletionStatus } = await import('./endpoints/backends/text-completions.js');
+    const { reachedConnectionFor } = await import('./settings-reads.js');
     const ooba = await startFakeBackend({
         '/v1/models': json({ data: [{ id: 'gemma-2-9b-it' }] }),
         '/v1/internal/model/info': json({ model_name: 'gemma-2-9b-it' }),
     });
-    const app = express();
-    app.use(express.json());
-    app.use((req, _res, next) => { req.user = { directories }; next(); });
-    app.use('/', router);
-    const st = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => st.once('listening', resolve));
     try {
         writeSettingsKeys(directories, { main_api: 'textgenerationwebui', 'textgenerationwebui_settings.type': TEXTGEN_TYPES.OOBA, 'textgenerationwebui_settings.server_urls': { [TEXTGEN_TYPES.OOBA]: ooba.url.replace('127.0.0.1', 'localhost') + '/v1' } });
-        const res = await fetch(`http://127.0.0.1:${st.address().port}/status`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none' },
-            body: '{}',
-        });
+        const res = await textCompletionStatus(directories, await reachedConnectionFor(directories, {}));
         assert.equal(res.status, 200);
-        assert.equal(res.headers.get('x-supports-tokenization'), 'true');
-        const body = await res.json();
+        assert.equal(res.headers['x-supports-tokenization'], 'true');
+        const body = res.body;
         assert.equal(body.result, 'gemma-2-9b-it');
         assert.deepEqual(body.data, [{ id: 'gemma-2-9b-it' }]);
         assert.equal(backendStatus.recallRemoteTokenization(TEXTGEN, TEXTGEN_TYPES.OOBA, ooba.url), true, 'remembered under cleaned url');
@@ -456,7 +446,6 @@ await check('textgen /status on OOBA remembers encode support; resolving then pr
         assert.equal(resolved.kind, 'remote');
         assert.deepEqual(ooba.paths, [], 'remembered answer used, no probe');
     } finally {
-        st.close();
         ooba.server.close();
     }
 });
@@ -497,28 +486,19 @@ await check('OOBA that looks like LM Studio has no encode endpoint', async () =>
     }
 });
 
-await check('kobold /status remembers can_use_tokenization from the KoboldCpp version /extra/version reports', async () => {
-    const { router } = await import('./endpoints/backends/kobold.js');
+await check('kobold status check remembers can_use_tokenization from the KoboldCpp version /extra/version reports', async () => {
+    const { koboldStatus } = await import('./endpoints/backends/kobold.js');
+    const { connectionFor } = await import('./connection.js');
     const kcpp = await startFakeBackend({
         '/api/v1/info/version': json({ result: '1.2.5' }),
         '/api/extra/version': json({ result: 'KoboldCpp', version: '1.70' }),
         '/api/v1/model': json({ result: 'koboldcpp/gemma-2-9b-it' }),
     });
-    const app = express();
-    app.use(express.json());
-    app.use((req, _res, next) => { req.user = { directories }; next(); });
-    app.use('/', router);
-    const st = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => st.once('listening', resolve));
     try {
         writeSettingsKeys(directories, { main_api: 'kobold', 'kai_settings.api_server': `${kcpp.url}/api` });
-        const res = await fetch(`http://127.0.0.1:${st.address().port}/status`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none' },
-            body: '{}',
-        });
+        const res = await koboldStatus(connectionFor(directories, {}));
         assert.equal(res.status, 200);
-        const body = await res.json();
+        const body = res.body;
         assert.deepEqual(body, { koboldUnitedVersion: '1.2.5', koboldCppVersion: '1.70', model: 'koboldcpp/gemma-2-9b-it' });
         assert.equal(backendStatus.recallRemoteTokenization('kobold', undefined, `${kcpp.url}/api`), true);
 
@@ -527,9 +507,8 @@ await check('kobold /status remembers can_use_tokenization from the KoboldCpp ve
         assert.equal(resolved.kind, 'remote');
         assert.equal(resolved.id, tokenizers.API_KOBOLD);
         assert.equal(resolved.localCopy?.id, tokenizers.GEMMA);
-        assert.ok(!kcpp.paths.includes('/api/extra/version'), 'no probe once /status filled it');
+        assert.ok(!kcpp.paths.includes('/api/extra/version'), 'no probe once the status check filled it');
     } finally {
-        st.close();
         kcpp.server.close();
     }
 });
@@ -1411,17 +1390,13 @@ await check('chat completion, custom URL: a server down or loading (refused, 503
     }
 });
 
-await check('chat completion, custom URL: the answer is remembered per URL; /status probes it again', async () => {
+await check('chat completion, custom URL: the answer is remembered per URL; the status check probes it again', async () => {
     customLlamaCpp.clearLlamaCppDetectionMemory?.();
     saveCustomHeaders('');
     const fake = await startFakeLlamaCpp({ propsStatus: 404 });
-    const { router } = await import('./endpoints/backends/chat-completions.js');
-    const app = express();
-    app.use(express.json());
-    app.use((req, _res, next) => { req.user = { directories }; next(); });
-    app.use('/', router);
-    const st = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => st.once('listening', resolve));
+    const { chatCompletionStatus } = await import('./endpoints/backends/chat-completions.js');
+    const { connectionFor } = await import('./connection.js');
+    const { scopeNamesOf } = await import('./endpoints/macros.js');
     try {
         const first = await resolveTokenizer(customState(fake.url), { directories });
         const second = await resolveTokenizer(customState(fake.url), { directories });
@@ -1429,22 +1404,20 @@ await check('chat completion, custom URL: the answer is remembered per URL; /sta
         assert.equal(fake.requests.filter(r => r.path === '/props').length, 1, 'probed once');
 
         const llamaCpp = await startFakeLlamaCpp();
-        const statusUrl = `http://127.0.0.1:${st.address().port}/status`;
         writeSettingsKeys(directories, { main_api: 'openai', 'oai_settings.chat_completion_source': 'custom', 'oai_settings.custom_url': llamaCpp.url, 'oai_settings.custom_include_headers': 'X-Status: substituted' });
-        await fetch(statusUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none' }, body: '{}' });
+        await chatCompletionStatus(directories, connectionFor(directories, {}), async () => (await scopeNamesOf(directories, {})).names);
         for (let i = 0; i < 50 && customLlamaCpp.recallLlamaCppDetection(llamaCpp.url) === undefined; i++) {
             await new Promise(resolve => setTimeout(resolve, 20));
         }
-        assert.equal(customLlamaCpp.recallLlamaCppDetection(llamaCpp.url), true, '/status remembered it');
+        assert.equal(customLlamaCpp.recallLlamaCppDetection(llamaCpp.url), true, 'the status check remembered it');
         const probe = llamaCpp.requests.find(r => r.path === '/props');
-        assert.equal(probe.headers['x-status'], 'substituted', 'probe sends /status headers');
+        assert.equal(probe.headers['x-status'], 'substituted', 'probe sends the status check headers');
         assert.equal(probe.headers.authorization, 'Bearer custom-key');
         const resolved = await resolveTokenizer(customState(llamaCpp.url), { directories });
         assert.equal(resolved.kind, 'remote');
         assert.equal(llamaCpp.requests.filter(r => r.path === '/props').length, 1, 'resolve used remembered answer');
         llamaCpp.server.close();
     } finally {
-        st.close();
         fake.server.close();
     }
 });

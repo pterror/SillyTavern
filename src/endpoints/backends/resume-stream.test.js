@@ -15,8 +15,8 @@ import { test } from 'bun:test';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const { router: textCompletionsRouter, generateTextCompletion } = await import('./text-completions.js');
-const router = routerWithGenerate(textCompletionsRouter, generateTextCompletion);
+const { generateTextCompletion } = await import('./text-completions.js');
+const router = routerWithGenerate(generateTextCompletion);
 const { writeAllSettings } = await import('../../settings-store.js');
 const { CompactStreamDecoder } = await import('../../../public/scripts/llamacpp-compact-stream.js');
 const { newSessionKey } = await import('../../chat-engine.js');

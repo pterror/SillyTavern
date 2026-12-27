@@ -1,18 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { Buffer } from 'node:buffer';
 
-import express from 'express';
 import sanitize from 'sanitize-filename';
 import writeFileAtomic from 'write-file-atomic';
 
 import { clientRelativePath, removeFileExtension } from '../util.js';
-import { MEDIA_EXTENSIONS } from '../constants.js';
-import { requestStore } from '../user-stores.js';
-import { TYPE } from '../library-codes.js';
-import { setImageCrop, userImageKey, writeUserImage } from '../image-entities.js';
-import { cropOf, normalizeCrop, thumbnailsFor, thumbnailsOf } from '../thumbnail-urls.js';
-import { userImageFile, userImageUrl } from '../user-image-path.js';
+import { writeUserImage } from '../image-entities.js';
+import { userImageUrl } from '../user-image-path.js';
 
 const IMAGE_FORMATS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'apng', 'bmp', 'avif']);
 
@@ -48,79 +42,3 @@ export async function saveUserImageFile(directories, lib, { buffer, format, subF
     if (!IMAGE_FORMATS.has(String(format).toLowerCase())) return { path: userImageUrl(relative), metadata: null };
     return { path: userImageUrl(relative), metadata: await writeUserImage(lib, relative, buffer, null) };
 }
-
-export const router = express.Router();
-
-/**
- * Endpoint to handle image uploads.
- * The image should be provided in the request body in base64 format.
- * Optionally, a character name can be provided to save the image in a sub-folder.
- *
- * @route POST /api/images/upload
- * @param {Object} request.body - The request payload.
- * @param {string} request.body.image - The base64 encoded image data.
- * @param {string} [request.body.ch_name] - Optional character name to determine the sub-directory.
- * @returns {Object} response - The response object containing the path where the image was saved.
- */
-router.post('/upload', async (request, response) => {
-    try {
-        if (!request.body) {
-            return response.status(400).send({ error: 'No data provided' });
-        }
-
-        const { image, format } = request.body;
-
-        if (!image) {
-            return response.status(400).send({ error: 'No image data provided' });
-        }
-
-        const validFormat = MEDIA_EXTENSIONS.includes(format);
-        if (!validFormat) {
-            return response.status(400).send({ error: 'Invalid image format' });
-        }
-
-        const saved = await saveUserImageFile(request.user.directories, (await requestStore(request)).lib, {
-            buffer: Buffer.from(image, 'base64'), format, subFolder: request.body.ch_name, filename: request.body.filename,
-        });
-        if (saved.metadata === null) return response.send({ path: saved.path });
-        response.send({ path: saved.path, ...thumbnailsFor(saved.metadata, 'avatar', null) });
-    } catch (error) {
-        console.error(error);
-        response.status(500).send({ error: 'Failed to save the image' });
-    }
-});
-
-/**
- * @param {import('express').Request} request
- * @returns {string | null}
- */
-function requestedImageKey(request) {
-    const file = typeof request.body?.path === 'string' ? userImageFile(request.user.directories, request.body.path) : null;
-    return file ? userImageKey(clientRelativePath(request.user.directories.root, file)) : null;
-}
-
-router.post('/get-crop', async (request, response) => {
-    try {
-        const key = requestedImageKey(request);
-        if (!key) return response.sendStatus(400);
-        const stored = await (await requestStore(request)).lib.entity(TYPE.userImage, key);
-        if (!stored) return response.sendStatus(404);
-        return response.send({ crop: cropOf(stored) });
-    } catch (error) {
-        console.error(error);
-        return response.status(500).send({ error: 'Failed to read the crop' });
-    }
-});
-
-router.post('/crop', async (request, response) => {
-    try {
-        const key = requestedImageKey(request);
-        if (!key) return response.sendStatus(400);
-        const { lib } = await requestStore(request);
-        if (!await setImageCrop(lib, TYPE.userImage, key, normalizeCrop(request.body.crop))) return response.sendStatus(404);
-        return response.send(thumbnailsOf(await lib.entity(TYPE.userImage, key), 'avatar'));
-    } catch (error) {
-        console.error(error);
-        return response.status(500).send({ error: 'Failed to crop the image' });
-    }
-});

@@ -1,10 +1,6 @@
-import express from 'express';
-
 import { delay } from '../../util.js';
 import { promptFailure } from '../../damaged.js';
 import { getOverrideHeaders } from '../../additional-headers.js';
-import { connectionOfRequest } from '../../settings-reads.js';
-import { carriedSettings } from '../settings.js';
 import { connectionFor, koboldApiOf } from '../../connection.js';
 import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../../tokenizer-resolve.js';
 import { createStoredCounter, writeBack } from '../../token-count-store.js';
@@ -19,9 +15,7 @@ import { anchorOf, isChatTurn, openReplyTurn, pendingReplyOf, textCompletionQuie
 import { withGenerationStop } from '../../generation-stop.js';
 import { forwardAndPersistCompactStream } from './text-completions.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
-import { sendReply, statusReply } from '../../status-reply.js';
-
-export const router = express.Router();
+import { statusReply } from '../../status-reply.js';
 
 /**
  * @param {import('../../users.js').UserDirectoryList} directories
@@ -296,7 +290,7 @@ export const generateKobold = withGenerationStop(async function (request, respon
 
 
 /**
- * KoboldAI status check of `connection`, as the status route answers it.
+ * KoboldAI status check of `connection`.
  * @param {import('../../connection.js').Connection} connection
  * @returns {Promise<import('../../status-reply.js').StatusReply>}
  */
@@ -311,7 +305,3 @@ export async function koboldStatus(connection) {
 
     return response.send(result).reply;
 }
-
-router.post('/status', carriedSettings('the connection wasn\'t checked'), async function (request, response) {
-    return sendReply(response, await koboldStatus(await connectionOfRequest(request)));
-});

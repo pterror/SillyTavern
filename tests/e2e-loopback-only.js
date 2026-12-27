@@ -40,7 +40,6 @@ export const HORDE_MODEL = 'e2e/Horde-Model';
 const HORDE_ANSWERS = Object.freeze({
     'https://aihorde.net/api/v2/status/heartbeat': { message: 'OK' },
     'https://aihorde.net/api/v2/status/models?type=text': [{ name: HORDE_MODEL, count: 1, performance: 10, queued: 0, jobs: 0, eta: 0, type: 'text' }],
-    'https://aihorde.net/api/v2/workers?type=text': [{ name: 'e2e worker', id: 'e2e-worker', type: 'text', online: true, trusted: true, models: [HORDE_MODEL], max_context_length: 4096, max_length: 512, performance: '10 tokens per second' }],
     'https://raw.githubusercontent.com/db0/AI-Horde-text-model-reference/main/db.json': {},
 });
 

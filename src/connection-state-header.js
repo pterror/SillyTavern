@@ -1,5 +1,3 @@
-import { tokenizerOf } from './tokenizer-ids.js';
-
 /**
  * @typedef {object} TokenizerState
  * @property {string} api
@@ -12,24 +10,3 @@ import { tokenizerOf } from './tokenizer-ids.js';
  * @property {string} [explicitTokenizer]
  * @property {string} [secretId] `connection/secret` id
  */
-
-/**
- * @param {any} state
- * @returns {TokenizerState|null}
- */
-export function readTokenizerState(state) {
-    if (!state || typeof state !== 'object' || typeof state.api !== 'string' || !state.api) {
-        return null;
-    }
-    const optionalString = (value) => typeof value === 'string' ? value : undefined;
-    return {
-        api: state.api,
-        type: optionalString(state.type),
-        url: optionalString(state.url),
-        model: optionalString(state.model),
-        source: optionalString(state.source),
-        tokenizerSetting: tokenizerOf(state.tokenizerSetting),
-        hordeModels: Array.isArray(state.hordeModels) ? state.hordeModels.map(String) : undefined,
-        secretId: optionalString(state.secretId),
-    };
-}

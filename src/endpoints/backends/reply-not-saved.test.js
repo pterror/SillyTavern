@@ -14,10 +14,10 @@ import { routerWithGenerate } from '../../../tests/util/router-with-generate.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const { router: textCompletionsRouter, generateTextCompletion } = await import('./text-completions.js');
-const { router: chatCompletionsRouter, generateChatCompletion } = await import('./chat-completions.js');
-const textRouter = routerWithGenerate(textCompletionsRouter, generateTextCompletion);
-const chatRouter = routerWithGenerate(chatCompletionsRouter, generateChatCompletion);
+const { generateTextCompletion } = await import('./text-completions.js');
+const { generateChatCompletion } = await import('./chat-completions.js');
+const textRouter = routerWithGenerate(generateTextCompletion);
+const chatRouter = routerWithGenerate(generateChatCompletion);
 const { storeUnsaved } = await import('../../assistant-reply-persist.js');
 const { entryOf, noteGeneration } = await import('../../../tests/util/generation-entries.js');
 const { writeAllSettings } = await import('../../settings-store.js');

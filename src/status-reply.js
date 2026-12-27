@@ -48,14 +48,3 @@ export function statusReply() {
     };
     return recorder;
 }
-
-/**
- * Answers `response` as `reply` says.
- * @param {import('express').Response} response
- * @param {StatusReply} reply
- */
-export function sendReply(response, reply) {
-    for (const [name, value] of Object.entries(reply.headers)) response.setHeader(name, value);
-    if (reply.body === undefined) return response.sendStatus(reply.status);
-    return response.status(reply.status).send(reply.body);
-}

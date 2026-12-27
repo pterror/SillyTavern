@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'bun:test';
 
 import { testTmpdir } from '../../tests/util/temp-run-root.js';
-import { connectionSecret, getAllSecrets, readSecret, SecretManager, SECRET_KEYS, writeSecret } from './secrets.js';
+import { connectionSecret, readSecret, SecretManager, SECRET_KEYS, writeSecret } from './secrets.js';
 
 const root = fs.mkdtempSync(path.join(testTmpdir(), 'st-secrets-test-'));
 const directories = /** @type {any} */ ({ root });
@@ -27,7 +27,6 @@ test('connectionSecret: missing or unknown id returns empty', () => {
 test('readSecret: without id returns the newest value for the key', () => {
     assert.equal(readSecret(directories, SECRET_KEYS.OPENAI), 'sk-second');
     assert.equal(readSecret(directories, SECRET_KEYS.OPENAI, first), 'sk-first');
-    assert.equal(getAllSecrets(directories)[SECRET_KEYS.OPENAI], 'sk-second');
 });
 
 test('SecretManager: no active flag; delete keeps other secrets', () => {

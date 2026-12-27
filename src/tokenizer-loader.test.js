@@ -180,36 +180,20 @@ await testCase('a failing import(\'tokenizers\') fails the hf-json load, and the
         const { loadTokenizerFile } = await import('./src/tokenizer-loader.js');
         await assert.rejects(() => loadTokenizerFile('src/tokenizers/llama3.json', 'hf-json'), /native binding/);
 
-        const { router, guesstimate } = await import('./src/endpoints/tokenizers.js');
-        const { router: currentRouter } = await import('./src/endpoints/tokenizers-current.js');
-        const { tokenizers } = await import('./src/tokenizer-resolve.js');
-        const { default: express } = await import('express');
-        const app = express();
-        app.use(express.json());
-        app.use('/api/tokenizers', router);
-        app.use('/api/tokenizers', currentRouter);
-        const server = app.listen(0, '127.0.0.1');
-        await new Promise(resolve => server.once('listening', resolve));
-        const baseUrl = 'http://127.0.0.1:' + server.address().port + '/api/tokenizers';
+        const { guesstimate } = await import('./src/endpoints/tokenizers.js');
+        const { openTokenizer } = await import('./src/endpoints/tokenizers-current.js');
+        const { describeTokenizer, tokenizers } = await import('./src/tokenizer-resolve.js');
         const text = 'The quick brown fox jumps over the lazy dog.';
         const state = { api: 'textgenerationwebui', type: 'generic', url: 'http://127.0.0.1:1', model: 'x', tokenizerSetting: tokenizers.LLAMA3 };
-        const counted = await (await fetch(baseUrl + '/current/count', {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none' }, body: JSON.stringify({ state, texts: [text] }),
-        })).json();
-        const encoded = await (await fetch(baseUrl + '/llama3/encode', {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none' }, body: JSON.stringify({ text }),
-        })).json();
-        server.close();
-        console.log(JSON.stringify({
-            counts: counted.counts, basis: counted.tokenizer.basis, id: counted.tokenizer.id, llama3: tokenizers.LLAMA3,
-            encoded, estimate: guesstimate(text),
-        }));
+        const opened = await openTokenizer(state, undefined, { settingsContext: {} });
+        const count = await (await opened.storedCounter()).countText(text);
+        const tokenizer = describeTokenizer(state, opened.resolved, opened.outcome);
+        console.log(JSON.stringify({ count, basis: tokenizer.basis, id: tokenizer.id, llama3: tokenizers.LLAMA3, estimate: guesstimate(text) }));
     `);
     assert.equal(child.status, 0, `child exited ${child.status}: ${child.stderr}`);
     const result = JSON.parse(child.stdout.trim().split('\n').at(-1));
-    assert.deepEqual(result.counts, [result.estimate], '/current/count answers the estimate');
+    assert.equal(result.count, result.estimate, 'the count is the estimate');
     assert.deepEqual({ id: result.id, basis: result.basis }, { id: result.llama3, basis: 'failed' });
-    assert.deepEqual(result.encoded, { ids: [], count: result.estimate, chunks: [] }, '/llama3/encode answers the estimate');
 });
 
 fs.rmSync(tempDir, { recursive: true, force: true });

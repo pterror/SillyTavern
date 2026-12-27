@@ -1,6 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
-import { HORDE_MODEL } from '../e2e-loopback-only.js';
+import { connectWith, testSetup } from './frontent-test-utils.js';
 
 test.describe('loopback guard', () => {
     test('rejects and reports a page fetch to a non-loopback host', async ({ page, pastLoopback }) => {
@@ -22,16 +21,9 @@ test.describe('loopback guard', () => {
         await expect.poll(() => asked.push(...pastLoopback.take()) && asked).toEqual(['the server asked for https://api.chub.ai']);
     });
 
-    test('answers /api/horde/status and /api/horde/text-models as a working Horde without reporting', async ({ page, pastLoopback }) => {
+    test('answers the AI Horde connection check as a working Horde without reporting', async ({ page, pastLoopback }) => {
         await testSetup.awaitST({ page });
-        const answered = await page.evaluate(async () => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders();
-            const status = await (await fetch('/api/horde/status', { method: 'POST', headers })).json();
-            const models = await (await fetch('/api/horde/text-models', { method: 'POST', headers, body: JSON.stringify({ force: true }) })).json();
-            return { status, models: models.map((/** @type {{ name: string }} */ model) => model.name) };
-        });
-        expect(answered).toEqual({ status: { ok: true }, models: [HORDE_MODEL] });
+        await connectWith(page, { main_api: 'koboldhorde' });
         expect(pastLoopback.take()).toEqual([]);
     });
 });

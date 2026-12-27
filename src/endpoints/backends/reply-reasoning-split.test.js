@@ -13,7 +13,7 @@ import { routerWithGenerate } from '../../../tests/util/router-with-generate.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const { router: textCompletionsRouter, generateTextCompletion } = await import('./text-completions.js');
+const { generateTextCompletion } = await import('./text-completions.js');
 const { router: generationRouter } = await import('../generation.js');
 const { writeAllSettings } = await import('../../settings-store.js');
 const { CompactStreamDecoder } = await import('../../../public/scripts/llamacpp-compact-stream.js');
@@ -26,7 +26,7 @@ const { directories } = user;
 globalThis.DATA_ROOT = user.dataRoot;
 afterAll(() => user.close());
 
-const router = routerWithGenerate(textCompletionsRouter, generateTextCompletion);
+const router = routerWithGenerate(generateTextCompletion);
 const AVATAR = 'Rex.png';
 const OWNER = { avatar: AVATAR };
 

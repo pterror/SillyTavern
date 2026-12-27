@@ -16,8 +16,8 @@ import { test } from 'bun:test';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const { router: chatCompletionsRouter, generateChatCompletion } = await import('./chat-completions.js');
-const router = routerWithGenerate(chatCompletionsRouter, generateChatCompletion);
+const { generateChatCompletion } = await import('./chat-completions.js');
+const router = routerWithGenerate(generateChatCompletion);
 const { writeAllSettings } = await import('../../settings-store.js');
 const { writeSecret, SECRET_KEYS } = await import('../secrets.js');
 const { CompactStreamDecoder } = await import('../../../public/scripts/llamacpp-compact-stream.js');

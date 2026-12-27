@@ -11,8 +11,8 @@ const { emptyUser, seedMessages, sessionPath, repliesOf, treeOf } = await import
 const { MODE, newSessionKey } = await import('./chat-engine.js');
 const { statementKey } = await import('./held.js');
 const { isAutomatic, startAutomatic, stopAutomatic } = await import('./automatic-replies.js');
-const { generateTurn, promptNow, router: generationRouter } = await import('./endpoints/generation.js');
-const { failedRounds, isUnwantedReply, roundEvents, roundOf, runningRounds, stopRound } = await import('./rounds.js');
+const { generateTurn, promptNow } = await import('./endpoints/generation.js');
+const { failedRounds, isUnwantedReply, roundEvents, roundOf, runningRounds, startRound, stopRound } = await import('./rounds.js');
 const { promptRequest, quietReply, startReply } = await import('./reply-start.js');
 const { unstoredReply, unstoredText } = await import('./assistant-reply-persist.js');
 const { noteReplyText } = await import('./reply-reasoning.js');
@@ -67,7 +67,11 @@ app.use((request, _response, next) => {
     next();
 });
 app.use(readingPerRequest);
-app.use('/api/generation', generationRouter);
+// Answers with the first turn of the round it starts.
+app.post('/api/generation/generate', async (request, response) => {
+    const turn = await startRound(request, generateTurn).turn(0);
+    turn?.response.answer(response);
+});
 const server = app.listen(0, '127.0.0.1');
 await new Promise(resolve => server.once('listening', resolve));
 const url = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (server.address()).port}/api/generation`;

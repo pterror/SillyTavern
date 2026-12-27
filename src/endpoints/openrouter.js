@@ -1,10 +1,5 @@
-import express from 'express';
-import { connectionSecret } from './secrets.js';
-import { connectionOfRequest } from '../settings-reads.js';
-import { carriedSettings } from './settings.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
 
-export const router = express.Router();
 const API_OPENROUTER = 'https://openrouter.ai/api/v1';
 
 /**
@@ -29,15 +24,6 @@ export async function openRouterModelProviders(model) {
     const endpoints = data?.data?.endpoints || [];
     return endpoints.map(e => e.provider_name);
 }
-
-router.post('/models/providers', async (req, res) => {
-    try {
-        return res.json(await openRouterModelProviders(req.body.model));
-    } catch (error) {
-        console.error(error);
-        return res.sendStatus(500);
-    }
-});
 
 /**
  * OpenRouter's credits for API key `key`, in US dollars; null when OpenRouter doesn't say.
@@ -64,20 +50,3 @@ export async function openRouterCredits(key) {
     const totalUsage = data.data?.total_usage ?? 0;
     return { remaining: totalCredits - totalUsage, total_credits: totalCredits, total_usage: totalUsage };
 }
-
-router.post('/credits', carriedSettings('credits weren\'t checked'), async (req, res) => {
-    try {
-        const key = connectionSecret(req.user.directories, (await connectionOfRequest(req)).secret);
-
-        if (!key) {
-            console.warn('OpenRouter API key not found');
-            return res.sendStatus(400);
-        }
-
-        const credits = await openRouterCredits(key);
-        return credits === null ? res.sendStatus(500) : res.json(credits);
-    } catch (error) {
-        console.error(error);
-        return res.sendStatus(500);
-    }
-});

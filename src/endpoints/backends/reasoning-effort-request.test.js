@@ -13,8 +13,8 @@ import { streamAsSetting } from '../../../tests/util/stream-as-setting.js';
 
 await mockOutgoing(async (url, opts, realFetch) => realFetch(url, opts));
 
-const { router: chatCompletionsRouter, generateChatCompletion } = await import('./chat-completions.js');
-const router = routerWithGenerate(chatCompletionsRouter, generateChatCompletion);
+const { generateChatCompletion } = await import('./chat-completions.js');
+const router = routerWithGenerate(generateChatCompletion);
 const { writeSecret, SECRET_KEYS } = await import('../secrets.js');
 const { SESSION_HEADER } = await import('../../request-session.js');
 const { convertedUser } = await import('../../../tests/converted-user.fixture.js');

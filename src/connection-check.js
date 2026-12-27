@@ -18,7 +18,7 @@ import { hordeStatus } from './endpoints/horde.js';
  * @property {string[]} notes warnings that come with an `ok` check
  * @property {number | null} context the context size the service reports for the model: a `SERVER_CONTEXT_TYPES`
  *   server's, NovelAI's Kayra limit for the subscription tier; null when it reports none
- * @property {import('./status-reply.js').StatusReply | null} answer the status route's reply; null when there was no
+ * @property {import('./status-reply.js').StatusReply | null} answer the status check's reply; null when there was no
  *   check
  */
 
@@ -50,7 +50,7 @@ function modelRecords(list) {
 const messageOf = body => (typeof body?.message === 'string' ? body.message : typeof body?.error?.message === 'string' ? body.error.message : null);
 
 /**
- * Checks `connection` with its backend's status check, the one the status routes run.
+ * Checks `connection` with its backend's status check.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./connection.js').Connection} connection
  * @param {() => Promise<import('./endpoints/macros.js').ScopeNames['names']>} namesOf names for macros in request headers
@@ -84,7 +84,7 @@ async function serverContext(directories, connection) {
 }
 
 /**
- * The status check of `connection`'s backend, as its status route runs it.
+ * The status check of `connection`'s backend.
  * @param {import('./users.js').UserDirectoryList} directories
  * @param {import('./connection.js').Connection} connection
  * @param {() => Promise<import('./endpoints/macros.js').ScopeNames['names']>} namesOf

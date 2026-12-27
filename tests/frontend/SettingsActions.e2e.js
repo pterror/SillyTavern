@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { testSetup } from './frontent-test-utils.js';
+import { connectWith, testSetup } from './frontent-test-utils.js';
 import { startOpenAICompat } from './openai-mock-server.js';
 
 /**
@@ -66,16 +66,8 @@ test.describe('settings actions', () => {
             });
             await act(page, 'view.open', { key: 'settings' });
             await expect.poll(async () => (await shownSettings(page))?.ranges['chat/openai_max_context'].max).toBe(32767);
-            // chat-completions/status reads the source and oai_settings.reverse_proxy from the saved settings.
-            await page.evaluate(async (url) => {
-                // @ts-ignore
-                const headers = stTest.context().getRequestHeaders();
-                const keys = { 'oai_settings.reverse_proxy': url };
-                const saved = await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys }) });
-                if (!saved.ok) throw new Error(`save-partial (reverse_proxy) failed: ${saved.status}`);
-                const response = await fetch('/api/backends/chat-completions/status', { method: 'POST', headers, body: '{}' });
-                if (!response.ok) throw new Error(`status failed: ${response.status}`);
-            }, mock.url);
+            // The connection check keeps the model list of the source it reaches at oai_settings.reverse_proxy.
+            await connectWith(page, { 'oai_settings.reverse_proxy': mock.url });
             await act(page, 'view.open', { key: 'settings' });
             await expect.poll(async () => (await shownSettings(page))?.ranges['chat/openai_max_context'].max).toBe(20000);
             expect(await act(page, 'settings.set', { setting: 'chat/openai_max_context', level: 'user', value: 25000 })).toMatchObject({ ok: false });

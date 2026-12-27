@@ -6,26 +6,19 @@ import { createRequire } from 'node:module';
 import zlib from 'node:zlib';
 import { promisify } from 'node:util';
 
-import express from 'express';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 
 import tiktoken from 'tiktoken';
 
 import { TEXTGEN_TYPES } from '../constants.js';
 import { tokenizers, TOKENIZER_TYPE_KEYS } from '../tokenizer-ids.js';
-import { resolveChatCompletionTokenizer, describeMapEntry, localResolution } from '../tokenizer-map-resolution.js';
+import { resolveChatCompletionTokenizer, localResolution } from '../tokenizer-map-resolution.js';
 import { setAdditionalHeaders } from '../additional-headers.js';
 import { DOWNLOAD_RETRY_MS, isDownloadBackedOff, recordDownloadFailure, clearDownloadFailure } from '../tokenizer-sources.js';
 import { loadRegistryTokenizer, loadTokenizerFile, loadTokenizerFunctions } from '../tokenizer-loader.js';
 import { getConfigValue, isValidUrl, trimV1 } from '../util.js';
 import { unreachableCode, warnBackendUnreachable } from '../backend-unreachable.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
-import { settingsContextOf } from '../settings-reads.js';
-import { chatModelOf, chatSourceOf, connectionFor } from '../connection.js';
-
-/**
- * @typedef { (req: import('express').Request, res: import('express').Response) => Promise<any> } TokenizationHandler
- */
 
 /**
  * @type {{[key: string]: import('tiktoken').Tiktoken}} Tokenizers cache
@@ -451,42 +444,6 @@ async function countSentencepieceArrayTokens(tokenizer, array) {
     return num_tokens;
 }
 
-async function getTiktokenChunks(tokenizer, ids) {
-    const decoder = new TextDecoder();
-    const chunks = [];
-
-    for (let i = 0; i < ids.length; i++) {
-        const id = ids[i];
-        const chunkTextBytes = await tokenizer.decode(new Uint32Array([id]));
-        const chunkText = decoder.decode(chunkTextBytes);
-        chunks.push(chunkText);
-    }
-
-    return chunks;
-}
-
-/**
- * Gets the token chunks for the given token IDs.
- * @param {import('../tokenizer-loader.js').TokenizerFunctions} tokenizer
- * @param {number[]} ids Token IDs
- * @returns {Promise<string[]>} Token chunks
- */
-async function getDecodedChunks(tokenizer, ids) {
-    const chunks = [];
-
-    for (let i = 0, lastProcessed = 0; i < ids.length; i++) {
-        const chunkIds = ids.slice(lastProcessed, i + 1);
-        const chunkText = await tokenizer.decode(new Int32Array(chunkIds));
-        if (chunkText === '�') {
-            continue;
-        }
-        chunks.push(chunkText);
-        lastProcessed = i + 1;
-    }
-
-    return chunks;
-}
-
 /**
  * @param {Array<string|number[]>} pieces
  * @returns {string[]}
@@ -877,190 +834,6 @@ export async function computeTextgenLogitBias(logitBiasPreset, tokenizerOptions 
     return result;
 }
 
-/**
- * Creates an API handler for encoding Sentencepiece tokens.
- * @param {SentencePieceTokenizer} tokenizer Sentencepiece tokenizer
- * @returns {TokenizationHandler} Handler function
- */
-function createSentencepieceEncodingHandler(tokenizer) {
-    /**
-     * Request handler for encoding Sentencepiece tokens.
-     * @param {import('express').Request} request
-     * @param {import('express').Response} response
-     */
-    return async function (request, response) {
-        try {
-            if (!request.body) {
-                return response.sendStatus(400);
-            }
-
-            const text = request.body.text || '';
-            const instance = await tokenizer?.get();
-            if (!instance) {
-                return response.send({ ids: [], count: guesstimate(text) });
-            }
-            const { ids, count } = await countSentencepieceTokens(tokenizer, text);
-            const chunks = instance?.encodePieces(text);
-            return response.send({ ids, count, chunks });
-        } catch (error) {
-            console.error(error);
-            return response.send({ ids: [], count: 0, chunks: [] });
-        }
-    };
-}
-
-/**
- * Creates an API handler for decoding Sentencepiece tokens.
- * @param {SentencePieceTokenizer} tokenizer Sentencepiece tokenizer
- * @returns {TokenizationHandler} Handler function
- */
-function createSentencepieceDecodingHandler(tokenizer) {
-    /**
-     * Request handler for decoding Sentencepiece tokens.
-     * @param {import('express').Request} request
-     * @param {import('express').Response} response
-     */
-    return async function (request, response) {
-        try {
-            if (!request.body) {
-                return response.sendStatus(400);
-            }
-
-            const ids = request.body.ids || [];
-            const instance = await tokenizer?.get();
-            if (!instance) throw new Error('Failed to load the Sentencepiece tokenizer');
-            const ops = ids.map(id => instance.decodeIds([id]));
-            const chunks = await Promise.all(ops);
-            const text = chunks.join('');
-            return response.send({ text, chunks });
-        } catch (error) {
-            console.error(error);
-            return response.send({ text: '', chunks: [] });
-        }
-    };
-}
-
-/**
- * Creates an API handler for encoding Tiktoken tokens.
- * @param {string} modelId Tiktoken model ID
- * @returns {TokenizationHandler} Handler function
- */
-function createTiktokenEncodingHandler(modelId) {
-    /**
-     * Request handler for encoding Tiktoken tokens.
-     * @param {import('express').Request} request
-     * @param {import('express').Response} response
-     */
-    return async function (request, response) {
-        try {
-            if (!request.body) {
-                return response.sendStatus(400);
-            }
-
-            const text = request.body.text || '';
-            const tokenizer = getTiktokenTokenizer(modelId);
-            const tokens = Object.values(tokenizer.encode(text));
-            const chunks = await getTiktokenChunks(tokenizer, tokens);
-            return response.send({ ids: tokens, count: tokens.length, chunks });
-        } catch (error) {
-            console.error(error);
-            return response.send({ ids: [], count: 0, chunks: [] });
-        }
-    };
-}
-
-/**
- * Creates an API handler for decoding Tiktoken tokens.
- * @param {string} modelId Tiktoken model ID
- * @returns {TokenizationHandler} Handler function
- */
-function createTiktokenDecodingHandler(modelId) {
-    /**
-     * Request handler for decoding Tiktoken tokens.
-     * @param {import('express').Request} request
-     * @param {import('express').Response} response
-     */
-    return async function (request, response) {
-        try {
-            if (!request.body) {
-                return response.sendStatus(400);
-            }
-
-            const ids = request.body.ids || [];
-            const tokenizer = getTiktokenTokenizer(modelId);
-            const textBytes = tokenizer.decode(new Uint32Array(ids));
-            const text = new TextDecoder().decode(textBytes);
-            return response.send({ text });
-        } catch (error) {
-            console.error(error);
-            return response.send({ text: '' });
-        }
-    };
-}
-
-/**
- * Creates an API handler for encoding tokens.
- * @param {HfJsonTokenizer|RegistryTokenizer} tokenizer
- * @returns {TokenizationHandler} Handler function
- */
-function createTokenizerFunctionsEncodingHandler(tokenizer) {
-    /**
-     * Request handler for encoding tokens.
-     * @param {import('express').Request} request
-     * @param {import('express').Response} response
-     */
-    return async function (request, response) {
-        try {
-            if (!request.body) {
-                return response.sendStatus(400);
-            }
-
-            const text = request.body.text || '';
-            const instance = await tokenizer?.get();
-            if (!instance) {
-                return response.send({ ids: [], count: guesstimate(text), chunks: [] });
-            }
-            const tokens = Array.from(await instance.encode(text));
-            const chunks = await getDecodedChunks(instance, tokens);
-            return response.send({ ids: tokens, count: tokens.length, chunks });
-        } catch (error) {
-            console.error(error);
-            return response.send({ ids: [], count: 0, chunks: [] });
-        }
-    };
-}
-
-/**
- * Creates an API handler for decoding tokens.
- * @param {HfJsonTokenizer|RegistryTokenizer} tokenizer
- * @returns {TokenizationHandler} Handler function
- */
-function createTokenizerFunctionsDecodingHandler(tokenizer) {
-    /**
-     * Request handler for decoding tokens.
-     * @param {import('express').Request} request
-     * @param {import('express').Response} response
-     * @returns {Promise<any>}
-     */
-    return async function (request, response) {
-        try {
-            if (!request.body) {
-                return response.sendStatus(400);
-            }
-
-            const ids = request.body.ids || [];
-            const instance = await tokenizer?.get();
-            if (!instance) throw new Error('Failed to load the tokenizer');
-            const chunks = await getDecodedChunks(instance, ids);
-            const text = await instance.decode(new Int32Array(ids));
-            return response.send({ text, chunks });
-        } catch (error) {
-            console.error(error);
-            return response.send({ text: '', chunks: [] });
-        }
-    };
-}
-
 /** @type {{[key: string]: SentencePieceTokenizer | HfJsonTokenizer}} */
 const LOCAL_TOKENIZER_INSTANCES = {
     llama: spp_llama,
@@ -1127,39 +900,6 @@ export async function encodeTextByLocalTokenizerType(tokenizerType, text) {
 
     throw new Error(`Unrecognized local tokenizer type: ${tokenizerType}`);
 }
-
-export const router = express.Router();
-
-router.post('/llama/encode', createSentencepieceEncodingHandler(spp_llama));
-router.post('/nerdstash/encode', createSentencepieceEncodingHandler(spp_nerd));
-router.post('/nerdstash_v2/encode', createSentencepieceEncodingHandler(spp_nerd_v2));
-router.post('/mistral/encode', createSentencepieceEncodingHandler(spp_mistral));
-router.post('/yi/encode', createSentencepieceEncodingHandler(spp_yi));
-router.post('/gemma/encode', createSentencepieceEncodingHandler(spp_gemma));
-router.post('/jamba/encode', createSentencepieceEncodingHandler(spp_jamba));
-router.post('/gpt2/encode', createTiktokenEncodingHandler('gpt2'));
-router.post('/claude/encode', createTokenizerFunctionsEncodingHandler(claudeTokenizer));
-router.post('/llama3/encode', createTokenizerFunctionsEncodingHandler(llama3Tokenizer));
-router.post('/qwen2/encode', createTokenizerFunctionsEncodingHandler(qwen2Tokenizer));
-router.post('/command-r/encode', createTokenizerFunctionsEncodingHandler(commandRTokenizer));
-router.post('/command-a/encode', createTokenizerFunctionsEncodingHandler(commandATokenizer));
-router.post('/nemo/encode', createTokenizerFunctionsEncodingHandler(nemoTokenizer));
-router.post('/deepseek/encode', createTokenizerFunctionsEncodingHandler(deepseekTokenizer));
-router.post('/llama/decode', createSentencepieceDecodingHandler(spp_llama));
-router.post('/nerdstash/decode', createSentencepieceDecodingHandler(spp_nerd));
-router.post('/nerdstash_v2/decode', createSentencepieceDecodingHandler(spp_nerd_v2));
-router.post('/mistral/decode', createSentencepieceDecodingHandler(spp_mistral));
-router.post('/yi/decode', createSentencepieceDecodingHandler(spp_yi));
-router.post('/gemma/decode', createSentencepieceDecodingHandler(spp_gemma));
-router.post('/jamba/decode', createSentencepieceDecodingHandler(spp_jamba));
-router.post('/gpt2/decode', createTiktokenDecodingHandler('gpt2'));
-router.post('/claude/decode', createTokenizerFunctionsDecodingHandler(claudeTokenizer));
-router.post('/llama3/decode', createTokenizerFunctionsDecodingHandler(llama3Tokenizer));
-router.post('/qwen2/decode', createTokenizerFunctionsDecodingHandler(qwen2Tokenizer));
-router.post('/command-r/decode', createTokenizerFunctionsDecodingHandler(commandRTokenizer));
-router.post('/command-a/decode', createTokenizerFunctionsDecodingHandler(commandATokenizer));
-router.post('/nemo/decode', createTokenizerFunctionsDecodingHandler(nemoTokenizer));
-router.post('/deepseek/decode', createTokenizerFunctionsDecodingHandler(deepseekTokenizer));
 
 /**
  * @param {string} model
@@ -1264,105 +1004,15 @@ async function countMessagesWith(tokenizer, messages, outcome, directories) {
 /**
  * @param {NonNullable<import('../tokenizer-resolve.js').ResolvedTokenizer['llamaCpp']>} llamaCpp
  * @param {string} text
- * @param {boolean} [withPieces]
- * @returns {Promise<{ ids: number[], pieces?: Array<string|number[]> }|null>}
+ * @returns {Promise<{ ids: number[] }|null>}
  */
-async function encodeViaCustomLlamaCpp(llamaCpp, text, withPieces = false) {
-    const result = await encodeViaTextgenAPI(null, text, llamaCpp.url, llamaCpp.model, TEXTGEN_TYPES.LLAMACPP, { headers: llamaCpp.headers, withPieces });
+async function encodeViaCustomLlamaCpp(llamaCpp, text) {
+    const result = await encodeViaTextgenAPI(null, text, llamaCpp.url, llamaCpp.model, TEXTGEN_TYPES.LLAMACPP, { headers: llamaCpp.headers });
     if ('error' in result || !Array.isArray(result.ids) || typeof result.count !== 'number') {
         return null;
     }
     return result;
 }
-
-/**
- * @param {import('../tokenizer-resolve.js').ResolvedTokenizer} resolved
- * @param {'encode'|'decode'} direction
- * @param {import('../users.js').UserDirectoryList} [directories]
- * @returns {TokenizationHandler}
- */
-function chatCompletionTokenizerHandler(resolved, direction, directories = undefined) {
-    const encode = direction === 'encode';
-    if (resolved.id === tokenizers.OPENAI) {
-        return encode ? createTiktokenEncodingHandler(resolved.model) : createTiktokenDecodingHandler(resolved.model);
-    }
-    const key = TOKENIZER_TYPE_KEYS[resolved.id];
-    const instance = getLocalTokenizer(resolved, { directories });
-    if (!resolved.source && sentencepieceTokenizers.includes(key)) {
-        return encode ? createSentencepieceEncodingHandler(instance) : createSentencepieceDecodingHandler(instance);
-    }
-    return encode ? createTokenizerFunctionsEncodingHandler(instance) : createTokenizerFunctionsDecodingHandler(instance);
-}
-
-const OPENAI_ROUTE_NAMED_TOKENIZERS = [
-    tokenizers.CLAUDE, tokenizers.LLAMA3, tokenizers.LLAMA, tokenizers.MISTRAL, tokenizers.YI, tokenizers.GEMMA,
-    tokenizers.JAMBA, tokenizers.QWEN2, tokenizers.COMMAND_R, tokenizers.COMMAND_A, tokenizers.NEMO, tokenizers.DEEPSEEK,
-];
-
-/**
- * @param {import('express').Request} req
- * @returns {Promise<import('../tokenizer-resolve.js').ResolvedTokenizer|null>}
- */
-async function resolveOpenAIRouteRequest(req) {
-    // Chat completion: the connection model's tokenizer. Otherwise the query's tokenizer, or its model's.
-    if (req.user) {
-        const settingsContext = await settingsContextOf(req.user.directories, { request: req });
-        const connection = connectionFor(req.user.directories, settingsContext);
-        const source = chatSourceOf(connection);
-        if (source !== undefined) {
-            return resolveChatCompletionTokenizer(chatModelOf(connection) ?? '', source, { url: connection.url, directories: req.user.directories, settingsContext });
-        }
-    }
-    const queryModel = String(req.query.model || '');
-    const named = OPENAI_ROUTE_NAMED_TOKENIZERS.find(id => TOKENIZER_TYPE_KEYS[id] === queryModel);
-    return named === undefined
-        ? resolveChatCompletionTokenizer(queryModel)
-        : localResolution(describeMapEntry(named, 'openai'), null);
-}
-
-router.post('/openai/encode', async function (req, res) {
-    try {
-        if (!req.body) return res.sendStatus(400);
-
-        const resolved = await resolveOpenAIRouteRequest(req);
-        if (!resolved) return res.sendStatus(400);
-        const local = resolved.llamaCpp ? null : resolved;
-        if (resolved.llamaCpp) {
-            const text = String(req.body.text || '');
-            const result = await encodeViaCustomLlamaCpp(resolved.llamaCpp, text, true);
-            if (result) {
-                return res.send({ ids: result.ids, count: result.ids.length, chunks: getBytePieceChunks(result.pieces ?? []) });
-            }
-            if (resolved.localCopy) {
-                return chatCompletionTokenizerHandler(localResolution(resolved.localCopy, null), 'encode', req.user?.directories)(req, res);
-            }
-        }
-        if (!local || local.kind === 'estimate') {
-            return res.send({ ids: [], count: guesstimate(String(req.body.text || '')), chunks: [] });
-        }
-        return chatCompletionTokenizerHandler(local, 'encode', req.user?.directories)(req, res);
-    } catch (error) {
-        console.error(error);
-        return res.send({ ids: [], count: 0, chunks: [] });
-    }
-});
-
-router.post('/openai/decode', async function (req, res) {
-    try {
-        if (!req.body) return res.sendStatus(400);
-
-        const resolved = await resolveOpenAIRouteRequest(req);
-        if (!resolved) return res.sendStatus(400);
-        const decoding = resolved.llamaCpp ? (resolved.localCopy && localResolution(resolved.localCopy, null)) : resolved;
-        if (!decoding || decoding.kind === 'estimate') {
-            return res.send({ text: '' });
-        }
-        return chatCompletionTokenizerHandler(decoding, 'decode', req.user?.directories)(req, res);
-    } catch (error) {
-        console.error(error);
-        return res.send({ text: '' });
-    }
-});
 
 /**
  * @param {import('express').Request} request
@@ -1456,58 +1106,4 @@ export async function encodeViaTextgenAPI(request, text, baseUrl, model, apiType
         console.error(error);
         return { error: true };
     }
-}
-
-/**
- * @param {{id: string, model?: string}} tokenizer
- * @returns {import('tiktoken').Tiktoken}
- */
-function getTiktokenFor(tokenizer) {
-    return getTiktokenTokenizer(tokenizer.id === tokenizers.OPENAI ? tokenizer.model : 'gpt2');
-}
-
-/**
- * @param {{id: string, source?: string, name: string}} tokenizer
- * @param {LocalTokenizerOptions} options
- * @returns {Promise<{isSentencepiece: boolean, instance: any}>}
- */
-async function getLocalInstance(tokenizer, options) {
-    const instance = await getLocalTokenizer(tokenizer, options)?.get();
-    if (!instance) {
-        throw new Error(`Failed to load the ${tokenizer.name} tokenizer`);
-    }
-    return { isSentencepiece: !tokenizer.source && SENTENCEPIECE_TOKENIZER_TYPES.has(TOKENIZER_TYPE_KEYS[tokenizer.id]), instance };
-}
-
-/**
- * @param {{id: string, source?: string, name: string, model?: string}} tokenizer
- * @param {string} text
- * @param {number[]} ids
- * @param {LocalTokenizerOptions} [options]
- * @returns {Promise<string[]>}
- */
-export async function getLocalEncodeChunks(tokenizer, text, ids, options = {}) {
-    if (tokenizer.id === tokenizers.OPENAI || tokenizer.id === tokenizers.GPT2) {
-        return getTiktokenChunks(getTiktokenFor(tokenizer), ids);
-    }
-    const { isSentencepiece, instance } = await getLocalInstance(tokenizer, options);
-    return isSentencepiece ? instance.encodePieces(text) : await getDecodedChunks(instance, ids);
-}
-
-/**
- * @param {{id: string, source?: string, name: string, model?: string}} tokenizer
- * @param {number[]} ids
- * @param {LocalTokenizerOptions} [options]
- * @returns {Promise<{text: string, chunks?: string[]}>}
- */
-export async function decodeWithLocalTokenizer(tokenizer, ids, options = {}) {
-    if (tokenizer.id === tokenizers.OPENAI || tokenizer.id === tokenizers.GPT2) {
-        return { text: new TextDecoder().decode(getTiktokenFor(tokenizer).decode(new Uint32Array(ids))) };
-    }
-    const { isSentencepiece, instance } = await getLocalInstance(tokenizer, options);
-    if (isSentencepiece) {
-        const chunks = await Promise.all(ids.map(id => instance.decodeIds([id])));
-        return { text: chunks.join(''), chunks };
-    }
-    return { text: await instance.decode(new Int32Array(ids)), chunks: await getDecodedChunks(instance, ids) };
 }

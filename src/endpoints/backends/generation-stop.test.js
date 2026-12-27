@@ -17,10 +17,10 @@ import { test } from 'bun:test';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const { router: textCompletionsRouter, generateTextCompletion } = await import('./text-completions.js');
-const { router: chatCompletionsRouter, generateChatCompletion } = await import('./chat-completions.js');
-const textRouter = routerWithGenerate(textCompletionsRouter, generateTextCompletion);
-const chatRouter = routerWithGenerate(chatCompletionsRouter, generateChatCompletion);
+const { generateTextCompletion } = await import('./text-completions.js');
+const { generateChatCompletion } = await import('./chat-completions.js');
+const textRouter = routerWithGenerate(generateTextCompletion);
+const chatRouter = routerWithGenerate(generateChatCompletion);
 const { writeAllSettings } = await import('../../settings-store.js');
 const { writeSecret, SECRET_KEYS } = await import('../secrets.js');
 const { CompactStreamDecoder } = await import('../../../public/scripts/llamacpp-compact-stream.js');

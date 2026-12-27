@@ -27,8 +27,8 @@ let openRouterFakeBackendUrl = null;
     });
 }
 
-const { router: textCompletionsRouter, generateTextCompletion, buildRawActionTextCompletionRequest } = await import('./text-completions.js');
-const router = routerWithGenerate(textCompletionsRouter, generateTextCompletion);
+const { generateTextCompletion, buildRawActionTextCompletionRequest } = await import('./text-completions.js');
+const router = routerWithGenerate(generateTextCompletion);
 const { writeAllSettings } = await import('../../settings-store.js');
 const { importWorldInfoFromRaw } = await import('../worldinfo.js');
 const { writeSecret, deleteSecret, SECRET_KEYS } = await import('../secrets.js');

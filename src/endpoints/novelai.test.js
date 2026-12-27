@@ -26,8 +26,8 @@ let novelFakeBackendUrl = null;
     });
 }
 
-const { router: novelRouter, generateNovel, buildRawActionNovelRequest } = await import('./novelai.js');
-const router = routerWithGenerate(novelRouter, generateNovel);
+const { generateNovel, buildRawActionNovelRequest } = await import('./novelai.js');
+const router = routerWithGenerate(generateNovel);
 const { writeAllSettings } = await import('../settings-store.js');
 const { writeSecret, SECRET_KEYS } = await import('./secrets.js');
 const { forwardAndPersistCompactStream } = await import('./backends/text-completions.js');

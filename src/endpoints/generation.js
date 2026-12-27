@@ -1,6 +1,5 @@
 import express from 'express';
 import { Refused } from '@st/server-ui';
-import { requireSessionHeader } from '../request-session.js';
 import { promptFailure } from '../damaged.js';
 import { unstoredReply } from '../assistant-reply-persist.js';
 import { readReasoningFormat } from '../reply-reasoning.js';
@@ -16,7 +15,7 @@ import { previewNames } from './macros.js';
 import { rawPrompt } from '../raw-prompt.js';
 import { chatContext, chatSettings, pointOfReply } from '../chat-request.js';
 import { messageAsked, promptAsked } from '../reply-turn.js';
-import { likelySpeaker, startRound } from '../rounds.js';
+import { likelySpeaker } from '../rounds.js';
 import { writeBack } from '../token-count-store.js';
 import { carriedSettings } from './settings.js';
 
@@ -99,12 +98,6 @@ export async function generateTurn(request, response) {
     if (!target) return;
     await GENERATORS[target.api](request, response);
 }
-
-// The answer is the first turn of the round.
-router.post('/generate', requireSessionHeader, applyCarriedSettings, async function (request, response) {
-    const turn = await startRound(request, generateTurn).turn(0);
-    turn?.response.answer(response);
-});
 
 /**
  * The prompt a reply would get now.

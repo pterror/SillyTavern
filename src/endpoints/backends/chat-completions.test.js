@@ -60,8 +60,8 @@ const tokenizerDownloadRequests = [];
     });
 }
 
-const { router: chatCompletionsRouter, generateChatCompletion, buildRawActionChatCompletionRequest } = await import('./chat-completions.js');
-const router = routerWithGenerate(chatCompletionsRouter, generateChatCompletion);
+const { generateChatCompletion, buildRawActionChatCompletionRequest } = await import('./chat-completions.js');
+const router = routerWithGenerate(generateChatCompletion);
 const { writeAllSettings } = await import('../../settings-store.js');
 const { writeSecret, SECRET_KEYS } = await import('../secrets.js');
 const { tokenKeyHash, TOKEN_KEY_KINDS } = await import('../../token-count-store.js');

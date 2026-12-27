@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spyOn } from 'bun:test';
 
-import express from 'express';
 import { testTmpdir } from '../tests/util/temp-run-root.js';
 import { mockOutgoing } from '../tests/util/outgoing-mock.js';
 
@@ -163,52 +162,33 @@ globalThis.DATA_ROOT = root;
 const directories = { root };
 const { writeSecret, SECRET_KEYS } = await import('./endpoints/secrets.js');
 const secretId = writeSecret(directories, SECRET_KEYS.OPENROUTER, 'sk-or-test');
-// /status reads the connection from the user's stored settings.
+// The status checks read the connection from the user's stored settings.
 {
     const engine = (await import('../engine/load.js')).loadEngine().binding;
     (await import('./user-stores.js')).setStoreEngine(() => engine);
 }
 const { writeSettingsKeys } = await import('./settings-store.js');
-const { router: chatCompletionsRouter } = await import('./endpoints/backends/chat-completions.js');
-const { router: textCompletionsRouter } = await import('./endpoints/backends/text-completions.js');
+const { chatCompletionStatus } = await import('./endpoints/backends/chat-completions.js');
+const { textCompletionStatus } = await import('./endpoints/backends/text-completions.js');
+const { connectionFor } = await import('./connection.js');
 
 /**
- * @param {import('express').Router} router
+ * @param {(connection: import('./connection.js').Connection) => Promise<import('./status-reply.js').StatusReply>} check
  * @param {Record<string, unknown>} connection connection settings by upstream path
  */
-async function postStatus(router, connection) {
+async function checkStatus(check, connection) {
     writeSettingsKeys(directories, connection);
-    const app = express();
-    app.use(express.json());
-    app.use((req, _res, next) => {
-        // @ts-ignore
-        req.user = { directories };
-        next();
-    });
-    app.use('/', router);
-    const server = app.listen(0, '127.0.0.1');
-    await new Promise(resolve => server.once('listening', resolve));
-    try {
-        const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
-        const reply = await fetch(`http://127.0.0.1:${port}/status`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none' },
-            body: '{}',
-        });
-        assert.equal(reply.status, 200);
-    } finally {
-        await new Promise(resolve => server.close(resolve));
-    }
+    assert.equal((await check(connectionFor(directories, {}))).status, 200);
 }
 
-await testCase('chat completion OpenRouter /status refreshes the list', async () => {
-    await postStatus(chatCompletionsRouter, { main_api: 'openai', 'oai_settings.chat_completion_source': 'openrouter', 'oai_settings.secret_id': secretId });
+await testCase('chat completion OpenRouter status check refreshes the list', async () => {
+    await checkStatus(connection => chatCompletionStatus(directories, connection, async () => /** @type {any} */ ({})), { main_api: 'openai', 'oai_settings.chat_completion_source': 'openrouter', 'oai_settings.secret_id': secretId });
     assert.deepEqual(requests, [MODELS_URL]);
     assert.deepEqual(await lookupOpenRouterHuggingFaceId('deepseek/deepseek-chat-v3.1', { fetchModels: noFetch }), { ok: true, huggingFaceId: 'deepseek-ai/DeepSeek-V3.1' });
 });
 
-await testCase('text completion OpenRouter /status refreshes the list', async () => {
-    await postStatus(textCompletionsRouter, { main_api: 'textgenerationwebui', 'textgenerationwebui_settings.type': 'openrouter', 'textgenerationwebui_settings.secret_id': secretId });
+await testCase('text completion OpenRouter status check refreshes the list', async () => {
+    await checkStatus(connection => textCompletionStatus(directories, connection), { main_api: 'textgenerationwebui', 'textgenerationwebui_settings.type': 'openrouter', 'textgenerationwebui_settings.secret_id': secretId });
     assert.deepEqual(requests, [MODELS_URL]);
     assert.deepEqual(await lookupOpenRouterHuggingFaceId('deepseek/deepseek-chat-v3.1', { fetchModels: noFetch }), { ok: true, huggingFaceId: 'deepseek-ai/DeepSeek-V3.1' });
 });

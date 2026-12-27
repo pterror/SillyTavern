@@ -6,7 +6,7 @@ import { imageSize } from 'image-size';
 import writeFileAtomic from 'write-file-atomic';
 
 import { TYPE } from './library-codes.js';
-import { imagesOf, removeImage, setImageCrop, writeAccountImage } from './image-entities.js';
+import { imagesOf, removeImage, writeAccountImage } from './image-entities.js';
 import { cropOf, thumbnailsOf } from './thumbnail-urls.js';
 import { userStore } from './user-stores.js';
 import { getUserDirectories, toAvatarKey, toKey } from './users.js';
@@ -57,28 +57,16 @@ async function accountLib(handle) {
 }
 
 /**
- * Replaces the account image with `image`, uncropped; null removes it.
  * @param {string} handle
- * @param {Buffer | null} image
- */
-export function setAccountAvatar(handle, image) {
-    return serialized(handle, () => replace(handle, image));
-}
-
-/**
- * @param {string} handle
- * @param {Buffer | null} image
+ * @param {Buffer} image
  */
 async function replace(handle, image) {
     const { directories, lib } = await accountLib(handle);
-    let file = null;
-    if (image !== null) {
-        const { type } = imageSize(image);
-        if (!type) throw new Error('Not an image');
-        file = `${FILE}.${type}`;
-        await writeFileAtomic(path.join(directories.user, file), image);
-        await writeAccountImage(lib, file, image);
-    }
+    const { type } = imageSize(image);
+    if (!type) throw new Error('Not an image');
+    const file = `${FILE}.${type}`;
+    await writeFileAtomic(path.join(directories.user, file), image);
+    await writeAccountImage(lib, file, image);
     for (const old of await imagesOf(lib, TYPE.accountImage)) {
         if (old.key === file) continue;
         await removeImage(lib, TYPE.accountImage, old.key);
@@ -139,30 +127,6 @@ export async function accountAvatar(handle) {
         console.warn(`[accounts] cannot read avatar of ${handle}:`, error);
         return { avatar: DEFAULT_AVATAR, avatar_crop: null, avatar_custom: false };
     }
-}
-
-/**
- * @param {string} handle
- * @param {import('./thumbnail-urls.js').Crop | null} crop
- * @returns {Promise<boolean>} false when the account has no image of its own
- */
-export function setAccountAvatarCrop(handle, crop) {
-    return serialized(handle, async () => {
-        const { lib } = await accountLib(handle);
-        const [own] = await imagesOf(lib, TYPE.accountImage);
-        return own ? setImageCrop(lib, TYPE.accountImage, own.key, crop) : false;
-    });
-}
-
-/**
- * @param {string} handle
- * @returns {Promise<string | null>} path of the uploaded account image
- */
-export async function accountAvatarOriginal(handle) {
-    await adoptStoredDataUrl(handle);
-    const { directories, lib } = await accountLib(handle);
-    const [own] = await imagesOf(lib, TYPE.accountImage);
-    return own ? path.join(directories.user, own.key) : null;
 }
 
 /**

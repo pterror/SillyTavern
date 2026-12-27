@@ -26,8 +26,8 @@ let hordeFakeBackendUrl = null;
     });
 }
 
-const { router: hordeRoutes, generateHorde, _setHordePollingConfigForTests } = await import('./horde.js');
-const hordeRouter = routerWithGenerate(hordeRoutes, generateHorde, '/generate-text');
+const { generateHorde, _setHordePollingConfigForTests } = await import('./horde.js');
+const hordeRouter = routerWithGenerate(generateHorde, '/generate-text');
 const { stopGeneration } = await import('../../tests/util/generation-entries.js');
 const { handleGenerationResume } = await import('./backends/llamacpp-compact-stream.js');
 const { buildRawActionKoboldRequest } = await import('./backends/kobold.js');

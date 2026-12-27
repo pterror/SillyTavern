@@ -113,8 +113,8 @@ function app() {
         }, next);
     });
     made.use(streamAsSetting());
-    made.use('/api/backends/text-completions', routerWithGenerate(textCompletions.router, textCompletions.generateTextCompletion));
-    made.use('/api/backends/chat-completions', routerWithGenerate(chatCompletions.router, chatCompletions.generateChatCompletion));
+    made.use('/api/backends/text-completions', routerWithGenerate(textCompletions.generateTextCompletion));
+    made.use('/api/backends/chat-completions', routerWithGenerate(chatCompletions.generateChatCompletion));
     return made;
 }
 

@@ -1,9 +1,6 @@
-import express from 'express';
-
 import { connectionSecret } from './secrets.js';
-import { chosenSecretFor, connectionOfRequest, readSettingsFor, settingsContextOf } from '../settings-reads.js';
+import { chosenSecretFor, readSettingsFor, settingsContextOf } from '../settings-reads.js';
 import { promptFailure } from '../damaged.js';
-import { carriedSettings } from './settings.js';
 import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../tokenizer-resolve.js';
 import { createStoredCounter, writeBack } from '../token-count-store.js';
 import { tokenizers } from '../tokenizer-ids.js';
@@ -18,7 +15,7 @@ import { anchorOf, isChatTurn, openReplyTurn, pendingReplyOf, textCompletionQuie
 import { withGenerationStop } from '../generation-stop.js';
 import { forwardAndPersistCompactStream } from './backends/text-completions.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
-import { sendReply, statusReply } from '../status-reply.js';
+import { statusReply } from '../status-reply.js';
 
 const API_NOVELAI = 'https://api.novelai.net';
 const TEXT_NOVELAI = 'https://text.novelai.net';
@@ -125,10 +122,8 @@ function getRepPenaltyWhitelist(model) {
     return null;
 }
 
-export const router = express.Router();
-
 /**
- * NovelAI status check of `connection`: the subscription, as the status route answers it.
+ * NovelAI status check of `connection`: the subscription.
  * @param {import('../users.js').UserDirectoryList} directories
  * @param {import('../connection.js').Connection} connection
  * @returns {Promise<import('../status-reply.js').StatusReply>}
@@ -166,10 +161,6 @@ export async function novelStatus(directories, connection) {
         return res.send({ error: true }).reply;
     }
 }
-
-router.post('/status', carriedSettings('the connection wasn\'t checked'), async function (req, res) {
-    return sendReply(res, await novelStatus(req.user.directories, await connectionOfRequest(req)));
-});
 
 /**
  * @param {import('../users.js').UserDirectoryList} directories

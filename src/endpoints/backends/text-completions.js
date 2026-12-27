@@ -36,7 +36,7 @@ import { logBackendFailure } from '../../backend-unreachable.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStop, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
 import { learnChatTemplate, rememberChatTemplate, rememberServedModel } from '../../model-templates.js';
-import { sendReply, statusReply } from '../../status-reply.js';
+import { statusReply } from '../../status-reply.js';
 
 export const router = express.Router();
 
@@ -308,8 +308,7 @@ async function abortKoboldCppRequest(request, url) {
 
 //************** Ooba/OpenAI text completions API
 /**
- * Text completion status check of `connection`: the loaded model and the server's model list, as the status route
- * answers them.
+ * Text completion status check of `connection`: the loaded model and the server's model list.
  * @param {import('../../users.js').UserDirectoryList} directories
  * @param {import('../../connection.js').Connection} connection
  * @returns {Promise<import('../../status-reply.js').StatusReply>}
@@ -358,15 +357,6 @@ export async function textCompletionStatus(directories, connection) {
     }
 }
 
-router.post('/status', carriedSettings('the connection wasn\'t checked'), async function (request, response) {
-    try {
-        return sendReply(response, await textCompletionStatus(request.user.directories, await connectionOfRequest(request)));
-    } catch (error) {
-        console.error(error);
-        return response.sendStatus(500);
-    }
-});
-
 /**
  * The text completion server's `/props` (llama.cpp, KoboldCpp), with `chat_template_hash`; remembers its chat
  * template. Null when the server has no text completion address or doesn't answer.
@@ -405,19 +395,6 @@ export async function textCompletionProps(directories, connection) {
     rememberChatTemplate({ ...backend, model: connection.model }, props.chat_template);
     return props;
 }
-
-router.post('/props', carriedSettings('server properties weren\'t loaded'), async function (request, response) {
-    let server = '';
-    try {
-        const connection = await connectionOfRequest(request);
-        server = textServerOf(connection)?.serverUrl ?? '';
-        const props = await textCompletionProps(request.user.directories, connection);
-        return props === null ? response.sendStatus(400) : response.send(props);
-    } catch (error) {
-        logBackendFailure(server, error, () => console.error(error));
-        return response.sendStatus(500);
-    }
-});
 
 /**
  * @param {import('../../users.js').UserDirectoryList} directories

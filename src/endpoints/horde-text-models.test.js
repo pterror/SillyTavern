@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { afterAll, spyOn, test } from 'bun:test';
 
-import express from 'express';
 import { mockOutgoing } from '../../tests/util/outgoing-mock.js';
 
 
@@ -30,28 +29,13 @@ const fake = http.createServer((req, res) => {
 await new Promise(resolve => fake.listen(0, '127.0.0.1', resolve));
 fakeUrl = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (fake.address()).port}`;
 
-const { router } = await import('./horde.js');
-const app = express();
-app.use(express.json());
-app.use('/api/horde', router);
-const server = await new Promise(resolve => {
-    const s = app.listen(0, '127.0.0.1', () => resolve(s));
-});
-const base = `http://127.0.0.1:${server.address().port}`;
+const { hordeTextModels } = await import('./horde.js');
 
 afterAll(() => {
-    server.close();
     fake.close();
 });
 
-async function textModels() {
-    const response = await fetch(`${base}/api/horde/text-models`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-ST-Session': 'none' },
-        body: JSON.stringify({ force: true }),
-    });
-    return { status: response.status, body: await response.json() };
-}
+const textModels = () => hordeTextModels(true);
 
 test('Horde error object: failed fetch', async () => {
     modelsMock = { status: 429, body: { message: 'Too many requests from this client agent' } };

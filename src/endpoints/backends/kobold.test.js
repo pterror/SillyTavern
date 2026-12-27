@@ -14,8 +14,8 @@ import { mockOutgoing } from '../../../tests/util/outgoing-mock.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const { router: koboldRouter, generateKobold, buildRawActionKoboldRequest } = await import('./kobold.js');
-const router = routerWithGenerate(koboldRouter, generateKobold);
+const { generateKobold, buildRawActionKoboldRequest } = await import('./kobold.js');
+const router = routerWithGenerate(generateKobold);
 const { forwardAndPersistCompactStream } = await import('./text-completions.js');
 const { CompactStreamDecoder } = await import('../../../public/scripts/llamacpp-compact-stream.js');
 const { writeAllSettings } = await import('../../settings-store.js');

@@ -70,7 +70,6 @@ import { tabPorts } from './tab-ports.js';
 import { readTabStates, writeTabState } from './tab-states.js';
 import { nameStylesPorts } from './name-styles-store.js';
 import { chatReadsBook } from './chat-links.js';
-import { deviceHeaderOf, sessionHeaderOf } from './request-session.js';
 import { References } from './world-info/references.js';
 import { entrySettingsOf, worldbuildingEntryPorts } from './world-info/worldbuilding-entries.js';
 import { entryAsWorld } from './world-info-engine.js';
@@ -324,44 +323,6 @@ export function markSettingsWrites(request, response, next) {
         if (response.statusCode >= 400) return;
         const views = written ?? (response.getHeader('X-ST-Settings-Saved') === undefined ? undefined : SETTINGS_VIEWS);
         if (views) ui.changed(uiUser(request), views);
-    });
-    next();
-}
-
-/**
- * Middleware: stores the model list from a chat completion status response for `response.locals.chatSource`.
- * @param {import('express').Request} request
- * @param {import('express').Response} response
- * @param {import('express').NextFunction} next
- */
-export function rememberModelLists(request, response, next) {
-    if (!request.user) return next();
-    const json = response.json.bind(response);
-    response.json = body => {
-        const source = response.locals.chatSource;
-        if (response.statusCode < 400 && typeof source === 'string' && Array.isArray(body?.data)) {
-            const user = uiUser(request);
-            rememberModelList(request.user.directories, source, body.data)
-                .then(changed => changed && ui.changed(user, CONNECTION_VIEWS))
-                .catch(error => console.error('[model lists] cannot store model list:', error));
-        }
-        return json(body);
-    };
-    next();
-}
-
-/**
- * Middleware: refreshes settings views when a status check changes a KoboldAI server's detected flavor.
- * @param {import('express').Request} request
- * @param {import('express').Response} response
- * @param {import('express').NextFunction} next
- */
-export function rememberKoboldFlavors(request, response, next) {
-    if (!request.user) return next();
-    const before = koboldFlavorsVersion();
-    const user = uiUser(request);
-    response.on('finish', () => {
-        if (koboldFlavorsVersion() !== before) ui.changed(user, CONNECTION_VIEWS);
     });
     next();
 }
@@ -885,8 +846,8 @@ const worldbuildingPorts = {
 };
 
 /**
- * Keeps from the connection status check a chat source's model list, as `rememberModelLists` does for the status
- * route, or the context size the service reports, in its `reportedContextList`.
+ * Keeps from the connection status check a chat source's model list, or the context size the service reports, in its
+ * `reportedContextList`.
  * @param {import('@st/settings/server').LiveContext} at
  * @param {import('./connection-check.js').ConnectionCheck} check
  */
@@ -905,8 +866,7 @@ function rememberCheckedModels(at, check) {
 }
 
 // `koboldFlavorsVersion` as of the last connection status check. A check that detects KoboldCpp or KoboldAI changes
-// the connection's `main_api` (apiOf in src/connection.js), so the settings views change, as `rememberKoboldFlavors`
-// reports for the status routes.
+// the connection's `main_api` (apiOf in src/connection.js), so the settings views change.
 let koboldFlavorsChecked = koboldFlavorsVersion();
 
 /**
@@ -1101,22 +1061,6 @@ export const ui = createUi([backgrounds, settings, personas.feature, presetsFeat
     },
     lastChat: chatOfSession,
 });
-
-/**
- * Name styles for `things` (entity ids) drawn by a legacy page, recorded under `scope` so a style edit pushes them
- * again. Requests without a session get none.
- * @param {import('express').Request} request
- * @param {string} scope
- * @param {(string | bigint | null | undefined)[]} things
- * @param {{ adding?: boolean }} [o] `adding`: add `things` to the scope's existing set instead of replacing it
- * @returns {Promise<import('@st/protocol/name-styles').NameStyles>}
- */
-export async function pageNameStyles(request, scope, things, { adding = false } = {}) {
-    const session = sessionHeaderOf(request);
-    const thingIds = [...new Set(things.filter(t => t !== null && t !== undefined).map(String))];
-    if (!request.user || session === undefined || session === 'none') return { styles: {}, things: {} };
-    return nameStyles.nameStylesOf({ user: uiUser(request), session, actsFor: session, device: deviceHeaderOf(request), chat: null }, scope, thingIds, { adding });
-}
 
 /**
  * @param {import('express').Request} request

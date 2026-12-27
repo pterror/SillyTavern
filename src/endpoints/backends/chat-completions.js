@@ -63,10 +63,8 @@ import { substituteNames } from '../../name-substitution.js';
 import { refreshLlamaCppDetection } from '../../custom-llamacpp.js';
 import { createLlamaCppPropsCheck } from '../../llamacpp-props.js';
 import { writeBack } from '../../token-count-store.js';
-import { connectionOfRequest, readSettingsFor, resolveSettingsFor } from '../../settings-reads.js';
-import { carriedSettings } from '../settings.js';
-import { previewNames } from '../macros.js';
-import { sendReply, statusReply } from '../../status-reply.js';
+import { readSettingsFor, resolveSettingsFor } from '../../settings-reads.js';
+import { statusReply } from '../../status-reply.js';
 import { resolveChatCompletionGenerationInput } from '../../chat-completion-generation-input.js';
 import { chatModelOf, chatSourceOf, connectionFor } from '../../connection.js';
 import { read } from '../../../packages/features/settings/setting.js';
@@ -1955,10 +1953,8 @@ async function sendAzureOpenAIRequest(request, response, persist, warnings = nul
     }
 }
 
-export const router = express.Router();
-
 /**
- * Chat completion status check of `connection`: the service's model list, as the status route answers it.
+ * Chat completion status check of `connection`: the service's model list.
  * @param {import('../../users.js').UserDirectoryList} directories
  * @param {import('../../connection.js').Connection} connection
  * @param {() => Promise<import('../macros.js').ScopeNames['names']>} namesOf names for macros in the extra headers
@@ -2325,18 +2321,6 @@ export async function chatCompletionStatus(directories, connection, namesOf) {
     }
     return statusResponse.reply;
 }
-
-router.post('/status', carriedSettings('the connection wasn\'t checked'), async function (request, response) {
-    try {
-        const connection = await connectionOfRequest(request);
-        const source = chatSourceOf(connection);
-        if (source !== undefined) response.locals.chatSource = source;
-        return sendReply(response, await chatCompletionStatus(request.user.directories, connection, async () => (await previewNames(request, { character: request.body.character })).names));
-    } catch (error) {
-        console.error(error);
-        return response.send({ error: true });
-    }
-});
 
 /**
  * @param {string} source
