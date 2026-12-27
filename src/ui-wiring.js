@@ -54,7 +54,7 @@ import { characterEditorPorts } from './character-editor-store.js';
 import { OPTION_SETTINGS, PAGE as BACKGROUNDS_PAGE, VIEW as BACKGROUNDS_VIEW } from '@st/backgrounds/protocol';
 import { LIST_VIEW as CHARACTER_LIST_VIEW, PAGE as CHARACTERS_PAGE, STATE_VIEW as CHARACTER_LIST_STATE_VIEW, TAGS_VIEW as CHARACTER_LIST_TAGS_VIEW } from '@st/character-browser/protocol';
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
-import { KEYS_PAGE } from '@st/protocol';
+import { BACKUPS_PAGE, KEYS_PAGE } from '@st/protocol';
 import { FOUND_VIEW as TAGS_FOUND_VIEW, ON_VIEW as TAGS_ON_VIEW, PAGE as TAGS_PAGE, VIEW as TAGS_VIEW } from '@st/tags/protocol';
 import { tagsFeature } from '@st/tags/server';
 import { tagPorts, watchTagMoves } from './tag-ports.js';
@@ -1026,6 +1026,7 @@ export const tabs = tabsFeature({
     pageOf(USAGE_STATS_PAGE, usageStats.feature),
     pageOf(HELP_PAGE, help),
     KEYS_PAGE,
+    BACKUPS_PAGE,
     pageOf(TAGS_PAGE, tags.feature),
     pageOf(NAME_STYLES_PAGE, nameStyles.feature),
     pageOf(WORLDBUILDING_PAGE, worldbuilding),

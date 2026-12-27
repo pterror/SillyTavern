@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { test, expect } from './fixtures.js';
-import { beginWith, connectWith, messagesIn, say, setTextStreaming, storedLine, testSetup } from './frontent-test-utils.js';
+import { beginWith, connectWith, connectionStatus, messagesIn, say, setTextStreaming, storedLine, testSetup } from './frontent-test-utils.js';
 import { createCharacter } from './llamacpp-mock.js';
 
 if (process.env.PLAYWRIGHT_CHROME_PATH) {
@@ -50,8 +50,7 @@ for (const type of ['koboldcpp', 'generic']) {
                 [`textgenerationwebui_settings.server_urls.${type}`]: mock.url,
             });
             await setTextStreaming(page, false);
-            // @ts-ignore
-            await expect.poll(() => page.evaluate(() => stTest.context().onlineStatus), { timeout: 15000 }).toBe(MODEL);
+            await expect.poll(async () => (await connectionStatus(page))?.model, { timeout: 15000 }).toBe(MODEL);
 
             const character = await createCharacter(page, `ReplyModel-${type}`);
             await beginWith(page, [character]);

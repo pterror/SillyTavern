@@ -72,7 +72,7 @@ test.describe('world tools', () => {
         await expect(panel).toBeVisible();
         await expect.poll(() => page.evaluate(async () => {
             const { newUi } = await import('/scripts/new-ui-page.js');
-            return newUi().settings.value('world_info_settings.world_info_character_strategy');
+            return newUi().settings.value('world_info/character_strategy');
         })).toBe('character_first');
     });
 

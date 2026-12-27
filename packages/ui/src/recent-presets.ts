@@ -1,5 +1,5 @@
-import { used } from '../listing.ts';
-import type { RecentKeys } from '../listing.ts';
+import { used } from '@st/presets/page';
+import type { RecentKeys } from '@st/presets/page';
 
 const RECENT_KEY = 'presets/recent';
 

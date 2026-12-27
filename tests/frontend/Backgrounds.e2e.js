@@ -260,7 +260,6 @@ test.describe('Backgrounds page', () => {
         const user = (await backgroundsPage(page).locator('[data-kit="level-range"] [data-stop]').evaluateAll(stops => stops.map(stop => stop.getAttribute('data-stop')))).indexOf('user');
         await expect(thumb).toHaveAttribute('aria-valuenow', String(user));
         await topHandleAt(page, 'default');
-        await expect(page.locator('#settings_levels .settings_level_label[data-level="user"]')).toHaveClass(/settings_level_in_range/);
 
         const before = await currentBackground(page);
         const file = await anotherBackground(page);

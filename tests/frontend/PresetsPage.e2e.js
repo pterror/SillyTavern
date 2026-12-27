@@ -26,8 +26,7 @@ const stored = (page, name) => page.evaluate(name => {
 
 /** @param {import('@playwright/test').Page} page */
 async function openPresets(page) {
-    await page.locator('#leftNavDrawerIcon').click();
-    await page.locator('.settings_open_presets:visible').first().click();
+    await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().tabs.openPage('presets'));
     await expect(page.getByRole('listbox', { name: 'Presets', exact: true })).toBeVisible({ timeout: 10000 });
 }
 

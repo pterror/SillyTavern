@@ -78,11 +78,9 @@ test.describe('clip_behind_overlays', () => {
 
     test('sets no clipPath while off', async ({ page }) => {
         await setClipBehindOverlays(page, false);
-        await page.locator('#leftNavDrawerIcon').click();
-        await expect(page.locator('#left-nav-panel')).toHaveClass(/openDrawer/);
         await openAPopoverOverTheChat(page);
         await settle(page);
-        expect(await page.evaluate(() => [...document.querySelectorAll('#sheld, .drawer-content')]
+        expect(await page.evaluate(() => [...document.querySelectorAll('#sheld')]
             .filter(el => el instanceof HTMLElement && el.style.clipPath).map(el => el.id))).toEqual([]);
 
         await setClipBehindOverlays(page, true);

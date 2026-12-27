@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { characterEditor, createCharacters, editCharacter, editorSource, testSetup } from './frontent-test-utils.js';
+import { characterEditor, createCharacters, editCharacter, editorSource, stateSetting, testSetup } from './frontent-test-utils.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 
@@ -22,7 +22,7 @@ async function openPresets(page) {
  */
 async function editDescription(page, description) {
     const [character] = await createCharacters(page, ['Search'], { fields: { description } });
-    await page.evaluate(async () => (await import('/scripts/view-state.js')).setViewState('editor_toolbar', ['bold', 'find', 'presets']));
+    await stateSetting(page, 'editor_toolbar', ['bold', 'find', 'presets']);
     await editCharacter(page, character);
     await characterEditor(page).getByRole('tab', { name: 'Description', exact: true }).click();
     await content(page).click();

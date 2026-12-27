@@ -270,21 +270,6 @@ export async function editCharacter(page, character) {
 }
 
 /**
- * @param {import('@playwright/test').Page} page
- * @param {string} key
- */
-export async function awaitPowerUserSettingStored(page, key) {
-    await expect.poll(() => page.evaluate(async (key) => {
-        // @ts-ignore
-        const context = stTest.context();
-        const response = await fetch('/api/settings/get', { method: 'POST', headers: context.getRequestHeaders(), body: '{}' });
-        const { settings } = await response.json();
-        const stored = (typeof settings === 'string' ? JSON.parse(settings) : settings)?.power_user?.[key];
-        return JSON.stringify(stored) === JSON.stringify(context.powerUserSettings[key]);
-    }, key), { timeout: 15000 }).toBe(true);
-}
-
-/**
  * What the server says a setting comes to in the tab used last, for one that the new page puts into effect.
  * @param {import('@playwright/test').Page} page
  * @param {any} name
@@ -298,9 +283,7 @@ export function appliedSetting(page, name) {
  * @param {boolean} on
  */
 export async function setClipBehindOverlays(page, on) {
-    const checkbox = page.locator('#clipBehindOverlays');
-    if (await checkbox.isChecked() === on) return;
-    await checkbox.evaluate(el => el.click());
+    await setSetting(page, 'theme/clip_behind_overlays', on);
     await expect.poll(() => appliedSetting(page, 'theme/clip_behind_overlays')).toBe(on);
 }
 
@@ -434,7 +417,7 @@ export const seraphina = page => characterNamed(page, 'Seraphina');
  * @returns {Promise<string[]>}
  */
 export function stackMismatches(page, {
-    layers = '.drawer-content, #movingDivs > *, body > .draggable',
+    layers = '#movingDivs > *, body > .draggable',
     overlays = '',
     step = 17,
 } = {}) {
@@ -477,7 +460,7 @@ export function stackMismatches(page, {
         };
         const modal = document.querySelector('dialog:modal');
         const inTopLayer = (/** @type {HTMLElement} */ el) => el.closest('dialog, [popover]') !== null;
-        const blockers = [...all, document.getElementById('top-bar'), document.getElementById('top-settings-holder')].filter(Boolean);
+        const blockers = all;
         const out = [];
         for (const [i, layer] of all.entries()) {
             const above = all.slice(i + 1).filter(other => !other.contains(layer) && (!layer.contains(other) || inTopLayer(other)));
@@ -648,28 +631,41 @@ export async function createAndEdit(page, name) {
 }
 
 /**
- * Saves settings `keys`, by upstream path as /api/settings/save-partial takes them, and waits until the server's push
- * of them reached the page: a page save before that is checked against the old hashes and refused.
+ * Sets a setting at the top of the window's range, as a settings page does.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ * @param {unknown} value
+ */
+export async function setSetting(page, name, value) {
+    expect(await page.evaluate(async ({ name, value }) => (await import('/scripts/new-ui-page.js')).newUi().settings.setValue(name, value), { name, value })).toBe(true);
+}
+
+/**
+ * Sets a setting where the cascade edits it by default (/api/settings/state), for the tab used last.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name
+ * @param {unknown} value
+ */
+export async function stateSetting(page, name, value) {
+    await page.evaluate(async ({ name, value }) => {
+        const { getRequestHeaders } = await import('/scripts/request-headers.js');
+        const response = await fetch('/api/settings/state', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name, value }) });
+        if (!response.ok) throw new Error(`settings/state: ${response.status}`);
+    }, { name, value });
+}
+
+/**
+ * Saves settings `keys`, by upstream path as /api/settings/save-partial takes them.
  * @param {import('@playwright/test').Page} page
  * @param {Record<string, unknown>} keys
- * @param {Record<string, unknown>} [shown] the values, by the same paths, the page then holds, when the server changes
- *   them (a KoboldCpp server's `main_api: 'kobold'` shows as text completion)
  */
-export async function saveSettingsKeys(page, keys, shown = keys) {
+export async function saveSettingsKeys(page, keys) {
     await page.evaluate(async (keys) => {
         // @ts-ignore
         const headers = stTest.context().getRequestHeaders();
         const response = await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys }) });
         if (!response.ok) throw new Error(`save-partial: ${response.status}`);
     }, keys);
-    await expect.poll(() => page.evaluate(async (keys) => {
-        // @ts-ignore
-        const context = stTest.context();
-        const { kai_settings } = await import('/scripts/kai-settings.js');
-        const objects = { main_api: context.mainApi, oai_settings: context.chatCompletionSettings, textgenerationwebui_settings: context.textCompletionSettings, kai_settings, power_user: context.powerUserSettings };
-        const at = (/** @type {string} */ path) => path.split('.').reduce((/** @type {any} */ value, key) => value?.[key], objects);
-        return Object.keys(keys).filter(path => JSON.stringify(at(path)) !== JSON.stringify(keys[path]));
-    }, shown), { timeout: 15000 }).toEqual([]);
 }
 
 /**
@@ -677,10 +673,16 @@ export async function saveSettingsKeys(page, keys, shown = keys) {
  * @param {boolean} streaming
  */
 export async function setTextStreaming(page, streaming) {
-    await page.evaluate(async (streaming) => {
-        const { stateSetting } = await import('/scripts/settings-state.js');
-        await stateSetting('text/streaming', streaming);
-    }, streaming);
+    await stateSetting(page, 'text/streaming', streaming);
+}
+
+/**
+ * What the page holds of the connection's status check; undefined until it has one.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<{ state: string, model?: string | null } | undefined>}
+ */
+export function connectionStatus(page) {
+    return page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().settings.connection());
 }
 
 /**
@@ -688,12 +690,11 @@ export async function setTextStreaming(page, streaming) {
  * connection passes.
  * @param {import('@playwright/test').Page} page
  * @param {Record<string, unknown>} keys
- * @param {Record<string, unknown>} [shown] as `saveSettingsKeys` takes it
  */
-export async function connectWith(page, keys, shown = keys) {
-    await saveSettingsKeys(page, keys, shown);
-    // @ts-ignore
-    await expect.poll(() => page.evaluate(() => stTest.context().onlineStatus), { timeout: 15000 }).not.toBe('no_connection');
+export async function connectWith(page, keys) {
+    await saveSettingsKeys(page, keys);
+    await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().settings.refreshConnection());
+    await expect.poll(async () => (await connectionStatus(page))?.state, { timeout: 15000 }).toBe('ok');
 }
 
 /**
@@ -740,7 +741,7 @@ export const closeOf = tab => tab.locator('[data-part=close]');
 export const newTabButton = page => page.locator('#tab_strip .layout-group > [data-kit=tabs] > [data-part=end]').getByRole('button', { name: 'New tab' });
 
 /**
- * Chooses `name` in the menu of `tab`; dispatched, not clicked, as a drawer the chat opened may cover the strip.
+ * Chooses `name` in the menu of `tab`.
  * @param {import('@playwright/test').Page} page
  * @param {import('@playwright/test').Locator} tab
  * @param {string} name

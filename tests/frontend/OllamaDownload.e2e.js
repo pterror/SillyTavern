@@ -40,7 +40,7 @@ test('the Connection page\'s Download an Ollama model pulls into the connected O
             'textgenerationwebui_settings.type': 'ollama',
             'textgenerationwebui_settings.server_urls.ollama': ollama.url,
         });
-        await page.locator('#API-status-top').click();
+        await page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().tabs.openPage('settings-connection'));
         const download = page.getByRole('button', { name: 'Download an Ollama model', exact: true });
         await expect(download).toBeVisible();
         await expect(page.getByRole('button', { name: /Tabby/ })).toHaveCount(0);

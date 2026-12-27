@@ -1,4 +1,3 @@
-import { recheckConnection } from '../script.js';
 import { t } from './i18n.js';
 import { newUi } from './new-ui-page.js';
 import { download } from './utils.js';
@@ -6,33 +5,14 @@ import { download } from './utils.js';
 /** @typedef {import('/ui/entry.js').Command} Command */
 
 /**
- * Finds the topmost open panel for Escape to close.
- * @returns {(() => void) | undefined}
- */
-function topPanelCloser() {
-    const click = (/** @type {string} */ selector) => () => void $(selector).trigger('click');
-    if ($('#dialogue_popup').is(':visible')) {
-        return $('#dialogue_popup_cancel').is(':visible') ? click('#dialogue_popup_cancel') : click('#dialogue_popup_ok');
-    }
-    const drawers = $('.drawer-content:visible')
-        .not('#left-nav-panel')
-        .not('#movingDivs > div');
-    if (drawers.length) return () => void drawers.parent().find('.drawer-icon').trigger('click');
-    const moving = $('#movingDivs > div').toArray().reverse().find(div => $(div).is(':visible'));
-    if (moving) return () => void $(moving).find('.floating_panel_close, .dragClose').trigger('click');
-    if ($('#left-nav-panel').is(':visible')) return click('#leftNavDrawerIcon');
-    if ($('.draggable').is(':visible')) return () => void $('.draggable:first').remove();
-    return undefined;
-}
-
-/**
- * Actions injected by the caller, because their modules import script.js, which imports this module.
  * @typedef {object} ConnectionActions
  * @property {() => Promise<void>} testMessage
  * @property {() => Promise<void>} authorizeOpenRouter
  * @property {() => Promise<void>} browseFeatherlessModels
  * @property {() => Promise<void>} downloadOllamaModel
  * @property {() => Promise<void>} downloadTabbyModel
+ * @property {() => Promise<void>} openDeviceList
+ * @property {() => Promise<void>} showDebugMenu
  */
 
 /**
@@ -49,7 +29,7 @@ function connectionCommands(actions) {
             category,
             icon: 'fa-rotate',
             page: { tag: 'connection' },
-            run: () => recheckConnection(),
+            run: () => void newUi().settings.refreshConnection().catch(error => console.error('connection.refresh failed:', error)),
         },
         {
             id: 'connection.testMessage',
@@ -109,7 +89,6 @@ async function exportChatCompletionPreset() {
  */
 export function registerPageCommands(actions) {
     const commands = newUi().commands;
-    const panels = t`Panels`;
     commands.register([{
         id: 'prompts.exportChatCompletion',
         label: t`Export for SillyTavern`,
@@ -120,15 +99,6 @@ export function registerPageCommands(actions) {
     }]);
     commands.register([
         {
-            id: 'panel.close',
-            label: t`Close the top panel`,
-            category: panels,
-            keys: ['Escape'],
-            typing: true,
-            when: () => topPanelCloser() !== undefined,
-            run: () => topPanelCloser()?.(),
-        },
-        {
             id: 'help.open',
             label: t`Help`,
             category: t`General`,
@@ -137,6 +107,22 @@ export function registerPageCommands(actions) {
                 const error = await newUi().help.open('');
                 if (error !== null) toastr.warning(error);
             },
+        },
+    ]);
+    commands.register([
+        {
+            id: 'devices.open',
+            label: t`Devices`,
+            category: t`General`,
+            icon: 'fa-laptop',
+            run: () => void actions.openDeviceList(),
+        },
+        {
+            id: 'debug.open',
+            label: t`Debug Menu`,
+            category: t`General`,
+            icon: 'fa-bug',
+            run: () => void actions.showDebugMenu(),
         },
     ]);
     commands.register(connectionCommands(actions));

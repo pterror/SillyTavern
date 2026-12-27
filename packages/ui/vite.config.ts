@@ -22,7 +22,7 @@ export default defineConfig({
         dir: path.resolve(import.meta.dirname, '..'),
         include: [
             '{ui,page}/{src,test}/**/*.test.{ts,tsx}',
-            'features/*/{page,page-kit,drawer}/**/*.test.{ts,tsx}',
+            'features/*/{page,page-kit,world-info}/**/*.test.{ts,tsx}',
             'kit/test/*.test.tsx',
         ],
         server: { deps: { inline: [/solid-js/, /@solidjs\//, /@pterror\/interact-(core|solid)/] } },

@@ -1,5 +1,5 @@
 import { expect, test } from 'vite-plus/test';
-import { recentStore } from './recent.ts';
+import { recentStore } from '../src/recent-presets.ts';
 
 test('remembers recent presets in storage, and nothing without it', () => {
     const store = recentStore(window.localStorage);

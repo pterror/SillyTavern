@@ -23,21 +23,10 @@ const shownSettings = page => page.evaluate(() => {
     return shown === undefined ? null : JSON.parse(JSON.stringify(shown));
 });
 
-/** @param {import('@playwright/test').Page} page */
-async function openDrawer(page) {
-    await page.locator('#leftNavDrawerIcon').click();
-    await expect(page.locator('#settings_levels .settings_level_track')).toBeVisible();
-}
-
-/** @param {import('@playwright/test').Locator} slider */
-const levelsOn = slider => slider.locator('.settings_level_label').evaluateAll(labels => labels.map(label => label.getAttribute('data-level')));
-
-const drawerSlider = (/** @type {import('@playwright/test').Page} */ page) => page.locator('#settings_levels');
-
 test.describe('settings places', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('a preset touches the places of the settings its statements set; sliders stop only at levels', async ({ page }) => {
+    test('a preset touches the places of the settings its statements set; the level range stops only at levels', async ({ page }) => {
         expect((await act(page, 'presets.all.import', { name: 'Room', settings: {}, overwrite: false })).ok).toBe(true);
         await act(page, 'view.open', { key: 'settings' });
         await expect.poll(async () => (await shownSettings(page))?.levels.map(({ name }) => name)).toContain('Room');
@@ -46,11 +35,6 @@ test.describe('settings places', () => {
         const statement = { set: { key: 'name', equals: 'background/name' }, aspect: 'value', value: 'tavern.jpg' };
         expect(await act(page, 'settings.statements.add', { statement, level: room })).toMatchObject({ ok: true });
         await expect.poll(async () => (await shownSettings(page))?.touches[room]).toEqual(['backgrounds', 'page/backgrounds']);
-        await openDrawer(page);
-        const drawer = await levelsOn(drawerSlider(page));
-        expect(drawer).toEqual(expect.arrayContaining(['default', 'user', 'tab']));
-        expect(drawer.some(level => level?.startsWith('preset:')), 'presets count at the stop switching them on').toBe(false);
-
         await page.locator('#rail [data-command="page.open.backgrounds"]').click();
         const backgrounds = page.locator('.page-tab[data-page="backgrounds"]:not([hidden])');
         await expect(backgrounds.getByRole('slider', { name: 'Narrowest level', exact: true })).toBeVisible();
@@ -59,126 +43,7 @@ test.describe('settings places', () => {
         expect(stops.some(level => level?.startsWith('preset:'))).toBe(false);
     });
 
-    test('edits the top level\'s statements from .settings_statements', async ({ page }) => {
-        await openDrawer(page);
-        const statements = drawerSlider(page).locator('.settings_statements');
-        await statements.locator('.settings_statements_toggle').click();
-        await statements.locator('.settings_statement_new_set').fill('chat/top_p');
-        await statements.locator('.settings_statement_new_value').fill('0.42');
-        await statements.locator('.settings_statement_new').click();
-        await expect(statements.locator('.settings_statement').first().locator('.settings_statement_set')).toHaveText('chat/top_p');
-        await statements.locator('.settings_statement_new_set').fill('chat/top_k');
-        await statements.locator('.settings_statement_new_value').fill('7');
-        await statements.locator('.settings_statement_new').click();
-        const rows = statements.locator('.settings_statement');
-        await expect(rows.first().locator('.settings_statement_set')).toHaveText('chat/top_k');
-        await expect(rows.nth(1).locator('.settings_statement_set')).toHaveText('chat/top_p');
-        await expect.poll(async () => (await shownSettings(page))?.values['chat/top_p']).toBe(0.42);
-
-        await rows.first().locator('.settings_statement_down').click();
-        await expect(rows.first().locator('.settings_statement_set')).toHaveText('chat/top_p');
-        await expect(rows.nth(1).locator('.settings_statement_set')).toHaveText('chat/top_k');
-
-        await statements.locator('.settings_statement_new_set').fill('chat/top_p');
-        await statements.locator('.settings_statement_new_value').fill('"warm"');
-        await statements.locator('.settings_statement_new').click();
-        await expect(statements.locator('.settings_error')).toBeVisible();
-
-        const before = await rows.count();
-        await rows.first().locator('.settings_statement_remove').click();
-        await expect(rows).toHaveCount(before - 1);
-        await expect.poll(async () => (await shownSettings(page))?.values['chat/top_p']).not.toBe(0.42);
-
-        // settings.statements.move with a stale `saw`, as from a tab showing an older list, is rejected.
-        const shown = (await shownSettings(page)).statements;
-        expect(await act(page, 'settings.statements.move', { from: 0, to: 1, saw: { ...shown[0], value: 'stale' } })).toMatchObject({ ok: false });
-    });
-
-    test('adds value, meta and on:<level> statements for the settings picked in a .settings_place', async ({ page }) => {
-        await page.evaluate(async () => {
-            // @ts-ignore
-            const headers = stTest.context().getRequestHeaders();
-            const keys = { main_api: 'openai', 'oai_settings.chat_completion_source': 'openai' };
-            const response = await fetch('/api/settings/save-partial', { method: 'POST', headers, body: JSON.stringify({ keys }) });
-            if (!response.ok) throw new Error(`save-partial: ${response.status}`);
-        });
-        await page.reload();
-        await testSetup.awaitST({ page });
-        await openDrawer(page);
-        const panel = page.locator('.settings_place[data-place="ccSamplers"]');
-        await expect(panel.locator('#temp_openai')).toBeAttached();
-        await panel.locator('.settings_select_toggle').click();
-        await panel.locator('[data-pick="chat/temperature"]').check();
-        await panel.locator('[data-pick="chat/top_p"]').check();
-        await panel.locator('.settings_state_value').fill('0.65');
-        await panel.locator('.settings_state').click();
-        await expect.poll(async () => {
-            const shown = await shownSettings(page);
-            return [shown?.values['chat/temperature'], shown?.values['chat/top_p']];
-        }).toEqual([0.65, 0.65]);
-        const stated = (await shownSettings(page)).statements[0];
-        expect(stated).toEqual({
-            set: { or: [{ key: 'name', equals: 'chat/temperature' }, { key: 'name', equals: 'chat/top_p' }] },
-            aspect: 'value',
-            value: 0.65,
-        });
-
-        await panel.locator('.settings_state_value').fill('"hot"');
-        await panel.locator('.settings_state').click();
-        await expect(panel.locator('.settings_select_bar .settings_error')).toBeVisible();
-
-        // .settings_pick_all uses the panel's own predicate, which includes its streaming checkbox, so a number is rejected.
-        await panel.locator('.settings_pick_all').check();
-        await panel.locator('.settings_state_value').fill('0.5');
-        await panel.locator('.settings_state').click();
-        await expect(panel.locator('.settings_select_bar .settings_error')).toContainText('Streaming');
-        await panel.locator('.settings_meta_key').fill('note');
-        await panel.locator('.settings_meta_value').fill('mine');
-        await panel.locator('.settings_meta').click();
-        await expect.poll(async () => (await shownSettings(page))?.statements[0]).toEqual({
-            set: { and: [{ key: 'mode', equals: 'chat' }, { or: [{ key: 'tags', contains: 'streaming' }, { key: 'tags', contains: 'sampling' }] }] },
-            aspect: 'meta:note',
-            value: 'mine',
-        });
-
-        // A meta:tags statement moves chat/temperature to the ccUtility place.
-        await panel.locator('.settings_pick_all').uncheck();
-        await panel.locator('[data-pick="chat/temperature"]').check();
-        await panel.locator('.settings_meta_key').fill('tags');
-        await panel.locator('.settings_meta_value').fill('["prompts", "utility-prompts"]');
-        await panel.locator('.settings_meta').click();
-        await expect.poll(async () => (await shownSettings(page))?.places.ccUtility).toContain('chat/temperature');
-        await expect(page.locator('.settings_place[data-place="ccUtility"] #temp_openai')).toBeAttached();
-        await expect(panel.locator('#temp_openai')).toHaveCount(0);
-
-        await panel.locator('.settings_select_toggle').click();
-        await panel.locator('.settings_select_toggle').click();
-        await panel.locator('[data-pick="chat/top_p"]').check();
-        const level = (await shownSettings(page)).levels.find(({ level }) => level.startsWith('preset:')).level;
-        await panel.locator('.settings_switch_level').selectOption(level);
-        await panel.locator('.settings_switch_on').selectOption('off');
-        await panel.locator('.settings_switch').click();
-        await expect.poll(async () => (await shownSettings(page))?.statements[0]).toEqual({
-            set: { key: 'name', equals: 'chat/top_p' },
-            aspect: `on:${level}`,
-            value: false,
-        });
-    });
-
-    test('renders a setting moved into ccOptions by meta statements as a control of its type', async ({ page }) => {
-        const swipe = { key: 'name', equals: 'auto_swipe' };
-        for (const [aspect, value] of [['meta:mode', 'chat'], ['meta:tags', ['response', 'request']]]) {
-            expect(await act(page, 'settings.statements.add', { statement: { set: swipe, aspect, value } })).toMatchObject({ ok: true });
-        }
-        await expect.poll(async () => (await shownSettings(page))?.places.ccOptions).toContain('auto_swipe');
-        const box = page.locator('.settings_place[data-place="ccOptions"] #setting_auto_swipe');
-        await expect(box).toBeAttached();
-        const before = await box.isChecked();
-        await box.evaluate(input => /** @type {HTMLInputElement} */ (input).click());
-        await expect.poll(async () => (await shownSettings(page))?.values['auto_swipe']).toBe(!before);
-    });
-
-    test('lists cyclic order statements in cycles and .settings_cycle', async ({ page }) => {
+    test('lists cyclic order statements in cycles', async ({ page }) => {
         const topP = { key: 'name', equals: 'chat/top_p' };
         await act(page, 'view.open', { key: 'settings' });
         expect((await act(page, 'settings.range', { from: 'default', to: 'tab' })).ok).toBe(true);
@@ -192,10 +57,6 @@ test.describe('settings places', () => {
                 { level: 'user', at: 0, statement: { set: topP, aspect: 'order', value: ['tab'] } },
             ]),
         }]);
-        await openDrawer(page);
-        const shown = page.locator('#settings_levels .settings_cycle');
-        await expect(shown.locator('.settings_cycle_settings')).toHaveText('chat/top_p');
-        await expect(shown.locator('.settings_cycle_statement')).toHaveCount(2);
     });
 
     test('backgrounds.options adds statements at the range\'s top level', async ({ page }) => {

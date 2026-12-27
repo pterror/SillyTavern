@@ -140,18 +140,13 @@ test.describe('Hotkeys', () => {
         await expect(page.locator('.commandPalette')).toBeHidden();
     });
 
-    test('shows the cheatsheet on Shift+? and closes only it on Escape', async ({ page }) => {
-        await page.locator('#user-settings-button .drawer-icon').click();
-        await expect(page.locator('#user-settings-block')).toHaveClass(/openDrawer/);
+    test('shows the cheatsheet on Shift+? and closes it on Escape', async ({ page }) => {
         const focused = await page.evaluateHandle(() => document.activeElement);
         await page.keyboard.press('Shift+Slash');
         await expect(overlay(page)).toBeVisible();
         expect(await page.evaluate(was => document.activeElement === was, focused)).toBe(true);
         await page.keyboard.press('Escape');
         await expect(overlay(page)).toHaveCount(0);
-        await expect(page.locator('#user-settings-block')).toHaveClass(/openDrawer/);
-        await page.keyboard.press('Escape');
-        await expect(page.locator('#user-settings-block')).toHaveClass(/closedDrawer/);
     });
 
     test('lays out categories side by side with keys beside commands', async ({ page }) => {

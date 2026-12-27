@@ -128,7 +128,6 @@ export const DRAWER_FIELDS = Object.freeze({
     'world_info/budget': { element: 'wi_budget', group: 'wi_budget' },
     'world_info/budget_cap': { element: 'wi_budget_cap', group: 'wi_budget' },
     'world_info/character_strategy': { element: 'wi_character_strategy', group: 'wi_budget' },
-    'world_info/overflow_alert': { element: 'wi_overflow_alert', group: 'wi_budget' },
     'world_info/recursive': { element: 'wi_recursive', group: 'wi_recursion' },
     'world_info/max_recursion_steps': { element: 'wi_max_recursion_steps', group: 'wi_recursion' },
     'world_info/min_activations': { element: 'wi_min_activations', group: 'wi_recursion' },

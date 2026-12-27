@@ -1,8 +1,7 @@
 import dialogPolyfill from '../lib/dialog-polyfill.esm.js';
-import { shouldSendOnEnter } from './RossAscends-mods.js';
+import { isMobile } from './RossAscends-mods.js';
 import { t } from './i18n.js';
-import { attachActions } from './new-ui-page.js';
-import { toastPositionClasses } from './power-user.js';
+import { attachActions, newUi, newUiStarted } from './new-ui-page.js';
 import { clamp, removeFromArray, runAfterAnimation, uuidv4 } from './utils.js';
 
 /** @readonly */
@@ -16,8 +15,6 @@ export const POPUP_TYPE = {
     INPUT: 3,
     /** Popup without any button controls. Used to simply display content, with a small X in the corner. */
     DISPLAY: 4,
-    /** Image crop popup. Returns the crop rectangle in image pixels, or null when cancelled. */
-    CROP: 5,
 };
 
 /** @readonly */
@@ -59,14 +56,25 @@ export const POPUP_RESULT = {
  * @property {(popup: Popup) => Promise<boolean?>|boolean?} [onClosing=null] - Handler called before the popup closes, return `false` to cancel the close
  * @property {(popup: Popup) => Promise<void?>|void?} [onClose=null] - Handler called after the popup closes, but before the DOM is cleaned up
  * @property {(popup: Popup) => Promise<void?>|void?} [onOpen=null] - Handler called after the popup opens
- * @property {number?} [cropAspect=null] - Aspect ratio for the crop popup
- * @property {string?} [cropImage=null] - Image URL to display in the crop popup
- * @property {CropRect?} [cropRect=null] - Initial crop rectangle for the crop popup
  */
 
-/**
- * @typedef {{ x: number, y: number, width: number, height: number }} CropRect
- */
+/** The class of `#toast-container` for each value of the setting `theme/toastr_position`. */
+export const toastPositions = Object.freeze({
+    top_left: 'toast-top-left',
+    top_center: 'toast-top-center',
+    top_right: 'toast-top-right',
+    bottom_left: 'toast-bottom-left',
+    bottom_center: 'toast-bottom-center',
+    bottom_right: 'toast-bottom-right',
+});
+
+const toastPositionClasses = Object.values(toastPositions);
+
+/** Whether Enter in a text field confirms, as the setting `send_on_enter` says. */
+function sendsOnEnter() {
+    const choice = newUiStarted() ? newUi().settings.applied('send_on_enter') : 'auto';
+    return choice === 'auto' ? !isMobile() : choice === 'enabled';
+}
 
 /**
  * @typedef {object} CustomPopupButton
@@ -166,8 +174,6 @@ export class Popup {
     /** @readonly @type {HTMLDivElement} */ okButton;
     /** @readonly @type {HTMLDivElement} */ cancelButton;
     /** @readonly @type {HTMLDivElement} */ closeButton;
-    /** @readonly @type {HTMLDivElement} */ cropWrap;
-    /** @readonly @type {HTMLImageElement} */ cropImage;
     /** @readonly @type {POPUP_RESULT|number?} */ defaultResult;
     /** @readonly @type {CustomPopupButton[]|string[]?} */ customButtons;
     /** @readonly @type {CustomPopupInput[]} */ customInputs;
@@ -179,7 +185,6 @@ export class Popup {
     /** @type {POPUP_RESULT|number} */ result;
     /** @type {any} */ value;
     /** @type {Map<string,string|boolean>?} */ inputResults;
-    /** @type {any} */ cropData;
 
     /** @type {HTMLElement} */ lastFocus;
 
@@ -220,9 +225,6 @@ export class Popup {
         onClosing = null,
         onClose = null,
         onOpen = null,
-        cropAspect = null,
-        cropImage = null,
-        cropRect = null,
     } = {}) {
         Popup.util.popups.push(this);
 
@@ -245,8 +247,7 @@ export class Popup {
         if (!this.dlg.showModal) {
             this.dlg.classList.add('poly_dialog');
             dialogPolyfill.registerDialog(this.dlg);
-            // Force a vertical reposition after the content
-            // (like crop image) has been set
+            // Force a vertical reposition after the content has been set
             const resizeObserver = new ResizeObserver((entries) => {
                 for (const entry of entries) {
                     dialogPolyfill.reposition(entry.target);
@@ -262,8 +263,6 @@ export class Popup {
         this.okButton = this.dlg.querySelector('.popup-button-ok');
         this.cancelButton = this.dlg.querySelector('.popup-button-cancel');
         this.closeButton = this.dlg.querySelector('.popup-button-close');
-        this.cropWrap = this.dlg.querySelector('.popup-crop-wrap');
-        this.cropImage = this.dlg.querySelector('.popup-crop-image');
 
         this.dlg.setAttribute('data-id', this.id);
         if (wide) this.dlg.classList.add('wide_dialogue_popup');
@@ -460,7 +459,6 @@ export class Popup {
         this.mainInput.style.display = 'none';
         this.inputControls.style.display = customInputs ? 'block' : 'none';
         this.closeButton.style.display = 'none';
-        this.cropWrap.style.display = 'none';
 
         switch (type) {
             case POPUP_TYPE.TEXT: {
@@ -495,25 +493,6 @@ export class Popup {
                 // Display hides OK and CANCEL and all main button controls
                 this.buttonControls.style.display = 'none';
                 this.closeButton.style.display = 'block';
-                break;
-            }
-            case POPUP_TYPE.CROP: {
-                this.cropWrap.style.display = 'block';
-                this.cropImage.src = cropImage;
-                $(this.cropImage).cropper({
-                    aspectRatio: cropAspect ?? 2 / 3,
-                    autoCropArea: 1,
-                    viewMode: 2,
-                    rotatable: false,
-                    ...(cropRect ? { data: cropRect } : {}),
-                    crop: (event) => {
-                        this.cropData = event.detail;
-                    },
-                });
-                // Crop shows OK if not explicitly set to false, and CANCEL if not explicitly set to false
-                if (okButton === false) this.okButton.style.display = 'none';
-                if (cancelButton === false) this.cancelButton.style.display = 'none';
-                if (!okButton) this.okButton.textContent = template.getAttribute('popup-button-save');
                 break;
             }
             default: {
@@ -642,7 +621,7 @@ export class Popup {
                 const resultControl = active.closest('.result-control');
                 if (!resultControl) return false;
                 const field = active.closest('textarea, input[type="text"]');
-                if (field && !shouldSendOnEnter()) return false;
+                if (field && !sendsOnEnter()) return false;
                 // Enter in a multi-line input is a new line; Mod+Enter still completes
                 const mod = evt instanceof KeyboardEvent && (evt.ctrlKey || evt.metaKey);
                 if (field && !mod && this.mainInput.rows > 1) return false;
@@ -743,10 +722,6 @@ export class Popup {
             else if (result === POPUP_RESULT.NEGATIVE) value = false;
             else if (result === POPUP_RESULT.CANCELLED) value = null;
             else value = false; // Might a custom negative value?
-        }
-
-        if (this.type === POPUP_TYPE.CROP) {
-            value = result === POPUP_RESULT.AFFIRMATIVE && this.cropData ? this.cropData : null;
         }
 
         if (this.customInputs?.length) {
@@ -897,25 +872,6 @@ export function callGenericPopup(content, type, inputValue = '', popupOptions = 
         popupOptions,
     );
     return popup.show();
-}
-
-/**
- * Opens the crop popup for an image.
- * @param {string} image URL of the original uploaded image
- * @param {CropRect | null} crop initial crop
- * @param {number} [aspect]
- * @returns {Promise<{ crop: CropRect | null } | null>} chosen crop (`crop: null` for the whole image), or null when cancelled
- */
-export async function adjustCrop(image, crop, aspect = 2 / 3) {
-    const popup = new Popup(t`Adjust the crop of the avatar image`, POPUP_TYPE.CROP, '', {
-        cropImage: image,
-        cropAspect: aspect,
-        cropRect: crop,
-        customButtons: crop ? [{ text: t`No crop`, result: POPUP_RESULT.CUSTOM1 }] : null,
-    });
-    const value = await popup.show();
-    if (popup.result === POPUP_RESULT.CUSTOM1) return { crop: null };
-    return value && typeof value === 'object' ? { crop: /** @type {CropRect} */ (value) } : null;
 }
 
 /**

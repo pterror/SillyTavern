@@ -54,6 +54,7 @@ export const PAGE_WORDS: Words = {
     personas: [text`Persona Management`],
     recentHistory: [text`Recent Chats`],
     keys: [text`Hotkeys`],
+    backups: [text`Account`, text`Settings Snapshots`, text`Download Backup`],
     help: ['/help', '/?'],
 };
 

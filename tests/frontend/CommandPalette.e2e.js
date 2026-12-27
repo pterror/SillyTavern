@@ -42,35 +42,16 @@ test.describe('commands', () => {
         await expect(chatBox(page)).toBeFocused();
     });
 
-    test('Escape closes .commandPalette but not an open drawer', async ({ page }) => {
+    test('.keys-page rebinds, persists and resets keys.show', async ({ page }) => {
         await openChat(page);
-        await page.locator('#user-settings-button .drawer-toggle').click();
-        await expect(page.locator('#user-settings-block')).toHaveClass(/openDrawer/);
-        await page.keyboard.press(`${MOD}+k`);
-        await expect(page.locator('.commandPaletteField')).toBeFocused();
-        await page.keyboard.press('Escape');
-        await expect(page.locator('.commandPalette')).toBeHidden();
-        await expect(page.locator('#user-settings-block')).toHaveClass(/openDrawer/);
-    });
-
-    test('#key_settings rebinds, persists and resets keys.show', async ({ page }) => {
-        await openChat(page);
-        const kept = () => page.evaluate(async () => (await import('/scripts/power-user.js')).power_user.keybindings);
+        const kept = () => page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().settings.value('keybindings'));
         const cheatsheet = page.locator('.commandCheatsheet:popover-open');
-        await page.locator('#user-settings-button .drawer-icon').click();
-        await expect(page.locator('#user-settings-block')).toHaveClass(/openDrawer/);
-        const keySettings = page.locator('dialog:modal:has(#key_settings)');
-        const openKeySettings = async () => {
-            await page.locator('#open_key_settings').click();
-            await expect(keySettings).toBeVisible();
-        };
-        // Page keybindings don't run while #key_settings is open, so close it before pressing them.
-        const closeKeySettings = async () => {
-            await page.keyboard.press('Escape');
-            await expect(keySettings).toHaveCount(0);
-        };
-        await openKeySettings();
-        const row = keySettings.locator('.keyBindings [role=group] > div', { has: page.locator('xpath=span[1][normalize-space()="Keyboard shortcuts"]') });
+        await page.keyboard.press(`${MOD}+k`);
+        await page.keyboard.type('hotkeys');
+        await page.locator('.commandPalette [role=option]', { hasText: /^Keyboard ShortcutsHotkeys$/ }).click();
+        const keySettings = page.locator('.page-tab:not([hidden]) .keys-page');
+        await expect(keySettings).toBeVisible();
+        const row = keySettings.locator('[role=group] > div', { has: page.locator('xpath=span[1][normalize-space()="Keyboard shortcuts"]') });
         await expect(row.locator('[data-keybinds=keys]')).toHaveCount(1);
 
         await row.locator('[data-keybinds=add]', { hasText: 'Key' }).click();
@@ -78,14 +59,12 @@ test.describe('commands', () => {
         await page.keyboard.press(`${MOD}+Shift+y`);
         await expect(row.locator('[data-keybinds=keys]')).toHaveCount(2);
         await expect(row).toHaveAttribute('data-changed', '');
-        expect(await kept()).toEqual({ 'keys.show': { keys: ['shift+slash', '$mod+shift+y'] } });
+        await expect.poll(kept).toEqual({ 'keys.show': { keys: ['shift+slash', '$mod+shift+y'] } });
 
-        await closeKeySettings();
         await page.keyboard.press(`${MOD}+Shift+y`);
         await expect(cheatsheet).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(cheatsheet).toHaveCount(0);
-        await openKeySettings();
 
         // Recording a key bound to another command shows a conflict without running that command.
         await row.locator('[data-keybinds=keys]').last().click();
@@ -98,8 +77,7 @@ test.describe('commands', () => {
         await row.locator('[data-keybinds=reset]').click();
         await expect(row.locator('[data-keybinds=keys]')).toHaveCount(1);
         await expect(row).not.toHaveAttribute('data-changed', '');
-        expect(await kept()).toEqual({});
-        await closeKeySettings();
+        await expect.poll(kept).toEqual({});
         await page.keyboard.press(`${MOD}+Shift+y`);
         await expect(cheatsheet).toHaveCount(0);
     });
@@ -132,7 +110,7 @@ test.describe('commands', () => {
 
     test('.keys-page keeps the aliases typed for a command, beside its keys', async ({ page }) => {
         await openChat(page);
-        const kept = () => page.evaluate(async () => (await import('/scripts/power-user.js')).power_user.keybindings);
+        const kept = () => page.evaluate(async () => (await import('/scripts/new-ui-page.js')).newUi().settings.value('keybindings'));
         const palette = page.locator('.commandPalette');
         await page.keyboard.press(`${MOD}+k`);
         await page.keyboard.type('hotkeys');
@@ -145,7 +123,7 @@ test.describe('commands', () => {
         const aliases = row.locator('[data-keybinds=aliases] input');
         await aliases.fill('fresh tab, blank');
         await aliases.press('Enter');
-        expect(await kept()).toEqual({ 'tab.new': { aliases: ['fresh tab', 'blank'] } });
+        await expect.poll(kept).toEqual({ 'tab.new': { aliases: ['fresh tab', 'blank'] } });
         await expect(aliases).toBeFocused();
 
         await page.keyboard.press(`${MOD}+k`);
@@ -160,13 +138,13 @@ test.describe('commands', () => {
         await row.locator('[data-keybinds=add]', { hasText: 'Key' }).click();
         await page.keyboard.press(`${MOD}+Shift+y`);
         await expect(row.locator('[data-keybinds=keys]')).toHaveCount(2);
-        expect(await kept()).toEqual({ 'tab.new': { keys: ['alt+n', '$mod+shift+y'], aliases: ['fresh tab', 'blank'] } });
+        await expect.poll(kept).toEqual({ 'tab.new': { keys: ['alt+n', '$mod+shift+y'], aliases: ['fresh tab', 'blank'] } });
         await row.locator('[data-keybinds=reset]').click();
-        expect(await kept()).toEqual({ 'tab.new': { aliases: ['fresh tab', 'blank'] } });
+        await expect.poll(kept).toEqual({ 'tab.new': { aliases: ['fresh tab', 'blank'] } });
         await expect(aliases).toHaveValue('fresh tab, blank');
         await aliases.fill('');
         await aliases.press('Enter');
-        expect(await kept()).toEqual({});
+        await expect.poll(kept).toEqual({});
     });
 
     /**

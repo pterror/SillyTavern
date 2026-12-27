@@ -26,7 +26,7 @@ test('the color scheme follows the theme: dark where its surface is darker than 
         await useTheme(page, `E2E ${color}`, { 'theme/blur_tint_color': color, 'theme/main_text_color': color });
         const stored = () => page.evaluate(async () => {
             const { settings } = (await import('/scripts/new-ui-page.js')).newUi();
-            return [settings.value('power_user.blur_tint_color'), settings.value('power_user.main_text_color')];
+            return [settings.value('theme/blur_tint_color'), settings.value('theme/main_text_color')];
         });
         await expect.poll(stored).toEqual([color, color]);
         await page.waitForTimeout(300);

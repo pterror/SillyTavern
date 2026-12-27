@@ -109,6 +109,9 @@ export type PageSpec = { id: string; actsOnChat: boolean };
 // The page of each command's keys and aliases. It belongs to no feature: the page draws it from its command registry.
 export const KEYS_PAGE: PageSpec = { id: 'keys', actsOnChat: false };
 
+// The page of the account's backup file and the settings snapshots. It has no feature: both go over HTTP, as files.
+export const BACKUPS_PAGE: PageSpec = { id: 'backups', actsOnChat: false };
+
 export const viewActions = {
     'view.open': v.object({ key: v.string() }),
     'view.close': v.object({ key: v.string() }),

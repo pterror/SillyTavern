@@ -5,9 +5,8 @@
 import { POPUP_TYPE, Popup } from '../popup.js';
 import { t } from '../i18n.js';
 import { newUi } from '../new-ui-page.js';
-import { textgenerationwebui_settings } from '../textgen-settings.js';
 
-const MODEL_PATH = 'textgenerationwebui_settings.featherless_model';
+const MODEL = 'connection/model';
 // Rows drawn at once; a search narrows the rest.
 const SHOWN = 100;
 
@@ -76,7 +75,7 @@ export async function browseFeatherlessModels() {
         const list = root.find('.featherless-browser-list').empty();
         for (const model of shown.slice(0, SHOWN)) {
             const row = $('<div class="menu_button justifyLeft flexFlowColumn"></div>')
-                .toggleClass('toggleEnabled', model.id === textgenerationwebui_settings.featherless_model)
+                .toggleClass('toggleEnabled', model.id === newUi().settings.value(MODEL))
                 .append($('<b></b>').text(model.id))
                 .append($('<small></small>').text([
                     `${t`Class`}: ${model.model_class || 'N/A'}`,
@@ -84,7 +83,7 @@ export async function browseFeatherlessModels() {
                     `${t`Added On`}: ${model.created ? new Date(model.created * 1000).toLocaleDateString() : '?'}`,
                 ].join(' | ')));
             row.on('click', async () => {
-                if (!(await newUi().settings.setValue(MODEL_PATH, model.id))) toastr.error(t`The model wasn't set.`);
+                if (!(await newUi().settings.setValue(MODEL, model.id))) toastr.error(t`The model wasn't set.`);
                 await popup.completeAffirmative();
             });
             list.append(row);

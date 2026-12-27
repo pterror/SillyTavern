@@ -139,7 +139,7 @@
     --railWidth: var(--topBarBlockSize);
     --railHeight: 0px;
     /* Space taken by the rail and drawer bar at each edge */
-    --drawerBarTop: var(--topBarBlockSize);
+    --drawerBarTop: 0px;
     --drawerBarBottom: var(--railHeight);
     --drawerBarLeft: var(--railWidth);
     --drawerBarRight: 0px;

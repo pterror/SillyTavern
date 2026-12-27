@@ -1,4 +1,4 @@
-import { registerDebugFunction } from './power-user.js';
+import { registerDebugFunction } from './debug-menu.js';
 
 /** @type {import('/ui/entry.js').Connected['translation'] | null} */
 let translation = null;
@@ -190,7 +190,7 @@ export function applyLocale(root = document) {
 }
 
 function addLanguagesToDropdown() {
-    const uiLanguageSelects = $('#ui_language_select, #onboarding_ui_language_select');
+    const uiLanguageSelects = $('#onboarding_ui_language_select');
     for (const langObj of translation.languages()) { // Set the value to the language code
         const option = document.createElement('option');
         option.value = langObj.lang; // Set the value to the language code
@@ -209,7 +209,7 @@ export function initLocales(opened) {
     applyLocale();
     addLanguagesToDropdown();
 
-    $('#ui_language_select, #onboarding_ui_language_select').on('change', async function () {
+    $('#onboarding_ui_language_select').on('change', async function () {
         translation.choose(String($(this).val()) || null);
         location.reload();
     });

@@ -3,7 +3,6 @@ import { t } from './i18n.js';
 import { connected, getRequestHeaders } from './request-headers.js';
 import { callGenericPopup, Popup, POPUP_TYPE } from './popup.js';
 import { renderTemplateAsync } from './templates.js';
-import { refreshViewState } from './view-state.js';
 
 /**
  * @typedef {{ id: string, name: string, mobile: boolean, seen: number | null, deleted: number | null }} Device
@@ -75,7 +74,7 @@ async function askForDevice() {
         others.length > 1 ? choice : $('<div></div>').text(lastSeen(others[0])),
         button(t`Use its settings`, async () => {
             connected.device.use(String(others.length > 1 ? choice.val() : others[0].id));
-            await refreshViewState();
+            location.reload();
         }),
         button(t`New device`, async () => {
             if (own) connected.device.renew();
@@ -86,7 +85,8 @@ async function askForDevice() {
     toast.find('.toast-message').empty().append(message);
 }
 
-async function openDeviceList() {
+/** The browsers the account is used in, each with its own settings: rename, delete, restore. */
+export async function openDeviceList() {
     const template = $(await renderTemplateAsync('deviceList'));
     const list = template.find('.deviceListItems');
     /**
@@ -125,6 +125,5 @@ async function openDeviceList() {
 }
 
 export function initDevices() {
-    document.getElementById('devices_button')?.addEventListener('click', () => void openDeviceList());
     askForDevice().catch(error => console.error('askForDevice: failed', error));
 }

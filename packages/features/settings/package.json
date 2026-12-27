@@ -10,7 +10,7 @@
         "./applied": "./applied.ts",
         "./macro-colors": "./macro-colors.ts",
         "./tokens": "./tokens.ts",
-        "./drawer": "./drawer/index.ts",
+        "./world-info": "./world-info/index.ts",
         "./page": "./page/index.ts"
     },
     "dependencies": {

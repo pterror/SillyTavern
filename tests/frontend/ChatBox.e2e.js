@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { beginWith, chatBox, createCharacters, editorSource, messagesIn, pasteInto, testSetup } from './frontent-test-utils.js';
+import { beginWith, chatBox, createCharacters, editorSource, messagesIn, pasteInto, setSetting, stateSetting, testSetup } from './frontent-test-utils.js';
 
 /** @typedef {import('@playwright/test').Page} Page */
 /** @typedef {import('@playwright/test').Locator} Locator */
@@ -80,7 +80,7 @@ for (const where of Object.keys(EDITORS)) {
 
         test('Ctrl+E makes the selection code', async ({ page }) => {
             const editor = await openEditor(page, where);
-            await page.evaluate(async () => (await import('/scripts/view-state.js')).setViewState('enable_md_hotkeys', true));
+            await stateSetting(page, 'enable_md_hotkeys', true);
             await page.keyboard.type('loud');
             await page.keyboard.press('Control+a');
             // The keys count once the server told the page of the setting.
@@ -138,11 +138,7 @@ test('the text box is drawn again at once when tags are to be shown', async ({ p
     await page.keyboard.type('a <b>loud</b> word');
     const bold = editor.locator('b');
     await expect(bold).toHaveCount(1);
-    await page.evaluate(() => {
-        const box = /** @type {HTMLInputElement} */ (document.getElementById('encode_tags'));
-        box.checked = true;
-        box.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    await setSetting(page, 'encode_tags', true);
     await expect(bold).toHaveCount(0);
     await expect(editor).toContainText('<b>loud</b>');
 });

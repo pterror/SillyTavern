@@ -9,28 +9,15 @@ export function installTestContext() {
     /** @type {unknown} */
     let failure = null;
     const load = async () => {
-        const script = await import('/script.js');
-        const generationParams = await import('/scripts/generation-params.js');
         const requestHeaders = await import('/scripts/request-headers.js');
         const events = await import('/scripts/events.js');
-        const chatCompletion = await import('/scripts/chat-completion-settings.js');
-        const textgen = await import('/scripts/textgen-settings.js');
-        const powerUser = await import('/scripts/power-user.js');
         const popup = await import('/scripts/popup.js');
-        const viewState = await import('/scripts/view-state.js');
         const newUi = await import('/scripts/new-ui.js');
         modules = {
             get newUi() { return newUi.newUi(); },
-            get onlineStatus() { return script.online_status; },
-            get mainApi() { return generationParams.main_api; },
-            viewStore: viewState.viewStore,
             getRequestHeaders: requestHeaders.getRequestHeaders,
             eventSource: events.eventSource,
             eventTypes: events.event_types,
-            chatCompletionSettings: chatCompletion.oai_settings,
-            textCompletionSettings: textgen.textgenerationwebui_settings,
-            powerUserSettings: powerUser.power_user,
-            saveSettingsDebounced: script.saveSettingsDebounced,
             callGenericPopup: popup.callGenericPopup,
         };
     };

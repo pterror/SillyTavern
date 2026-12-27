@@ -1,5 +1,4 @@
 import { DOMPurify } from '../lib.js';
-import { openExpandedText } from './text-box-editor.js';
 import { initImageLightbox, onLightboxImageClick } from './image-lightbox.js';
 import { copyText } from './utils.js';
 import { POPUP_TYPE, Popup } from './popup.js';
@@ -134,29 +133,8 @@ export function addDOMPurifyHooks() {
     });
 }
 
-export function initChatUtilities() {
-    $(document).on('click', '.editor_maximize', async function (e) {
-        e.preventDefault();
-        e.stopPropagation();
-
-        const broId = $(this).attr('data-for');
-        const bro = $(`#${broId}`);
-        const withTab = $(this).attr('data-tab');
-
-        if (!bro.length) {
-            console.error('Could not find editor with id', broId);
-            return;
-        }
-
-        openExpandedText(bro[0], {
-            tab: Boolean(withTab), modal: Boolean(this.closest('dialog:modal')),
-            focus: () => {
-                if (bro[0].isConnected) bro[0].focus({ preventScroll: true });
-                if (document.activeElement !== bro[0] && this.isConnected) this.focus({ preventScroll: true });
-            },
-        });
-    });
-
+/** Opens a picture pressed in a field's preview, and any picture the lightbox is asked for, in the lightbox. */
+export function initImages() {
     initImageLightbox(showMediaLightbox);
     $(document).on('click dblclick', '.field_preview img', onLightboxImageClick);
 }

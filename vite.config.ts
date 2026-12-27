@@ -19,7 +19,7 @@ export default defineConfig({
                     include: ['packages/**/*.test.ts'],
                     exclude: [
                         'packages/{ui,page}/**',
-                        'packages/features/*/{page,page-kit,drawer}/**',
+                        'packages/features/*/{page,page-kit,world-info}/**',
                         '**/node_modules/**',
                     ],
                 },

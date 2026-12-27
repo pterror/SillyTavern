@@ -6,8 +6,8 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
 }
 
 /** Page layout elements; positioned by design, so not counted as floating */
-const PAGE = '#bg1, #bg_custom, #top-bar, #top-settings-holder, #movingDivs, #sheld, #rail, .drawer-content, #movingDivs > *, body > .draggable';
-const PANELS = '#sheld, #rail, .drawer-content, #movingDivs > *, body > .draggable';
+const PAGE = '#bg1, #bg_custom, #movingDivs, #sheld, #rail, #movingDivs > *, body > .draggable';
+const PANELS = '#sheld, #rail, #movingDivs > *, body > .draggable';
 
 /**
  * Visible on-screen elements outside `:popover-open` and `dialog:modal`, not matching PAGE, that are `fixed`,
@@ -54,7 +54,7 @@ test.describe('top-layer floating elements', () => {
         await loadApp(page);
     });
 
-    test('nothing floats outside the top layer in chat, popovers, menus, toasts or drawers', async ({ page }) => {
+    test('nothing floats outside the top layer in chat, popovers, menus or toasts', async ({ page }) => {
         test.setTimeout(120000);
         /** @type {Record<string, string[]>} */
         const found = {};
@@ -102,14 +102,6 @@ test.describe('top-layer floating elements', () => {
         await page.keyboard.press('Escape');
         await windowTabs(page).filter({ hasText: 'Characters' }).locator('[data-part=close]').click();
         await expect(page.locator('.characters-page')).toBeHidden();
-
-        const drawers = await page.evaluate(() => [...document.querySelectorAll('#top-settings-holder > .drawer:has(> .drawer-toggle)')]
-            .filter(el => el.checkVisibility()).map(el => el.id));
-        for (const id of drawers) {
-            await page.locator(`#${id} > .drawer-toggle`).click();
-            await sweep(`drawer ${id}`);
-            await page.locator(`#${id} > .drawer-toggle`).click();
-        }
 
         expect(found).toEqual({});
     });

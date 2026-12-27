@@ -2,8 +2,7 @@ import { localforage } from '../lib.js';
 import { getRequestHeaders } from './request-headers.js';
 import { event_types, eventSource } from './events.js';
 import { t } from './i18n.js';
-import { registerDebugFunction } from './power-user.js';
-import { getTokenizerState } from './tokenizers.js';
+import { registerDebugFunction } from './debug-menu.js';
 import { escapeHtml } from './utils.js';
 
 /**
@@ -71,7 +70,7 @@ async function importUpstreamNow() {
         const sent = batch;
         batch = [];
         bytes = 0;
-        const response = await post('import-upstream', { state: getTokenizerState(), chats: sent });
+        const response = await post('import-upstream', { chats: sent });
         if (!response.ok) {
             leftOut.push(...sent.map(c => t`${c.chat_id}: the server couldn't store it (${response.status}), kept in this browser`));
             return;

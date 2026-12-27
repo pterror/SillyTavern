@@ -17,7 +17,6 @@ const SERVICE_GROUPS = /** @type {const} */ ([
     [text`Other`, ['novel', 'horde']],
 ]);
 const SERVICES = SERVICE_GROUPS.flatMap(([group, values]) => values.map((value) => option(value, BACKENDS[value], undefined, { group })));
-const SIDES = [option('top', text`Top`), option('bottom', text`Bottom`), option('left', text`Left`), option('right', text`Right`)];
 
 // Setting declarations for the page (see packages/features/settings/setting.js). Declaration order is display order.
 
@@ -1443,13 +1442,8 @@ export const WORLD_INFO_CHARACTER_STRATEGY = setting('world_info/character_strat
     help: text`Worlds of the history and the persona always come first.`,
     default: 'character_first',
 });
-export const WORLD_INFO_OVERFLOW_ALERT = setting('world_info/overflow_alert', {
-    label: text`Alert On Overflow`,
-    control: toggle(),
-    tags: ['lorebooks', 'lorebook-budget'],
-    help: text`Shows a notice when entries were left out of the budget.`,
-    default: false,
-});
+// Read by nothing here; kept for SillyTavern's settings files.
+export const WORLD_INFO_OVERFLOW_ALERT = setting('world_info/overflow_alert', { default: false });
 export const WORLD_INFO_RECURSIVE = setting('world_info/recursive', {
     label: text`Recursive Scan`,
     control: toggle(),
@@ -2205,18 +2199,10 @@ export const REASONING_ADD_TO_PROMPTS = setting('reasoning/add_to_prompts', {
     tags: ['formatting', 'reasoning'],
     default: false,
 });
-export const REASONING_AUTO_EXPAND = setting('reasoning/auto_expand', {
-    label: text`Auto-Expand`,
-    control: toggle(),
-    tags: ['chat', 'reasoning'],
-    default: false,
-});
-export const REASONING_SHOW_HIDDEN = setting('reasoning/show_hidden', {
-    label: text`Show Hidden`,
-    control: toggle(),
-    tags: ['chat', 'reasoning'],
-    default: false,
-});
+// Read by nothing here; kept for SillyTavern's settings files.
+export const REASONING_AUTO_EXPAND = setting('reasoning/auto_expand', { default: false });
+// Read by nothing here; kept for SillyTavern's settings files.
+export const REASONING_SHOW_HIDDEN = setting('reasoning/show_hidden', { default: false });
 export const REASONING_MAX_ADDITIONS = setting('reasoning/max_additions', {
     label: text`Max Additions`,
     control: number(0, 999),
@@ -2365,18 +2351,10 @@ export const THEME_TOASTR_POSITION = setting('theme/toastr_position', {
     tags: ['appearance', 'layout'],
     default: 'top_center',
 });
-export const THEME_DRAWER_BAR_POSITION = setting('theme/drawer_bar_position', {
-    label: text`Menu bar`,
-    control: choice(SIDES),
-    tags: ['appearance', 'layout'],
-    default: 'top',
-});
-export const THEME_DRAWER_BAR_POSITION_MOBILE = setting('theme/drawer_bar_position_mobile', {
-    label: text`Menu bar on phones`,
-    control: choice(SIDES),
-    tags: ['appearance', 'layout'],
-    default: 'top',
-});
+// Read by nothing here; kept for SillyTavern's settings files.
+export const THEME_DRAWER_BAR_POSITION = setting('theme/drawer_bar_position', { default: 'top' });
+// Read by nothing here; kept for SillyTavern's settings files.
+export const THEME_DRAWER_BAR_POSITION_MOBILE = setting('theme/drawer_bar_position_mobile', { default: 'top' });
 // The chat column's width, centered in the chat's group. Kept under the name of the former cap, chat_width_max, so its
 // stored values stay; the percentage setting 'theme/chat_width' is gone.
 export const THEME_CHAT_WIDTH = setting('theme/chat_width_max', {
@@ -2409,12 +2387,8 @@ export const THEME_MEDIA_DISPLAY = setting('theme/media_display', {
     tags: ['appearance', 'layout'],
     default: 'list',
 });
-export const THEME_EXPAND_MESSAGE_ACTIONS = setting('theme/expand_message_actions', {
-    label: text`Expand Message Actions`,
-    control: toggle(),
-    tags: ['appearance', 'layout'],
-    default: false,
-});
+// Read by nothing here; kept for SillyTavern's settings files.
+export const THEME_EXPAND_MESSAGE_ACTIONS = setting('theme/expand_message_actions', { default: false });
 export const ALWAYS_ALLOW_CUSTOM_CSS = setting('always_allow_custom_css', {
     label: text`Allow characters’ own CSS`,
     control: toggle(),
@@ -2429,12 +2403,8 @@ export const AUTO_CONTINUE = setting('auto_continue', {
     default: { enabled: false, allow_chat_completions: false, target_length: 400 },
     combine: 'merge',
 });
-export const AUTO_SAVE_MSG_EDITS = setting('auto_save_msg_edits', {
-    label: text`Auto-save Message Edits`,
-    control: toggle(),
-    tags: ['chat', 'editing'],
-    default: false,
-});
+// Read by nothing here; kept for SillyTavern's settings files.
+export const AUTO_SAVE_MSG_EDITS = setting('auto_save_msg_edits', { default: false });
 export const AUTO_SWIPE = setting('auto_swipe', {
     label: text`Auto-swipe`,
     control: toggle(),
@@ -2473,26 +2443,16 @@ export const AUX_FIELD = setting('aux_field', {
 });
 // Read by nothing here; kept for SillyTavern's settings files.
 export const CHAR_INFO_FULLSCREEN = setting('charInfoFullscreen', { default: false });
-export const CHAT_TRUNCATION = setting('chat_truncation', {
-    label: text`# Messages to Load`,
-    control: range(0, 1000, 5),
-    tags: ['chat'],
-    help: text`0 loads all messages.`,
-    default: 100,
-});
+// Read by nothing here; kept for SillyTavern's settings files.
+export const CHAT_TRUNCATION = setting('chat_truncation', { default: 100 });
 export const CONFIRM_MESSAGE_DELETE = setting('confirm_message_delete', {
     label: text`Confirm message deletion`,
     control: toggle(),
     tags: ['chat', 'editing'],
     default: true,
 });
-export const CONTINUE_ON_SEND = setting('continue_on_send', {
-    label: text`Press "Send" to continue`,
-    control: toggle(),
-    tags: ['chat'],
-    help: text`Sending an empty message continues the last reply.`,
-    default: false,
-});
+// Read by nothing here; kept for SillyTavern's settings files.
+export const CONTINUE_ON_SEND = setting('continue_on_send', { default: false });
 export const CUSTOM_STOPPING_STRINGS = setting('custom_stopping_strings', {
     label: text`Custom Stopping Strings`,
     control: line(),
@@ -2587,18 +2547,10 @@ export const PIN_EXAMPLES = setting('pin_examples', {
     help: text`Examples stay even when the context is full.`,
     default: false,
 });
-export const PLAY_MESSAGE_SOUND = setting('play_message_sound', {
-    label: text`Message Sound`,
-    control: toggle(),
-    tags: ['chat', 'sounds'],
-    default: false,
-});
-export const PLAY_SOUND_UNFOCUSED = setting('play_sound_unfocused', {
-    label: text`Background Sound Only`,
-    control: toggle(),
-    tags: ['chat', 'sounds'],
-    default: true,
-});
+// Read by nothing here; kept for SillyTavern's settings files.
+export const PLAY_MESSAGE_SOUND = setting('play_message_sound', { default: false });
+// Read by nothing here; kept for SillyTavern's settings files.
+export const PLAY_SOUND_UNFOCUSED = setting('play_sound_unfocused', { default: true });
 export const PREFER_CHARACTER_JAILBREAK = setting('prefer_character_jailbreak', {
     label: text`Prefer Char. Instructions`,
     control: toggle(),
@@ -2646,13 +2598,8 @@ export const STREAM_FADE_IN = setting('stream_fade_in', {
     tags: ['chat', 'streaming'],
     default: false,
 });
-export const STREAMING_FPS = setting('streaming_fps', {
-    label: text`Streamed text updates`,
-    control: range(5, 100, 5),
-    tags: ['chat', 'streaming'],
-    unit: text`per second`,
-    default: 30,
-});
+// Read by nothing here; kept for SillyTavern's settings files.
+export const STREAMING_FPS = setting('streaming_fps', { default: 30 });
 export const STRIP_EXAMPLES = setting('strip_examples', {
     label: text`Never include examples`,
     control: toggle(),

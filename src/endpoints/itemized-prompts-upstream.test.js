@@ -48,7 +48,7 @@ test('matches upstream itemized prompts after upstream chat import', async () =>
     const answered = fetch(`${base}/api/itemized-prompts/import-upstream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ state: { api: 'textgenerationwebui' }, chats: [{ chat_id: CHAT, entries: [{ mesId: 0, rawPrompt: 'p0' }] }] }),
+        body: JSON.stringify({ chats: [{ chat_id: CHAT, entries: [{ mesId: 0, rawPrompt: 'p0' }] }] }),
     }).then(response => response.json());
     assert.equal(await Promise.race([answered, new Promise(resolve => setTimeout(() => resolve('waiting'), 200))]), 'waiting');
 

@@ -5,8 +5,7 @@
     "exports": {
         "./protocol": "./protocol.ts",
         "./server": "./server.ts",
-        "./page": "./page/index.ts",
-        "./drawer": "./drawer/index.ts"
+        "./page": "./page/index.ts"
     },
     "dependencies": {
         "@solidjs/web": "2.0.0",

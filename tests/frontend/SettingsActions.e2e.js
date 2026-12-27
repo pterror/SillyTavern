@@ -88,11 +88,7 @@ test.describe('settings actions', () => {
         await act(page, 'view.open', { key: 'settings' });
         const shown = async () => ({
             layout: /** @type {{ id: string }[]} */ ((await shownSettings(page))?.values['prompt/layout'] ?? []).map(section => section.id),
-            ...await page.evaluate(() => ({
-                // @ts-ignore
-                bias: stTest.context().textCompletionSettings.logit_bias.map(entry => entry.text),
-                biasShown: [...document.querySelectorAll('#textgenerationwebui_api-settings .logit_bias_list input.logit_bias_text')].map(input => /** @type {HTMLInputElement} */ (input).value),
-            })),
+            bias: /** @type {{ text: string }[]} */ ((await shownSettings(page))?.values['text/logit_bias'] ?? []).map(entry => entry.text),
         });
         await expect.poll(async () => (await shown()).layout.length).toBeGreaterThan(0);
         const before = await shown();
@@ -100,7 +96,7 @@ test.describe('settings actions', () => {
         const settings = { 'prompt/layout': layout, 'text/logit_bias': [{ id: 'b1', text: 'lantern', value: -5 }] };
         expect((await act(page, 'presets.all.import', { name: 'Prompts', settings, overwrite: false })).ok).toBe(true);
         expect((await act(page, 'presets.all.switchOn', { name: 'Prompts' })).ok).toBe(true);
-        const fromPreset = { layout: layout.map(section => section.id), bias: ['lantern'], biasShown: ['lantern'] };
+        const fromPreset = { layout: layout.map(section => section.id), bias: ['lantern'] };
         await expect.poll(shown).toEqual(fromPreset);
 
         const level = (await shownSettings(page)).levels.find(({ name }) => name === 'Prompts').level;

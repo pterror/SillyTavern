@@ -23,12 +23,7 @@ import type { OpenedHow } from './character-actions.ts';
 import { copyText } from './copy.ts';
 import { attachable } from './file-text.ts';
 
-// What the chat page gets from the other features and from old code, and its actions as the window's commands.
-
-export type OldChats = {
-    /** Resolves once the server has the settings changed so far, which old code sends after a delay. */
-    settingsStored(): Promise<void>;
-};
+// What the chat page gets from the other features, and its actions as the window's commands.
 
 const said = (error: string): Text => text`${error as Data}`;
 
@@ -130,7 +125,6 @@ export function chatOpening(options: {
 }
 
 export function chatPorts(options: {
-    old: OldChats;
     animated: () => boolean;
     openEntryAt: (book: string, entry: string) => void;
     lorebooks: ChatPorts['lorebooks'];
@@ -141,7 +135,6 @@ export function chatPorts(options: {
     unconfirmed: ChatPorts['unconfirmed'];
     isTabOpen: ChatPorts['isTabOpen'];
 }): ChatPorts {
-    const { old } = options;
     return {
         versions: (client, { message, by, cannotShow, show, remove, onClose }) =>
             viewOf(Swipes, {
@@ -171,7 +164,6 @@ export function chatPorts(options: {
         attachable: async (file) => (await orSaid(attachable(file as unknown as File))) as unknown as Upload,
         prompt: (client) => ({
             async next(where, typed) {
-                await old.settingsStored();
                 const asked = { ...where, ...(typed === '' ? {} : { text: typed }) };
                 return promptShown(await answered<Itemization>(client.send('replies.prompt', asked)));
             },
@@ -183,7 +175,6 @@ export function chatPorts(options: {
             return {
                 running: () => view()?.rounds ?? [],
                 async start(asked, again = false) {
-                    await old.settingsStored();
                     // Of the message, so a page that has only that knows it.
                     const id = asked.message?.sendKey;
                     return client.send('replies.start', asked, undefined, id === undefined ? id : { id, again });
@@ -224,10 +215,7 @@ export function chatPorts(options: {
  * Asks the model for a reply that isn't stored, where the messages end that the tab of `client` acts on. Call it while
  * the tab is drawn. What it gives rejects with a Text.
  */
-export function quietReply(
-    client: AppClient,
-    { settingsStored }: Pick<OldChats, 'settingsStored'>,
-): (prompt: string) => Promise<string> {
+export function quietReply(client: AppClient): (prompt: string) => Promise<string> {
     const box = client.view<BoxView>(BOX_VIEW);
     return async (prompt) => {
         const end = untrack(box);
@@ -238,7 +226,6 @@ export function quietReply(
             at: 'message' in owner ? owner.message : null,
             ...('greeting' in owner ? { greeting: owner.greeting } : {}),
         };
-        await settingsStored();
         return answered<string>(client.send('replies.quiet', { ...where, prompt }));
     };
 }

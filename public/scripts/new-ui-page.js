@@ -1,5 +1,3 @@
-export { SERVER_OWNED } from '/ui/entry.js';
-
 /** @typedef {Parameters<import('/ui/entry.js').NewUi['commands']['attachActions']>[1]} FocusActions */
 
 /** @type {import('/ui/entry.js').NewUi | null} */

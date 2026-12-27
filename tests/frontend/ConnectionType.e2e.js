@@ -57,11 +57,7 @@ test.describe('connection/type', () => {
         const kobold = await startKoboldCpp();
         try {
             await testSetup.awaitST({ page });
-            await connectWith(page, { main_api: 'kobold', 'kai_settings.api_server': kobold.url }, {
-                main_api: 'textgenerationwebui',
-                'textgenerationwebui_settings.type': 'koboldcpp',
-                'textgenerationwebui_settings.server_urls.koboldcpp': kobold.url,
-            });
+            await connectWith(page, { main_api: 'kobold', 'kai_settings.api_server': kobold.url });
             await expect.poll(() => resolved(page, ['connection/type', 'connection/url'])).toEqual(['kobold', kobold.url]);
             expect(await resolved(page, ['connection/type']), 'connection/type stays kobold after the UI switches to koboldcpp').toEqual(['kobold']);
         } finally {

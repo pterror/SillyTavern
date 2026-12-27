@@ -1,29 +1,23 @@
 import { CharacterTags, DraftTags, TagManager } from '@st/tags/page';
 import { PAGE as TAGS_PAGE } from '@st/tags/protocol';
-import { createEffect, createRoot, createSignal, onCleanup, untrack } from 'solid-js';
+import { createEffect, createMemo, createRoot, createSignal, onCleanup, untrack } from 'solid-js';
 import type { Connected } from './connect.tsx';
-import { TextBox, createTextBox } from '@st/page/text-box';
-import type { TextBoxPorts } from '@st/page/text-box';
-import { EditorLayer } from '@st/page/editor-layer';
-import { ExpandedText } from '@st/page/expanded-text';
-import { DialogSurface, parkTabDialogs } from '@st/page/dialog';
-import { localStorageOrNull, presetsCompat, recentStore } from '@st/presets/drawer';
+import { parkTabDialogs } from '@st/page/dialog';
 import { PagePresets, PresetList } from '@st/presets/page';
+import { localStorageOrNull, recentStore } from './recent-presets.ts';
 import { KitProvider, iconClass, toElement, viewOf } from '@st/kit/host';
 import type { View } from '@st/kit';
 import { KitRoot, editorOf, kitOf } from './kit-root.tsx';
 import { settingFinder } from './setting-finder.ts';
 import { upstreamWords } from './upstream-words.ts';
-import { PAGE as PRESETS_PAGE } from '@st/presets/protocol';
-import { KEYS_PAGE } from '@st/protocol';
+import { PAGE as PRESETS_PAGE, VIEW as PRESETS_VIEW, exportedFiles, importWarnings } from '@st/presets/protocol';
+import type { PresetsView, UpstreamKind } from '@st/presets/protocol';
+import { BACKUPS_PAGE, KEYS_PAGE } from '@st/protocol';
 import type { ViewPush } from '@st/protocol';
 
 export type { ViewPush } from '@st/protocol';
 export { connect } from './connect.tsx';
 export type { Connected } from './connect.tsx';
-export { SERVER_OWNED } from '@st/settings/drawer';
-// For the old page's editor of macro colors.
-export { DEFAULT_MACRO_COLORS, MACRO_COLOR_SCHEMES, macroColorsOf, macroHues } from '@st/settings/macro-colors';
 export { TRIGGER_MARK_CLASS, TRIGGER_MARK_EARLIER_CLASS } from '@st/protocol/name-styles';
 import { createWindow } from '@st/page/client';
 import type { Client } from '@st/page/client';
@@ -33,7 +27,7 @@ import type { ErasedView, Item as BinItem } from '@st/bin/protocol';
 import { openDeviceStorage } from '@st/page/device-storage';
 import { openUnconfirmed } from '@st/page/unconfirmed';
 import { createCommands } from '@st/page/commands';
-import type { BindingStorage, Command } from '@st/page/commands';
+import type { Command, Overrides } from '@st/page/commands';
 import { commandSurfaces } from '@st/page/command-surfaces';
 import { createFocusActions } from '@st/page/focus-actions';
 import type { Anchor } from '@st/page/command-surfaces';
@@ -46,27 +40,14 @@ import type { Data, Text } from '@st/protocol/text';
 import type { Upload } from '@st/protocol/upload';
 import { TabProvider, UiProvider, useTab } from '@st/page/context';
 import type { Tab, Ui } from '@st/page/context';
-import { AnimationOption, BackgroundLayer } from '@st/backgrounds/drawer';
 import { Backgrounds, backgroundsCompat } from '@st/backgrounds/page';
+import { BackgroundLayer } from './background-layer.ts';
 import { PAGE as BACKGROUNDS_PAGE } from '@st/backgrounds/protocol';
-import {
-    CcContext,
-    CcOptions,
-    CcSamplers,
-    CcUtility,
-    CommonLengths,
-    LevelSlider,
-    TgCfg,
-    TgSamplers,
-    TgTop,
-    WorldInfoSettings,
-    settingsCompat,
-} from '@st/settings/drawer';
-import type { Support } from '@st/settings/drawer';
+import { WorldInfoSettings } from '@st/settings/world-info';
 import { LevelSettings, NamedSetting, PageLevels, SettingsPage } from '@st/settings/page';
 import type { Sought } from '@st/settings/page';
-import { PAGE_TAGS, TAGS, VIEW as SETTINGS_VIEW, pageIdOf, placeOfPage } from '@st/settings/protocol';
-import type { SettingsView } from '@st/settings/protocol';
+import { LIVE_VIEW, PAGE_TAGS, TAGS, VIEW as SETTINGS_VIEW, pageIdOf, placeOfPage } from '@st/settings/protocol';
+import type { ConnectionStatus, LiveView, SettingsView } from '@st/settings/protocol';
 import { appliedSettings } from '@st/settings/applied';
 import type { Applied } from '@st/settings/applied';
 import type { AppliedName, AppliedSettings } from '@st/settings/applied';
@@ -80,10 +61,11 @@ import type { OpenedHow } from './character-actions.ts';
 import { characterDeletion } from './character-deletion.tsx';
 import { characterLists } from './character-list.tsx';
 import { chatCommands, chatOpening, chatPages, chatPorts, quietReply } from './chats.ts';
-import type { OldChats } from './chats.ts';
 import { cardExport } from './card-export.ts';
 import { mountCardStyles } from './card-styles.ts';
 import { copyText } from './copy.ts';
+import { Backups, backupPorts } from './backups.tsx';
+import { LanguageChoice } from './language.tsx';
 import { createAppearance, drawingKey } from './appearance.ts';
 import type { TextShowing } from './appearance.ts';
 import { createSeen } from './swipes-seen.ts';
@@ -117,20 +99,9 @@ import { render } from '@solidjs/web';
 import type { JSX } from '@solidjs/web';
 
 export type StartOptions = {
-    chats: OldChats;
     tabs: Pick<TabsOldPage, 'shown'>;
     containers: {
         backgroundLayer: HTMLElement;
-        backgroundAnimation: HTMLElement;
-        settingsLevels: HTMLElement;
-        ccContext: HTMLElement;
-        ccSamplers: HTMLElement;
-        ccUtility: HTMLElement;
-        ccOptions: HTMLElement;
-        commonLengths: HTMLElement;
-        tgTop: HTMLElement;
-        tgSamplers: HTMLElement;
-        tgCfg: HTMLElement;
         // `main` gets class `tab-shows-<kind>` for the active tab's kind; tab groups draw in `tabStrip`. `home` and
         // `pageTabs` are the old launcher and page-tab hosts, both hidden.
         main: HTMLElement;
@@ -225,12 +196,33 @@ export function start({ session, notices, translation, placeNotices }: Connected
     const words = upstreamWords(t);
     const commands = createCommands({ aliasesOf: words.ofCommand });
     const settings = client.view<SettingsView>(SETTINGS_VIEW);
+    const live = client.view<LiveView>(LIVE_VIEW);
     const sendsOnEnter = () => {
         const choice = untrack(() => appearance.inWindow('send_on_enter'));
         if (choice !== 'auto') return choice === 'enabled';
         // Where a keyboard on the screen has no other key for a new line.
         return !matchMedia('(pointer: coarse)').matches;
     };
+    // The user's keys and aliases are the setting `keybindings`, for every window of the account.
+    commands.keepBindingsIn({
+        load: () => (untrack(settings)?.values['keybindings'] ?? {}) as Overrides,
+        save: (overrides) =>
+            void client
+                .send('settings.set', { setting: 'keybindings', level: 'user', value: overrides })
+                .then((set) => {
+                    if (!set.ok) notices.failed(set.error);
+                }),
+        subscribe: (listener) =>
+            createRoot((dispose) => {
+                createEffect(
+                    () => JSON.stringify(settings()?.values['keybindings'] ?? {}),
+                    (stored) => {
+                        listener(JSON.parse(stored) as Overrides);
+                    },
+                );
+                return dispose;
+            }),
+    });
     const focusActions = createFocusActions(commands, t);
     const [soughtSetting, setSoughtSetting] = createSignal<(Sought & { session: string }) | null>(null);
     const surfaces = commandSurfaces({
@@ -368,15 +360,6 @@ export function start({ session, notices, translation, placeNotices }: Connected
         (event instanceof MouseEvent || event instanceof KeyboardEvent) &&
         (event.ctrlKey || event.altKey || event.metaKey || (event instanceof MouseEvent && event.button === 1));
 
-    const presets = presetsCompat(client);
-    // `Tab` for a surface drawn outside a page tab's body but acting in its session.
-    const sessionTab = (session: string): Tab => ({
-        id: `session:${session}`,
-        session: () => session,
-        client: pageWindow.client(session),
-        active: () => tabs.active()?.session === session,
-        openPage: tabs.openPage,
-    });
     // Draws a kit dialog over the page until it answers.
     const askKit = <A,>(draw: (answer: (value: A) => void) => View): Promise<A> =>
         new Promise((resolve) => {
@@ -395,14 +378,14 @@ export function start({ session, notices, translation, placeNotices }: Connected
                 ),
             );
         });
-    const { backgroundLayer, backgroundAnimation } = options.containers;
+    const { backgroundLayer } = options.containers;
     pages[BACKGROUNDS_PAGE.id] = {
         label: t('Backgrounds'),
         icon: 'backgrounds',
         body: () =>
             toElement(
                 viewOf(Backgrounds, {
-                    quietPrompt: quietReply(useTab().client, options.chats),
+                    quietPrompt: quietReply(useTab().client),
                     prepare: videoAsImage,
                     levels: [viewOf(ChatTarget, { home: pageWindow.home }), viewOf(PageLevels, {})],
                     thumbnailSize: viewOf(NamedSetting, { setting: 'theme/thumbnail_size' }),
@@ -417,29 +400,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
     // As do the styles of those present in its chat.
     mountCardStyles(document, activeClient);
     mountIn(backgroundLayer, () => <BackgroundLayer element={backgroundLayer} client={activeClient} />, windowTab);
-    mount(backgroundAnimation, () => <AnimationOption />);
 
-    const { settingsLevels, ccContext, ccSamplers, ccUtility, ccOptions, tgTop, tgSamplers, tgCfg, commonLengths } =
-        options.containers;
-    const [support, setSupport] = createSignal<Support>({
-        functionCalling: false,
-        image: false,
-        video: false,
-        audio: false,
-    });
-    mount(settingsLevels, () => (
-        <>
-            <LevelSlider />
-            <button
-                type="button"
-                class="menu_button menu_button_icon settings_open_presets"
-                onClick={() => void tabs.openPage(PRESETS_PAGE.id)}
-            >
-                <i class="fa-solid fa-sliders" aria-hidden="true" />
-                <span>{t('Presets')}</span>
-            </button>
-        </>
-    ));
     const recentPresets = recentStore(localStorageOrNull());
     pages[PRESETS_PAGE.id] = {
         label: t('Presets'),
@@ -472,14 +433,6 @@ export function start({ session, notices, translation, placeNotices }: Connected
                 );
             },
         };
-    mount(ccContext, () => <CcContext />);
-    mount(ccSamplers, () => <CcSamplers />);
-    mount(ccUtility, () => <CcUtility />);
-    mount(ccOptions, () => <CcOptions support={support} />);
-    mount(commonLengths, () => <CommonLengths />);
-    mount(tgTop, () => <TgTop />);
-    mount(tgSamplers, () => <TgSamplers />);
-    mount(tgCfg, () => <TgCfg />);
 
     const [openedList, setOpenedList] = createSignal<OpenedList | null>(null);
     // Shows a first message or greeting in the messages tab used last. Resolves to an error message, or null.
@@ -670,6 +623,13 @@ export function start({ session, notices, translation, placeNotices }: Connected
         ),
     };
 
+    const backups = backupPorts(session.headers, session.account);
+    pages[BACKUPS_PAGE.id] = {
+        label: t('Backups'),
+        icon: 'save',
+        body: () => toElement(viewOf(Backups, { ports: backups })),
+    };
+
     const opening = chatOpening({
         home: pageWindow.home,
         client,
@@ -754,7 +714,6 @@ export function start({ session, notices, translation, placeNotices }: Connected
         const { id, client: tabClient } = useTab();
         const mediaShowing = appearance.textsIn(tabClient);
         const ports = chatPorts({
-            old: options.chats,
             animated: backgrounds.animatedThumbnails,
             openEntryAt: (book, entry) => void worldbuilding.openEntryAt(book, entry),
             lorebooks,
@@ -797,6 +756,18 @@ export function start({ session, notices, translation, placeNotices }: Connected
             if ('error' in opened) notices.failed(opened.error);
         });
     };
+
+    commands.register([
+        {
+            id: 'language.choose',
+            label: `${t('UI Language')}…`,
+            category: t('General'),
+            icon: iconClass('settings'),
+            page: { tag: 'appearance' },
+            run: () =>
+                void askKit<null>((answer) => viewOf(LanguageChoice, { translation, onClose: () => answer(null) })),
+        },
+    ]);
 
     // Where nobody is in use to import with, the page asks whom.
     commands.register([
@@ -875,6 +846,7 @@ export function start({ session, notices, translation, placeNotices }: Connected
     });
     if (hasWindow) void pageWindow.reconnected();
 
+    const presetsView = client.view<PresetsView>(PRESETS_VIEW);
     return {
         acting: () => untrack(acting),
         tabs: {
@@ -899,16 +871,12 @@ export function start({ session, notices, translation, placeNotices }: Connected
             watch: commands.watch,
             available: commands.available,
             conflicts: commands.conflicts,
-            keepBindingsIn: (storage: BindingStorage) => {
-                commands.keepBindingsIn(storage);
-            },
             openMenu: (anchor: Anchor, list: readonly Command[]) => {
                 surfaces.openMenu(anchor, list);
             },
             openPalette: () => {
                 surfaces.palette.set(true);
             },
-            keySettings: surfaces.keySettings,
             overrides: commands.overrides,
             attachActions: focusActions.attach,
         },
@@ -920,68 +888,18 @@ export function start({ session, notices, translation, placeNotices }: Connected
         },
         characterActions: characters.run,
         personas: personasCompat(client),
-        presets,
-        characterLists: { importFromUrls: lists.importFromUrls },
-        textBox(host: HTMLElement, initial: string, placeholder: string, old: TextBoxPorts) {
-            const state = createTextBox(initial);
-            const dispose = mount(host, () => <TextBox state={state} placeholder={placeholder} old={old} />);
-            return { show: state.show, text: state.read, state, dispose };
-        },
-        expandedText(
-            initial: string,
-            old: Parameters<typeof ExpandedText>[0]['old'],
-            settings: {
-                modal: boolean;
-                preview?: (text: string) => Promise<string>;
-                state?: ReturnType<typeof createTextBox>;
-                closed(): void;
+        presets: {
+            all: () => untrack(presetsView)?.all ?? [],
+            // The tab's settings as upstream's preset files of `kinds`, with what the files can't hold.
+            exportUpstream: async (kinds: UpstreamKind[]) => {
+                const answer = await client.send('presets.upstream.export', { kinds });
+                if (!answer.ok) throw new Error(answer.error);
+                return { files: exportedFiles(answer.outcome), warnings: importWarnings(answer.outcome) };
             },
-        ) {
-            const host = document.createElement('div');
-            if (!settings.modal) host.className = 'editorLayer';
-            document.body.append(host);
-            const state = settings.state ?? createTextBox(initial);
-            let finished = false;
-            let resolve: () => void = () => {};
-            const closed = new Promise<void>((done) => {
-                resolve = done;
-            });
-            const close = () => {
-                if (finished) return;
-                finished = true;
-                dispose();
-                host.remove();
-                settings.closed();
-                resolve();
-            };
-            const body = () => <ExpandedText state={state} old={old} close={close} preview={settings.preview} />;
-            const dispose = mount(host, () =>
-                settings.modal ? (
-                    <DialogSurface title={t('Expand the editor')} wide large okLabel={t('Restore')} onAnswer={close}>
-                        {body()}
-                    </DialogSurface>
-                ) : (
-                    <EditorLayer
-                        host={host}
-                        title={t('Restore')}
-                        close={close}
-                        attach={(host) => (document.getElementById('movingDivs') ?? document.body).append(host)}
-                    >
-                        {body()}
-                    </EditorLayer>
-                ),
-            );
-            return { close, closed };
         },
+        characterLists: { importFromUrls: lists.importFromUrls },
         swipes,
         worldbuilding,
-        /** For old code's texts, which no page tab draws. */
-        texts: {
-            box: textsInWindow.box,
-            filled: textsInWindow.filled,
-            pill: texts.pill,
-            macros: texts.macros,
-        },
         help: {
             // Shows help topic `name` in the help tab. Resolves to an error message, or null.
             open: (name: string) => showInPage(HELP_PAGE.id, 'help.open', { name }),
@@ -1016,8 +934,33 @@ export function start({ session, notices, translation, placeNotices }: Connected
             },
         },
         settings: {
-            ...settingsCompat(client),
-            setSupport,
+            // The settings view of the window's range; undefined until read.
+            shown: () => untrack(settings),
+            // The connection status now; undefined until read.
+            connection: (): ConnectionStatus | undefined => untrack(live)?.status?.status,
+            // The value of `setting`, as the window's range resolves it; undefined until read.
+            value: (setting: string): unknown => untrack(settings)?.values[setting],
+            // The connected backend's name, '' if none.
+            backend: (): string => untrack(settings)?.api.backend ?? '',
+            // Sets it at the top of the window's range. Resolves to whether the server took it.
+            setValue: async (setting: string, value: unknown) => {
+                const level = untrack(settings)?.range.to ?? 'default';
+                return (await client.send('settings.set', { setting, level, value })).ok;
+            },
+            // Checks the connection again, past every source's cache. Resolves to whether the server took the request.
+            refreshConnection: async () => (await client.send('settings.live.recheck', { force: true })).ok,
+            // Calls `run` with the connection status now and whenever it changes; undefined until read.
+            followConnection(run: (status: ConnectionStatus | undefined) => void) {
+                createRoot(() => {
+                    const status = createMemo(() => {
+                        const current = live()?.status?.status;
+                        return current === undefined ? undefined : JSON.stringify(current);
+                    });
+                    createEffect(status, (json) => {
+                        run(json === undefined ? undefined : (JSON.parse(json) as ConnectionStatus));
+                    });
+                });
+            },
             // What the window's settings come to over all levels, for old code that puts them into effect itself.
             applied: <Name extends AppliedName>(name: Name): AppliedSettings[Name] =>
                 untrack(() => appearance.inWindow(name)),

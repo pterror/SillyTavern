@@ -11,7 +11,7 @@ if (process.env.PLAYWRIGHT_CHROME_PATH) {
     test.use({ launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROME_PATH } });
 }
 
-/** viewStore keys stored per tab session */
+/** Settings stored per tab session */
 const PAGE_SIZE = 'character_list/page_size';
 const SEARCH_OPEN = 'character_list/search_form_visible';
 
@@ -61,13 +61,15 @@ async function reloaded(page) {
 
 /** @param {import('@playwright/test').Page} page */
 function viewOf(page) {
-    return page.evaluate(([size, search]) => {
-        const { viewStore } = window['stTest'].context();
+    return page.evaluate(async ([size, search]) => {
+        const headers = window['stTest'].context().getRequestHeaders();
+        const response = await fetch('/api/settings/resolve', { method: 'POST', headers, body: JSON.stringify({ names: [size, search] }) });
+        const { values } = await response.json();
         return {
             session: sessionStorage.getItem('st:tab-session'),
-            size: viewStore.get(size),
+            size: values[size]?.value,
             // The server stores a value equal to the default as absent.
-            search: viewStore.get(search) ?? false,
+            search: values[search]?.value ?? false,
         };
     }, [PAGE_SIZE, SEARCH_OPEN]);
 }
@@ -81,10 +83,11 @@ async function setView(page, { size, search }) {
     const names = [...(size === undefined ? [] : [PAGE_SIZE]), ...(search === undefined ? [] : [SEARCH_OPEN])];
     const kept = names.map(name => page.waitForResponse(response => response.url().endsWith('/api/settings/state') && response.ok() && JSON.parse(response.request().postData() ?? '{}').name === name));
     await page.keyboard.press('Shift');
-    await page.evaluate(([size, search, sizeName, searchName]) => {
-        const { viewStore } = window['stTest'].context();
-        if (size !== undefined) viewStore.set(sizeName, size);
-        if (search !== undefined) viewStore.set(searchName, search);
+    await page.evaluate(async ([size, search, sizeName, searchName]) => {
+        const headers = window['stTest'].context().getRequestHeaders();
+        const set = (name, value) => fetch('/api/settings/state', { method: 'POST', headers, body: JSON.stringify({ name, value }) });
+        if (size !== undefined) await set(sizeName, size);
+        if (search !== undefined) await set(searchName, search);
     }, [size, search, PAGE_SIZE, SEARCH_OPEN]);
     await Promise.all(kept);
 }
