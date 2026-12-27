@@ -1,4 +1,4 @@
-import { Show, createMemo } from 'solid-js';
+import { Show, createMemo, createSignal, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { MenuButton as InteractMenuButton } from '@pterror/interact-solid/2/menu-button';
 import type { Text } from '@st/protocol/text';
@@ -20,9 +20,14 @@ type Entry = {
     readonly run: () => PromiseLike<unknown> | void;
 };
 
+const NONE: readonly Entry[] = [];
+
 /**
  * A button opening a menu of actions or registered commands (interact's menu button): Enter, Space or Down opens it on
  * its first item, Up on its last; a chosen item runs and the menu closes, focus back on the button.
+ *
+ * Its items are made while it is in reach: under the pointer, holding focus, or open. Out of reach its menu is empty,
+ * since nothing reads a closed menu and each item costs as much as a button: a list gives every row one.
  */
 export function MenuButton(props: MenuButtonProps): JSX.Element {
     const kit = useKit();
@@ -55,6 +60,22 @@ export function MenuButton(props: MenuButtonProps): JSX.Element {
             };
         }),
     );
+    const [isInReach, setInReach] = createSignal(false);
+    let root!: HTMLElement;
+    const reached = () => {
+        if (!untrack(isInReach)) setInReach(true);
+    };
+    // Once what took the pointer or focus away has settled: focus moves into the menu as it opens.
+    const left = () => {
+        setTimeout(() => {
+            const isHeld =
+                root.matches(':hover') ||
+                root.contains(document.activeElement) ||
+                root.querySelector('[aria-expanded="true"]') !== null;
+            if (!isHeld) setInReach(false);
+        });
+    };
+    const shown = (): readonly Entry[] => (isInReach() ? entries() : NONE);
     const entryOf = (id: string | number) => entries()[Number(id)];
     const choose = (effect: { item: string | number }) => {
         const entry = entryOf(effect.item);
@@ -74,22 +95,28 @@ export function MenuButton(props: MenuButtonProps): JSX.Element {
                 data-icon-only={props.iconOnly === true ? '' : undefined}
                 data-tip={props.iconOnly === true ? '' : undefined}
                 data-busy={control.busy() ? '' : undefined}
+                ref={(element: HTMLElement) => (root = element)}
+                onPointerOver={reached}
+                onPointerDown={reached}
+                onFocusIn={reached}
+                onPointerOut={left}
+                onFocusOut={left}
             >
                 <InteractMenuButton
                     {...{
                         get items() {
-                            return entries().map((entry) => entry.id);
+                            return shown().map((entry) => entry.id);
                         },
                         get itemLabels() {
                             return Object.fromEntries(
-                                entries().map((entry) => [
+                                shown().map((entry) => [
                                     entry.id,
                                     entry.label === undefined ? '' : string(entry.label),
                                 ]),
                             );
                         },
                         get disabledItems() {
-                            return entries()
+                            return shown()
                                 .filter((entry) => entry.disabled)
                                 .map((entry) => entry.id);
                         },

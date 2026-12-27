@@ -8,6 +8,15 @@ export const press = (element: Element, key: string, init: KeyboardEventInit = {
     flush();
 };
 
+/**
+ * Brings focus to a control, as a person does before a key on it, and lets what that starts settle: a menu button
+ * makes its items once it is in reach.
+ */
+export const reach = async (element: Element): Promise<void> => {
+    (element as HTMLElement).focus();
+    await settle();
+};
+
 /** The name drawn beside a control while the pointer is on it (tooltip.ts); null for a control that draws none. */
 export const tipOf = (element: Element): string | null => {
     // A press anywhere takes away the name of a control focused before, which a test may have taken out since.

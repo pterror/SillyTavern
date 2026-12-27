@@ -4,7 +4,7 @@ import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import { Picker } from '../src/picker.tsx';
 import type { PickerOption } from '../src/picker.tsx';
-import { deferred, mount, nameOf, press, type } from './mount.tsx';
+import { deferred, mount, nameOf, press, reach, type } from './mount.tsx';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -160,10 +160,9 @@ test('a multiple Picker takes the last chip off on Backspace in an empty field o
     type(field, '');
     press(field, 'Backspace');
     await vi.waitFor(() => expect(value()).toEqual(['m1']));
-    press(
-        [...m.host.querySelectorAll('button')].find((button) => nameOf(button) === 'Share')!,
-        'Enter',
-    );
+    const share = [...m.host.querySelectorAll('button')].find((button) => nameOf(button) === 'Share')!;
+    await reach(share);
+    press(share, 'Enter');
     await vi.waitFor(() => expect(m.host.querySelector('[role=menuitem]')).not.toBe(null));
     press(m.host.querySelector('[role=menuitem]')!, 'Enter');
     await vi.waitFor(() => expect(pressed).toEqual(['m1']));

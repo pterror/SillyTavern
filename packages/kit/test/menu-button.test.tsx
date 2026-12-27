@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { text } from '@st/protocol/text';
 import { MenuButton } from '../src/menu-button.tsx';
-import { mount, nameOf, press } from './mount.tsx';
+import { mount, nameOf, press, reach } from './mount.tsx';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -32,6 +32,9 @@ test('MenuButton opens by keyboard on its first item, runs the chosen action or 
     const button = m.host.querySelector('button')!;
     expect(nameOf(button)).toBe('Actions');
     expect(button.getAttribute('aria-haspopup')).toBe('menu');
+    // Out of reach, a closed menu holds nothing.
+    expect(itemsOf(m.host)).toEqual([]);
+    await reach(button);
     press(button, 'Enter');
     await vi.waitFor(() => expect(button.getAttribute('aria-expanded')).toBe('true'));
     expect(itemsOf(m.host).map(nameOf)).toEqual(['Rename', 'Archive', 'New chat']);
@@ -57,6 +60,7 @@ test('a MenuButton whose chosen action is refused shows why at the button', asyn
     cleanups.push(m.dispose);
     const button = m.host.querySelector('button')!;
     expect(nameOf(button)).toBe('Actions');
+    await reach(button);
     press(button, 'ArrowDown');
     await vi.waitFor(() => expect(document.activeElement).toBe(itemsOf(m.host)[0]));
     press(document.activeElement!, 'Enter');
