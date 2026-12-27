@@ -9,6 +9,7 @@ import { createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
 import { Popover, anchorOf } from './popover.tsx';
 import { TextView, useTextString, useKit } from './text.tsx';
+import { showTips } from './tooltip.ts';
 import { component, drawChild } from './view.ts';
 import type { MenuAction, TabItem, TabsProps } from './api.ts';
 
@@ -22,6 +23,7 @@ export function Tabs(props: TabsProps): JSX.Element {
     const kit = useKit();
     const iconsOnly = () => kit.iconsOnly?.() === true;
     const control = createSettle();
+    showTips();
     const ids = createMemo(() => props.tabs.map((tab) => tab.id));
     const byId = createMemo(() => new Map(props.tabs.map((tab) => [tab.id, tab])));
     const labels = createMemo(() => Object.fromEntries(props.tabs.map((tab) => [tab.id, string(tab.label)])));
@@ -220,6 +222,7 @@ function TabLabel(props: { id: string; tab: TabItem; iconsOnly: boolean }): JSX.
         <span
             data-part="tab-label"
             data-item={props.id}
+            data-tip={props.iconsOnly ? '' : undefined}
             data-tentative={props.tab.tentative === true ? '' : undefined}
             data-empty={props.tab.empty === true ? '' : undefined}
             data-pinned={props.tab.pinned === true ? '' : undefined}
@@ -242,11 +245,6 @@ function TabLabel(props: { id: string; tab: TabItem; iconsOnly: boolean }): JSX.
             <Show when={props.tab.pinned === true}>
                 <span data-part="pinned">
                     <Icon name="pin" />
-                </span>
-            </Show>
-            <Show when={props.iconsOnly}>
-                <span data-part="tooltip" aria-hidden="true">
-                    <TextView text={props.tab.label} />
                 </span>
             </Show>
         </span>

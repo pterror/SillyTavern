@@ -6,6 +6,7 @@ import { Standalone, createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
 import { Look } from './name.tsx';
 import { TextView, useKit, useTextString } from './text.tsx';
+import { showTips } from './tooltip.ts';
 import { openPresses } from './where.ts';
 import type { ButtonProps, Where } from './api.ts';
 
@@ -35,12 +36,14 @@ export function Button(props: ButtonProps & { state?: Settled | undefined }): JS
     };
     // Set once the button is drawn; only a button with `onOpen` opens on a modified or middle click.
     let presses: { pressed: (opens: true) => void } | null = null;
+    showTips();
     return (
         <Standalone state={control} kit="button">
             <span
                 data-tone={props.tone ?? 'normal'}
                 data-command={props.command}
                 data-icon-only={props.iconOnly === true ? '' : undefined}
+                data-tip={props.iconOnly === true && label() !== undefined ? '' : undefined}
                 data-busy={control.busy() ? '' : undefined}
                 ref={(element: HTMLElement) => {
                     presses = openPresses(
@@ -80,13 +83,6 @@ export function Button(props: ButtonProps & { state?: Settled | undefined }): JS
                     </Show>
                     <Show when={keys()}>{(shown) => <kbd data-part="keys">{shown()}</kbd>}</Show>
                 </InteractButton>
-                <Show when={props.iconOnly === true && label()}>
-                    {(shown) => (
-                        <span data-part="tooltip" aria-hidden="true">
-                            <TextView text={shown()} />
-                        </span>
-                    )}
-                </Show>
             </span>
         </Standalone>
     );

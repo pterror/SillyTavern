@@ -22,7 +22,7 @@ import {
     undoScopes,
 } from '../src/index.ts';
 import type { DocumentEdits, TextDocument } from '../src/index.ts';
-import { deferred, mount, nameOf, press, view } from './mount.tsx';
+import { deferred, mount, nameOf, press, tipOf, view } from './mount.tsx';
 import { descriptionOf } from '../src/testing.ts';
 
 const cleanups: (() => void)[] = [];
@@ -577,10 +577,10 @@ test('Tabs show icons only while the kit’s iconsOnly setting is on, each label
     );
     const root = m.host.querySelector('[data-kit=tabs]')!;
     expect(root.hasAttribute('data-icons-only')).toBe(false);
-    expect(m.host.querySelector('[role=tab] [data-part=tooltip]')).toBeNull();
+    expect(tipOf(m.host.querySelector('[role=tab]')!)).toBeNull();
     setIconsOnly(true);
     await vi.waitFor(() => expect(root.hasAttribute('data-icons-only')).toBe(true));
-    expect(m.host.querySelector('[role=tab] [data-part=tooltip]')?.textContent).toBe('Description');
+    expect(tipOf(m.host.querySelector('[role=tab]')!)).toBe('Description');
     expect(nameOf(m.host.querySelector('[role=tab]')!)).toBe('Description');
 });
 

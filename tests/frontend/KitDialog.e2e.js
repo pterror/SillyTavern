@@ -45,7 +45,9 @@ test.describe('Kit dialog', () => {
         await expect.poll(() => surfaceOf(list)).toEqual(surface);
         await page.keyboard.press('Escape');
         await expect(list).toBeHidden();
-        expect(await surfaceOf(page.locator('[data-kit] [data-part="tooltip"]').first())).toEqual(surface);
+        await page.locator('[data-tip]').filter({ visible: true }).first().hover();
+        await expect(page.locator('[data-kit="tooltip"]')).toBeVisible();
+        expect(await surfaceOf(page.locator('[data-kit="tooltip"]'))).toEqual(surface);
         await personasPage(page).getByRole('button', { name: 'New persona', exact: true }).click();
         const dialog = page.getByRole('dialog', { name: 'New persona', exact: true });
         await expect(dialog).toBeVisible();

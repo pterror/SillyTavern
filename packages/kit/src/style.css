@@ -334,9 +334,9 @@
         }
     }
 
-    /* Every popup's surface: interact and popover.tsx draw each as a `popover`, all but a tooltip. */
+    /* Every popup's surface: interact, popover.tsx and tooltip.ts draw each as a `popover`. */
     @scope ([data-kit]) to ([data-host]) {
-        :is([popover], [data-part='tooltip']),
+        [popover],
         :where(:scope)[popover] {
             border: var(--st-hairline) solid var(--st-border);
             border-radius: var(--st-popup-radius);
@@ -381,10 +381,6 @@
         color: var(--st-accent);
     }
 
-    [data-kit='toolbar'] button:is(:hover, :focus-visible) [data-part='tooltip'] {
-        opacity: 1;
-    }
-
     :is([data-kit='button'], [data-kit='toggle-button'], [data-kit='menu-button']) > span {
         position: relative;
         display: inline-flex;
@@ -397,33 +393,14 @@
         cursor: pointer;
     }
 
-    [data-part='tooltip'] {
-        position: absolute;
-        inset-block-start: 100%;
-        inset-inline-start: 50%;
-        translate: -50% var(--st-space-1);
+    /* The one name shown for the page (tooltip.ts), which places it by `left` and `top` in the window. */
+    [data-kit='tooltip'] {
+        position: fixed;
+        inset: auto;
+        margin: 0;
         padding: var(--st-space-1) var(--st-space-2);
         white-space: nowrap;
         pointer-events: none;
-    }
-
-    /* Not only unseen: what holds the button would scroll to a tooltip that sticks out of it. */
-    :is([data-kit='button'], [data-kit='toggle-button'], [data-kit='menu-button'])
-        > span:not(:hover, :focus-within)
-        > [data-part='tooltip'] {
-        display: none;
-    }
-
-    /* At the end of a row, where a centered one would stick out. */
-    :is([data-kit='push'], [data-kit='popover'] > [data-part='header']) [data-part='tooltip'] {
-        inset-inline: auto 0;
-        translate: 0 var(--st-space-1);
-    }
-
-    /* Below the last article's buttons, one would make the feed scroll as it shows, moving the button from under the
-       press. */
-    [data-kit='feed'] [data-part='body'] [data-part='tooltip'] {
-        inset-block: auto calc(100% + 2 * var(--st-space-1));
     }
 
     [role='menu'] {
@@ -1526,14 +1503,6 @@
         block-size: 1px;
         overflow: hidden;
         clip-path: inset(50%);
-    }
-
-    [data-kit='tabs']
-        > [data-part='tabs']
-        > [role='tablist']
-        > [role='tab']:is(:hover, :focus-visible)
-        [data-part='tooltip'] {
-        opacity: 1;
     }
 
     /* A window's tabs: compact, one row that scrolls, over a body that fills what is left. */
