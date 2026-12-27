@@ -10,7 +10,7 @@ The goal is to get rid of the old UI, of loading whole things, and of upstream's
 Step 4 in order (Claude's choice, "up to u"):
 
 1. Slow page load.
-2. The four drawers left in the top bar, the bar, and their old CSS.
+2. The four drawers left in the top bar and the bar: gone (what went with them is under "Lost in the migration"). Left: their old CSS, the old page's start code (`public/script.js`) and its dialogs (devices, debug menu, model downloads, OpenRouter login, first-run name), and the world activation settings on the old JSX (`packages/features/settings/world-info`).
 3. The kit, which the user calls "poisoned still" (December 26): the `@scope` fences, `data-kit`, the `--SmartTheme*` variables, icons built around old stylesheets. After the old UI, because next to it a cleaned kit would be poisoned again.
 4. Loading states (skeletons instead of "Loading…"), starting with the chat page, then the remaining pages.
 
@@ -30,7 +30,10 @@ Fixing something on an old page that step 4 replaces is not a task.
 The user, December 26: "we shouldnt lose functionality from a migration but not urgent".
 
 - Chat page: enlarging a character's picture by clicking it; a sound on new messages; continuing by sending an empty message; expanding reasoning by default; token probabilities. Compare the old chat with the new page for more.
-- Settings that still apply but have no place: CFG (global and per character). Only in the old drawers so far: "Sampler Select" and the list of setting statements. The user uses none of these.
+- Settings that still apply but have no place: CFG (global and per character). The user uses none of these.
+- Gone with the drawers, to come back as pages: the editors for logit bias, sampler order, macro colors and auto-continue; "Sampler Select" and the list of setting statements; the connection status always in sight (the Connection page shows it); prompt cost figures; the version shown in the app.
+- Gone with the drawers, values kept in the store but without a control because nothing reads them: message sound, streamed text updates per second, messages to load, send to continue, expanded message actions, auto-save of message edits, reasoning auto-expand and show hidden, alert on world overflow, menu bar position.
+- Accounts, which the user does not use and may want later at low priority: the account dialog is gone, with login name, password, account picture, logout, reset of settings or of everything, and the admin panel. Backups and settings snapshots are on the page "Backups".
 - What was a group: its name, picture, tags and favorite are stored at its start (`states.describe`), but no page shows or changes them.
 - Character editor: creator's notes shown formatted, expanding a field, help per field, putting a greeting into a chat that goes on.
 - Personas locked to a chat before `1bc857405` (December 14) don't apply. The raw `persona` value is still in the store. Open: does the user want the locks back?
