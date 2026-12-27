@@ -197,18 +197,24 @@ find reaches every message, and none changes size as it comes into view. It is t
 - **A control that depends on the whole page stays where it applies.** Asking for another version can't be done while
   a reply is written; its button at every reply is then disabled, not taken away, which would make it anew at each of
   them when the reply ends (`waits` in `actions.ts`).
-- **A closed menu holds no items.** The kit's `MenuButton` makes them once the button is under the pointer, holds
-  focus or is open: each item costs as much as a button, and every message has a menu of 17.
+- **The controls of a message rest until it is in reach.** Each button is one of interact's widgets, with listeners
+  at the window, sizes it watches and state of its own: five of them and a menu a message cost more than everything
+  else in it, in memory, in the time to draw it, and for every event and frame after. The feed says which articles
+  are in reach (the one under the pointer, the one holding focus, and the last): the kit's `Button` and
+  `MenuButton` draw the same elements elsewhere without the widget, and a press does the same (`reach.ts`). Focus
+  that comes to a resting button goes on to the widget in its place.
+- **A closed menu holds no items.** `MenuButton` makes them once the button is under the pointer, holds focus or is
+  open: each item costs as much as a button, and every message has a menu of 17.
 - **A tab that isn't shown keeps its layout** (`public/css/tabs.css`). The tabs of a group lie over one another and
   only `visibility` tells them apart, so going back to one lays nothing out and it is scrolled where it was.
 
 What still grows with the number of messages, measured in Firefox with 100, 1,000 and 10,000 messages of about 60
 words (`MEASURED` in `whole-feed.tsx`; past it the feed warns in the console):
 
-- Memory, and the time until all are drawn. Most of both is the controls of each message: five buttons and a menu
-  button, each one of interact's widgets with its own listeners, timers and state.
-- One event anywhere in the page, since each of those widgets listens at the window.
-- Showing or hiding the tab, which restyles its elements for `visibility`.
+- Memory: about half a megabyte a message, 4.7 GB for 10,000.
+- The time until all are drawn: 2 s, 6 s and under 4 minutes. The newest are on screen within a second at any length.
+- Showing or hiding the tab, which restyles its elements for `visibility`: 0.2 ms a message.
+- A reply that begins or ends, which tells the button for another version at every reply: 0.2 s at 10,000.
 - A change of the width, which lays every message out again.
 
 ## New on the server
