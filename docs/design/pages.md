@@ -20,7 +20,9 @@ Step 3 of the [backlog](../backlog.md): the part for a page is read when that pa
 - Several chat tabs at once.
 - Drag tabs between strips (interact has it; `TabStrip.tsx` only reorders within one).
 - Any action can get a control: button, shortcut, gesture, placement.
-- The command palette reaches every action and every setting.
+- The command palette reaches every action and every setting. It is the last resort for finding something, not what
+  replaces a button or a menu. Its field is always in sight, at the far end of the tab strip in the window's top right
+  corner, and names the key that opens it.
 - Context menus: underline each action's access letter; pressing it chooses the action.
 - Touch: swipe gestures and swipe menus, a marking menu with left and right as previous and next, no long press.
 - Search, in every box: filter pills, keyboard use, `"a b c"` vs. `name:"a b c"`, repeated searches cached.

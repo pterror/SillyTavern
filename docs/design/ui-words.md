@@ -15,6 +15,10 @@ The words the pages use, so that one thing has one name everywhere. The data mod
   line, branch, message and group: "Messages Start" (upstream: "Chat Start"), "Group Start" (upstream: "New Group
   Chat"), the settings page "Messages", "Message width". "Chat" stays only where it is somebody else's name: Chat
   Completion, chat models, Pygmalion.chat, a chat file of upstream or another program.
+- **A word upstream used that no label does is an alias**: the command palette finds the thing by it, and shows it
+  after the real label. "Lorebook" and "World Info" find "Add World", "Chat" finds the settings page "Messages",
+  `/regen` finds "Regenerate". The list is `packages/ui/src/upstream-words.ts`; a messages action's slash commands
+  are its own (`commands`). The user adds their own on the page "Keyboard Shortcuts".
 
 ## Words
 
