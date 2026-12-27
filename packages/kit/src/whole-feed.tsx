@@ -300,9 +300,12 @@ export function WholeFeed(props: FeedProps): JSX.Element {
         },
     );
 
-    // The articles in reach (reach.ts): the one under the pointer, the one holding focus and, in a feed that follows
-    // its end, the last one, whose controls are what a reader uses next. The others rest: their buttons are drawn
-    // without what makes them widgets, which is most of what an article costs.
+    // The articles in reach (reach.ts): the one under a mouse and, in a feed that follows its end, the last one, whose
+    // controls are what a reader uses next. The others rest: their buttons are drawn without what makes them widgets,
+    // which is most of what an article costs. An article holding focus stays as it is.
+    //
+    // A button changes between the two as another element, so never under a press: a mouse is over an article before
+    // it presses, a finger or a pen isn't, and neither is focus that a press brings.
     const reaches = new Map<string, (isIn: boolean) => void>();
     const resting = new Map<string, ReturnType<typeof setTimeout>>();
     let hovered: string | null = null;
@@ -328,22 +331,22 @@ export function WholeFeed(props: FeedProps): JSX.Element {
         if (id === hovered) return;
         const before = hovered;
         hovered = id;
-        if (id !== null) wake(id);
-        rest(before);
-    };
-    // A button that comes into reach is another element: focus that woke it goes on to the one in its place.
-    const focus = (id: string | null, target: Element) => {
-        if (id === focused) return;
-        const before = focused;
-        focused = id;
         rest(before);
         if (id === null) return;
+        // Focus on a button of the article goes on to the one in its place.
+        const held = document.activeElement;
         const article = articles.get(id);
-        const at = article === undefined ? -1 : [...article.querySelectorAll('button')].indexOf(target as never);
+        const at =
+            article?.contains(held) === true ? [...article.querySelectorAll('button')].indexOf(held as never) : -1;
         wake(id);
         if (at < 0) return;
         flush();
-        if (!target.isConnected) article!.querySelectorAll('button')[at]?.focus();
+        if (held?.isConnected !== true) article!.querySelectorAll('button')[at]?.focus();
+    };
+    const focus = (id: string | null) => {
+        const before = focused;
+        focused = id;
+        if (before !== id) rest(before);
     };
     onCleanup(() => {
         for (const timer of resting.values()) clearTimeout(timer);
@@ -483,16 +486,15 @@ export function WholeFeed(props: FeedProps): JSX.Element {
                 const isOwn = article !== null && article.parentElement?.parentElement === all;
                 if (isOwn) activate(article);
                 tell(idOf(article));
-                focus(isOwn ? idOf(article) : null, event.target);
+                focus(isOwn ? idOf(article) : null);
             }}
             onFocusOut={(event) => {
                 if (event.relatedTarget instanceof Node && root.contains(event.relatedTarget)) return;
                 tell(null);
-                const before = focused;
-                focused = null;
-                rest(before);
+                focus(null);
             }}
             onPointerOver={(event) => {
+                if (event.pointerType !== 'mouse') return;
                 const article = event.target.closest<HTMLElement>('[role=article]');
                 hover(article !== null && article.parentElement?.parentElement === all ? idOf(article) : null);
             }}

@@ -91,6 +91,17 @@ export function Button(props: ButtonProps & { state?: Settled | undefined }): JS
                                     // A click that opened elsewhere was taken by `openPresses`.
                                     if (!disabled() && !event.defaultPrevented) pressed();
                                 }}
+                                onKeyDown={(event) => {
+                                    // On the key going down, as the widget takes it; the click a browser makes of the key is not made.
+                                    if (
+                                        (event.key !== 'Enter' && event.key !== ' ') ||
+                                        event.defaultPrevented ||
+                                        event.repeat
+                                    )
+                                        return;
+                                    event.preventDefault();
+                                    if (!disabled()) pressed();
+                                }}
                             >
                                 <span style="display: contents">{content()}</span>
                             </button>

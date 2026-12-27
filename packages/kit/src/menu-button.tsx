@@ -1,4 +1,4 @@
-import { Show, createMemo, createSignal, untrack } from 'solid-js';
+import { Show, createMemo, createSignal, flush, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { MenuButton as InteractMenuButton } from '@pterror/interact-solid/2/menu-button';
 import type { Text } from '@st/protocol/text';
@@ -22,6 +22,7 @@ type Entry = {
 };
 
 const NONE: readonly Entry[] = [];
+const OPENS: ReadonlySet<string> = new Set(['Enter', ' ', 'ArrowDown', 'ArrowUp']);
 
 /**
  * A button opening a menu of actions or registered commands (interact's menu button): Enter, Space or Down opens it on
@@ -29,6 +30,9 @@ const NONE: readonly Entry[] = [];
  *
  * Its items are made while it is in reach: under the pointer, holding focus, or open. Out of reach its menu is empty,
  * since nothing reads a closed menu and each item costs as much as a button: a list gives every row one.
+ *
+ * Where a list says its row is out of reach (reach.ts), the button is drawn without the widget until it is pressed:
+ * the press makes the widget and goes on to it.
  */
 export function MenuButton(props: MenuButtonProps): JSX.Element {
     const kit = useKit();
@@ -63,6 +67,8 @@ export function MenuButton(props: MenuButtonProps): JSX.Element {
         }),
     );
     const [isInReach, setInReach] = createSignal(false);
+    // Pressed while its row was out of reach, and since then under the pointer, holding focus or open.
+    const [isWoken, setWoken] = createSignal(false);
     let root!: HTMLElement;
     const reached = () => {
         if (!untrack(isInReach)) setInReach(true);
@@ -74,10 +80,23 @@ export function MenuButton(props: MenuButtonProps): JSX.Element {
                 root.matches(':hover') ||
                 root.contains(document.activeElement) ||
                 root.querySelector('[aria-expanded="true"]') !== null;
-            if (!isHeld) setInReach(false);
+            if (isHeld) return;
+            setInReach(false);
+            setWoken(false);
         });
     };
     const shown = (): readonly Entry[] => (isInReach() ? entries() : NONE);
+    /** Makes the widget in place of the button drawn without it, focus on it, and has it take what the button was given. */
+    const wake = (give: (trigger: HTMLElement) => void) => {
+        setInReach(true);
+        setWoken(true);
+        flush();
+        const trigger = root.querySelector<HTMLElement>('[data-part="trigger"]');
+        if (trigger === null) return;
+        trigger.focus();
+        give(trigger);
+        flush();
+    };
     const entryOf = (id: string | number) => entries()[Number(id)];
     const choose = (effect: { item: string | number }) => {
         const entry = entryOf(effect.item);
@@ -115,7 +134,7 @@ export function MenuButton(props: MenuButtonProps): JSX.Element {
                 onFocusOut={left}
             >
                 <Show
-                    when={isRowInReach()}
+                    when={isRowInReach() || isWoken()}
                     fallback={
                         <>
                             <div data-part="menus">
@@ -125,6 +144,33 @@ export function MenuButton(props: MenuButtonProps): JSX.Element {
                                     aria-haspopup="menu"
                                     aria-label={string(props.label)}
                                     data-part="trigger"
+                                    onClick={(event) => {
+                                        // The widget takes a press from the pointer's events, which were this button's: it is given them again.
+                                        const { clientX, clientY } = event;
+                                        wake((trigger) => {
+                                            for (const type of ['pointerdown', 'pointerup'])
+                                                trigger.dispatchEvent(
+                                                    new PointerEvent(type, {
+                                                        bubbles: true,
+                                                        cancelable: true,
+                                                        pointerId: 1,
+                                                        clientX,
+                                                        clientY,
+                                                    }),
+                                                );
+                                        });
+                                    }}
+                                    onKeyDown={(event) => {
+                                        // The keys that open the menu, of which the widget tells Up from the others.
+                                        if (!OPENS.has(event.key)) return;
+                                        event.preventDefault();
+                                        const { key } = event;
+                                        wake((trigger) =>
+                                            trigger.dispatchEvent(
+                                                new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+                                            ),
+                                        );
+                                    }}
                                 >
                                     <span style="display: contents">{content()}</span>
                                 </button>

@@ -278,12 +278,17 @@ test('a deleted message comes back by Undo, with the tab where it was', async ()
 
 test('above the end, a message can go alone or with what follows it; at the end there is one delete', async () => {
     const { host, did, article } = mount(LINE);
-    // A menu's items are there once focus is on its button.
+    // A menu's items are there once it is open.
     const deletes = async (at: number) => {
         await reach(theOne(article(at), 'button', 'More'));
-        return byRole(article(at), 'menuitem')
+        use(article(at), 'More');
+        await vi.waitFor(() => expect(document.activeElement?.getAttribute('role')).toBe('menuitem'));
+        const names = byRole(article(at), 'menuitem')
             .map(nameOf)
             .filter((name) => name.startsWith('Delete'));
+        press(document.activeElement!, 'Escape');
+        await vi.waitFor(() => expect(document.activeElement?.getAttribute('role')).not.toBe('menuitem'));
+        return names;
     };
     expect(await deletes(2)).toEqual(['Delete']);
     expect(await deletes(1)).toEqual(['Delete this message', 'Delete From Here']);
@@ -544,7 +549,7 @@ test('what the model writes for the user is asked for like a reply, and says why
     expect(byRole(writing.host, 'article')).toHaveLength(3);
 
     const failed = mount(LINE, { replies: [running({ type: 'impersonate', error: data('No model') })] });
-    expect(failed.host.textContent).toContain("Impersonation failed: No model");
+    expect(failed.host.textContent).toContain('Impersonation failed: No model');
     expect(failed.host.textContent).not.toContain('Writing your message');
     use(failed.host, 'Dismiss');
     await vi.waitFor(() => expect(failed.did).toEqual([['dismiss', 'r1']]));

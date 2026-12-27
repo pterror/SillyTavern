@@ -98,9 +98,6 @@ export function Edit(props: EditProps): JSX.Element {
 
     onSettled(() => {
         const came = (event: FocusEvent) => {
-            // What took focus may be gone by now, focus with it on what stands in its place (a button come into
-            // reach, reach.ts): that one's own event tells where focus is.
-            if (event.target instanceof Node && !event.target.isConnected) return;
             // While the text is read, the controls of its row are no part of an edit: focus there isn't in one that
             // begins meanwhile.
             if (holds(root, event.target)) isIn = !hasRow || props.of.isOpen();

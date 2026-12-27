@@ -6,7 +6,7 @@ import { Button } from '../src/button.tsx';
 import { Feed } from '../src/feed.tsx';
 import { component } from '../src/view.ts';
 import { grouping, stretchIn } from '../src/whole-feed.tsx';
-import { mount, nameOf, press } from './mount.tsx';
+import { mount, nameOf, press, settle } from './mount.tsx';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -228,8 +228,16 @@ test('the buttons of an article are widgets only while it is in reach, and a pre
     resting.click();
     expect(pressed).toEqual(['0']);
 
-    // Focus brings an article into reach, and goes on to the button in the place of the one it came to.
+    // A finger is on an article only as it presses, and focus may come from a press: neither changes the buttons.
+    const over = (element: Element, pointerType: string) =>
+        element.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType }));
+    over(buttons()[1]!, 'touch');
     buttons()[1]!.focus();
+    await settle();
+    expect(buttons()[1]!.id).toBe('');
+    // A mouse over an article brings it into reach, focus going on to the button in the place of the one it was on.
+    over(buttons()[1]!, 'mouse');
+    await settle();
     expect(buttons()[1]!.id).not.toBe('');
     expect(document.activeElement).toBe(buttons()[1]);
     press(buttons()[1]!, 'Enter');
