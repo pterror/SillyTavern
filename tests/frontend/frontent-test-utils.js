@@ -58,7 +58,7 @@ export const testSetup = {
      */
     awaitFreshST: async ({ page }) => {
         await page.goto('/');
-        await page.locator('dialog[open]', { hasText: 'Welcome to SillyTavern!' }).getByRole('button', { name: 'OK', exact: true }).click();
+        await page.locator('[data-kit=dialog]', { hasText: 'Welcome to SillyTavern!' }).getByRole('button', { name: 'OK', exact: true }).click();
         await expect.poll(() => page.evaluate(async () => {
             // @ts-ignore
             const response = await fetch('/api/settings/get', { method: 'POST', headers: stTest.context().getRequestHeaders(), body: '{}' });

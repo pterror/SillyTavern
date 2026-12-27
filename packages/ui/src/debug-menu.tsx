@@ -1,6 +1,6 @@
 /** @jsxImportSource @st/kit */
 import { createSignal } from 'solid-js';
-import { Button, Dialog, Note, Show, Stack, TextField } from '@st/kit';
+import { Button, Dialog, Field, Note, Show, Stack, TextField } from '@st/kit';
 import type { View } from '@st/kit';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
@@ -37,12 +37,13 @@ export function DebugMenu(props: { ports: DebugPorts; onClose: () => void }): Vi
                     }}
                 />
                 <Note text={text`Starts the welcome again.`} />
-                <TextField
-                    label={text`Input text`}
-                    value={prompt()}
-                    onChange={(typed) => void setPrompt(typed)}
-                    onType={(typed) => void setPrompt(typed)}
-                />
+                <Field label={text`Input text`}>
+                    <TextField
+                        value={prompt()}
+                        onChange={(typed) => void setPrompt(typed)}
+                        onType={(typed) => void setPrompt(typed)}
+                    />
+                </Field>
                 <Button
                     label={text`Send a Generation Request`}
                     onPress={async () => {

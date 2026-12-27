@@ -73,10 +73,10 @@ test.describe('top-layer floating elements', () => {
         await page.keyboard.press('Escape');
 
         await page.evaluate(() => window['stTest'].context().newUi.commands.all().find(command => command.id === 'devices.open').run());
-        await expect(page.locator('dialog[open]', { hasText: 'Devices' })).toBeVisible();
+        await expect(page.locator('[data-kit=dialog]', { hasText: 'Devices' })).toBeVisible();
         await sweep('a dialog');
         await page.keyboard.press('Escape');
-        await expect(page.locator('dialog[open]')).toHaveCount(0);
+        await expect(page.locator('[data-kit=dialog]')).toHaveCount(0);
 
         await chatBox(page).click();
         await page.keyboard.type('Hi @');

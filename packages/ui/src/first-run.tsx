@@ -1,6 +1,6 @@
 /** @jsxImportSource @st/kit */
 import { createSignal } from 'solid-js';
-import { Button, Dialog, Link, Note, Stack, TextField } from '@st/kit';
+import { Button, Dialog, Field, Link, Note, Stack, TextField } from '@st/kit';
 import type { View } from '@st/kit';
 import { text } from '@st/protocol/text';
 import type { Ask } from './connection-extras.tsx';
@@ -28,13 +28,14 @@ function Welcome(props: { onImport: () => void; onAnswer: (name: string) => void
                 <Note
                     text={text`Before you get started, you must select a persona name. This can be changed at any time on the Personas page.`}
                 />
-                <TextField
-                    label={text`Persona Name`}
-                    value={name()}
-                    onChange={(typed) => void setName(typed)}
-                    onType={(typed) => void setName(typed)}
-                    onConfirm={confirm}
-                />
+                <Field label={text`Persona Name`}>
+                    <TextField
+                        value={name()}
+                        onChange={(typed) => void setName(typed)}
+                        onType={(typed) => void setName(typed)}
+                        onConfirm={confirm}
+                    />
+                </Field>
             </Stack>
         </Dialog>
     );

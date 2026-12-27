@@ -130,14 +130,15 @@ function OllamaDownload(props: { onAnswer: (name: string | null) => void }): Vie
             }
         >
             <Stack>
-                <TextField
-                    label={text`Model tag`}
-                    value={name()}
-                    placeholder={text`${'llama2:latest' as Data}`}
-                    onChange={(typed) => void setName(typed)}
-                    onType={(typed) => void setName(typed)}
-                    onConfirm={confirm}
-                />
+                <Field label={text`Model tag`}>
+                    <TextField
+                        value={name()}
+                        placeholder={text`${'llama2:latest' as Data}`}
+                        onChange={(typed) => void setName(typed)}
+                        onType={(typed) => void setName(typed)}
+                        onConfirm={confirm}
+                    />
+                </Field>
                 <Link label={text`Library`} url="https://ollama.ai/library" />
             </Stack>
         </Dialog>
@@ -209,26 +210,32 @@ function TabbyDownloader(props: { onAnswer: (download: TabbyDownload | null) => 
             <Stack>
                 <Note text={text`Downloads a HuggingFace model with TabbyAPI. This needs an admin key.`} />
                 <Link label={text`About the downloader`} url="https://github.com/theroyallab/async-hf-downloader" />
-                <TextField
-                    label={text`Repo ID`}
-                    placeholder={text`${'turboderp/Llama-3-8B-exl2' as Data}`}
-                    {...field('repo')}
-                />
+                <Field label={text`Repo ID`}>
+                    <TextField placeholder={text`${'turboderp/Llama-3-8B-exl2' as Data}`} {...field('repo')} />
+                </Field>
                 <Show when={wrong()}>{(why) => <Note text={why()} />}</Show>
                 <Note text={text`The rest may be left empty.`} />
-                <TextField label={text`Revision`} placeholder={text`${'6.0bpw' as Data}`} {...field('revision')} />
-                <TextField label={text`Output Folder Name`} {...field('folder')} />
-                <TextField label={text`HF Token`} kind="secret" {...field('token')} />
-                <TextEditor
-                    label={text`Include Patterns`}
-                    placeholder={text`Glob patterns of files to download, one per line.`}
-                    {...field('include')}
-                />
-                <TextEditor
-                    label={text`Exclude Patterns`}
-                    placeholder={text`Glob patterns of files to leave out, one per line.`}
-                    {...field('exclude')}
-                />
+                <Field label={text`Revision`}>
+                    <TextField placeholder={text`${'6.0bpw' as Data}`} {...field('revision')} />
+                </Field>
+                <Field label={text`Output Folder Name`}>
+                    <TextField {...field('folder')} />
+                </Field>
+                <Field label={text`HF Token`}>
+                    <TextField kind="secret" {...field('token')} />
+                </Field>
+                <Field label={text`Include Patterns`}>
+                    <TextEditor
+                        placeholder={text`Glob patterns of files to download, one per line.`}
+                        {...field('include')}
+                    />
+                </Field>
+                <Field label={text`Exclude Patterns`}>
+                    <TextEditor
+                        placeholder={text`Glob patterns of files to leave out, one per line.`}
+                        {...field('exclude')}
+                    />
+                </Field>
             </Stack>
         </Dialog>
     );

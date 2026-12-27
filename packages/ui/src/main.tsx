@@ -160,7 +160,7 @@ export function start({ session, device, notices, translation, placeNotices }: C
     // Gets class `tab-shows-<kind>` for the active tab's kind.
     const main = made('sheld', document.body);
     const tabStrip = made('tab_strip', main);
-    // Owner id for the old page's dialogs; they belong to whichever tab is the chat tab.
+    // Owner id for dialogs opened outside any tab's body; they belong to whichever tab is the chat tab.
     const oldDialogs = 'old';
     const tabDialogs = parkTabDialogs(
         document,
@@ -321,7 +321,7 @@ export function start({ session, device, notices, translation, placeNotices }: C
     const mount = (container: HTMLElement, surface: () => JSX.Element) => mountIn(container, surface, oldTab);
     // Page id -> page. Must be complete before the tabs are drawn (at the end of `start`).
     const pages: Record<string, PageLabel & { body: (texts: TextsIn) => JSX.Element }> = {};
-    // Opens `page` from the old page's tab and sends it `type`/`payload`. Resolves to an error message, or null.
+    // Opens `page` in a tab and sends it `type`/`payload`. Resolves to an error message, or null.
     const showInPage = async (page: string, type: string, payload: unknown): Promise<string | null> => {
         const opened = await tabs.openPage(page);
         if ('error' in opened) return opened.error;

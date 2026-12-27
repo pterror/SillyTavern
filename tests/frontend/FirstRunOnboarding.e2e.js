@@ -8,7 +8,7 @@ test('the welcome: OK saves firstRun false so the dialog does not reopen', async
         const data = await (await fetch('/api/settings/get', { method: 'POST', headers: getRequestHeaders(), body: '{}' })).json();
         return JSON.parse(data.settings).firstRun;
     });
-    const onboardingPopup = page.locator('dialog[open]', { hasText: 'Welcome to SillyTavern!' });
+    const onboardingPopup = page.locator('[data-kit=dialog]', { hasText: 'Welcome to SillyTavern!' });
 
     await page.goto('/');
     await expect(onboardingPopup).toBeVisible();

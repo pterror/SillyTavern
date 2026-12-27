@@ -47,8 +47,8 @@ test('the Connection page\'s Download an Ollama model pulls into the connected O
 
         const downloaded = page.waitForResponse(response => response.url().endsWith('/api/backends/text-completions/ollama/download'));
         await download.click();
-        await page.locator('dialog[open]').getByLabel('Model tag').fill('llama2:latest');
-        await page.locator('dialog[open]').getByRole('button', { name: 'Download', exact: true }).click();
+        await page.locator('[data-kit=dialog]').getByLabel('Model tag').fill('llama2:latest');
+        await page.locator('[data-kit=dialog]').getByRole('button', { name: 'Download', exact: true }).click();
         expect((await downloaded).ok()).toBe(true);
         expect(ollama.pulls).toEqual([{ name: 'llama2:latest', stream: false }]);
     } finally {
