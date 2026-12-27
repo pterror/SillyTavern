@@ -46,13 +46,14 @@ export function ActionButtons(props: {
     return (
         <For each={applying()}>
             {(id) => {
-                const { label, icon, tone, run } = chatAction(id);
+                const { label, icon, tone, run, waits } = chatAction(id);
                 return (
                     <Button
                         label={label}
                         icon={icon}
                         tone={tone}
                         iconOnly={props.iconOnly === true}
+                        disabled={waits?.(props.page, props.row()) === true}
                         onPress={() => run(props.page, props.row())}
                     />
                 );
