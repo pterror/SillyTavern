@@ -180,18 +180,21 @@
     background-color: var(--SmartThemeChatTintColor);
 }
 
+/* The tabs of a group lie over one another in its body, each laid out whether shown or not: showing one lays nothing
+   out anew, and what scrolled in it is where it was. Only `visibility` tells them apart. Anything else that hides
+   costs more with a long chat in the tab: a box that is taken away (`display`), or whose position or
+   `content-visibility` changes, is laid out again, all of it. */
 .page-tab {
-    position: relative;
+    position: absolute;
+    inset: 0;
     display: flex;
     flex-direction: column;
-    flex-grow: 1;
-    min-height: 0;
     overflow-y: auto;
     background-color: var(--SmartThemeChatTintColor);
 }
 
 .page-tab[hidden] {
-    display: none;
+    visibility: hidden;
 }
 
 /* Rail (@st/tabs/page Rail): left edge, below a top drawer bar or full height without one; bottom edge at narrow

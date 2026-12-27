@@ -65,6 +65,7 @@ function History(props: {
                 items={page.keys()}
                 title={(key) => <Show when={page.row(key)}>{(row) => <MessageTitle page={page} row={row()} />}</Show>}
                 article={(key) => <Show when={page.row(key)}>{(row) => <MessageBody page={page} row={row()} />}</Show>}
+                whole
                 follows
                 reveal={page.revealed()}
                 onFocused={page.setFocused}
