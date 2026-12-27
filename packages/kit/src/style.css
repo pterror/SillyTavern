@@ -1627,6 +1627,14 @@
         resize: vertical;
     }
 
+    /* An editor in the place of the text before it (`replaces`) takes the place once it is drawn, and the text has it
+       until then. An empty editor there would be shorter than the text for a moment: at the end of a list that scrolls,
+       the browser then moves the view up by the difference, and the list takes that for the reader leaving its end. */
+    [data-kit='user-text']:has(+ [data-kit='user-text-editor'][data-replaces] > [data-part='editor']:not(:empty)),
+    [data-kit='user-text'] + [data-kit='user-text-editor'][data-replaces]:has(> [data-part='editor']:empty) {
+        display: none;
+    }
+
     /* The root's editor scrolls itself: its suggestions stick out of it and would be cut off here. */
     [data-kit='user-text-editor'][data-grows] [data-part='editor'] {
         --st-editor-max-height: 30dvh;

@@ -145,7 +145,6 @@ export function createEditors({
         holder.className = `chat-editor ${options.className}`;
         const inner = document.createElement('div');
         holder.append(inner);
-        parent.append(holder);
 
         const look = new Compartment();
         const paste = pastes({
@@ -242,6 +241,9 @@ export function createEditors({
         holder.addEventListener('focusin', onFocusIn);
         const stopFollowing = texts.onSettings(redrawAll);
 
+        // Into the page only now, drawn as it will be: an editor that grows as it is made would move what is under it,
+        // and one in a text's place (the kit's `replaces`) would be shorter than the text for a moment.
+        parent.append(holder);
         if (at !== undefined) {
             const anchor = Math.min(placeOf(stored, at), view.state.doc.length);
             view.dispatch({ selection: { anchor }, scrollIntoView: true });

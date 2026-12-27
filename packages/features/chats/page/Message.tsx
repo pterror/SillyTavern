@@ -287,17 +287,14 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
                     </Show>
                 }
             >
-                <For
-                    each={isEditing() ? [page.edits.keyOf(message()!)] : []}
-                    fallback={
-                        <UserText
-                            cssName="mes_text"
-                            source={source()}
-                            voice={voice()}
-                            onPress={canEdit() ? edit : undefined}
-                        />
-                    }
-                >
+                {/* Stays while it is edited: its editor takes its place once drawn (`replaces`). */}
+                <UserText
+                    cssName="mes_text"
+                    source={source()}
+                    voice={voice()}
+                    onPress={canEdit() && !isEditing() ? edit : undefined}
+                />
+                <For each={isEditing() ? [page.edits.keyOf(message()!)] : []}>
                     {(edited) => (
                         <UserTextEditor
                             document={page.edits.document(edited)}
@@ -305,6 +302,7 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
                             voice={voice()}
                             at={page.edits.caretOf(edited)}
                             find
+                            replaces
                         />
                     )}
                 </For>

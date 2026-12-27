@@ -521,6 +521,81 @@ test('a long chat can be scrolled up from its end, and stays there while a reply
     await expect(first).toBeInViewport();
 });
 
+// In Firefox, which is where a view moved up to fit shorter content is told as a scroll only after the content grew back.
+test('a chat at its end stays there while a message is edited, and what is above one edited further up stays', async ({ playwright, baseURL }) => {
+    const firefox = await playwright.firefox.launch();
+    try {
+        const page = await (await firefox.newContext({ baseURL })).newPage();
+        await testSetup.awaitST({ page });
+        await pick(page, /Start New with/, 'Mira');
+        await expect(chatOf(page).last).toContainText(GREETING);
+        await staysAtItsEnd(page);
+    } finally {
+        await firefox.close();
+    }
+});
+
+/** @param {Page} page */
+async function staysAtItsEnd(page) {
+    const { messages, last } = chatOf(page);
+    await send(page, 'First.');
+    await expect(last).toContainText('Mock reply 1.');
+    await page.evaluate(async (character) => {
+        const { actingSession, connected } = await import('/ui/entry.js');
+        // @ts-ignore
+        const headers = stTest.context().getRequestHeaders();
+        const answer = await fetch('/api/ui/states.of', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ character, limit: 1 }),
+        });
+        const [{ history, at }] = (await answer.json()).value.states;
+        const lines = Array.from({ length: 30 }, (_, i) => ({ text: `Line ${i}.\n\nMore of line ${i}.\n\nThe rest of it.` }));
+        const added = await connected.session.act(actingSession(), 'messages.add', { history, after: at, messages: lines });
+        if (!added.ok) throw new Error(added.error);
+    }, mira);
+    await expect(last).toContainText('Line 29.');
+    const feed = page.locator('.page-tab[data-page=chat]').filter({ visible: true }).getByRole('feed', { name: 'Messages' });
+    /** How far the view is from the end of the chat, in pixels. */
+    const short = () => feed.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight);
+    const topOf = (/** @type {Locator} */ message) => message.evaluate((element) => element.getBoundingClientRect().top);
+    await expect.poll(short).toBeLessThanOrEqual(1);
+
+    // The last one, then the one above it, all of which is in view: pointing at one that isn't scrolls to it. Each is as
+    // tall as several lines, which an empty editor isn't.
+    for (const edited of [last, messages.nth(-2)]) {
+        const editor = edited.getByRole('textbox', { name: 'Edit message' });
+        await use(edited, 'Edit');
+        await expect(editor).toBeFocused();
+        // Looked at once a frame is drawn: an editor taller than the text is followed as the frame is.
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
+        expect(await short()).toBeLessThanOrEqual(1);
+        await page.keyboard.press('ControlOrMeta+End');
+        for (let i = 0; i < 3; i++) await page.keyboard.press('Enter');
+        await page.keyboard.type('And a line.');
+        await expect(editor).toContainText('And a line.');
+        await expect.poll(short).toBeLessThanOrEqual(1);
+        await use(edited, 'Done');
+        await expect(editor).toBeHidden();
+        await expect.poll(short).toBeLessThanOrEqual(1);
+    }
+
+    // Away from the end, the message edited and those above it stay where they are.
+    const further = messages.nth(-8);
+    await further.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await expect.poll(short).toBeGreaterThan(100);
+    const [top, above] = [await topOf(further), await topOf(messages.nth(-9))];
+    await use(further, 'Edit');
+    await expect(further.getByRole('textbox', { name: 'Edit message' })).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('And a line.');
+    expect([await topOf(further), await topOf(messages.nth(-9))]).toEqual([top, above]);
+    await use(further, 'Cancel');
+    await expect(further.getByRole('textbox', { name: 'Edit message' })).toBeHidden();
+    expect([await topOf(further), await topOf(messages.nth(-9))]).toEqual([top, above]);
+}
+
 test('a message under two replies asks whether it is edited for both, and is changed as chosen', async ({ page }) => {
     const { messages, last } = chatOf(page);
     await send(page, 'One.');

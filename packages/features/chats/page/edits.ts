@@ -40,6 +40,10 @@ export function messageEdits(options: {
     const caretIn = keyed(opened);
     const isOpened = (key: string) => caretIn(key) !== undefined;
     const all = new Map<string, Editing>();
+    // What was typed in the edits being finished or dropped. The edit goes before the answer comes, and its editor would
+    // show the message's text from then until it closes: the old one first, shorter or taller, and what is under it
+    // would move there and back.
+    const ending = new Map<string, string>();
     const reached = new Map<string, Reached>();
 
     /**
@@ -80,7 +84,7 @@ export function messageEdits(options: {
         const writer = fieldWriter({
             page: options.page,
             read: () => {
-                const text = line.edit(key) ?? textOf(key);
+                const text = line.edit(key) ?? ending.get(key) ?? textOf(key);
                 return text === undefined ? null : { text, includes: line.editIncludes(key) };
             },
             send: (payload) => client.send('messages.draftEdit', { ...ofKey(key), ...payload }),
@@ -118,13 +122,20 @@ export function messageEdits(options: {
     const send = async (key: string, way: Way): Promise<ActionResult> => {
         const failure = await saved(key);
         if (failure !== null) throw failure;
-        const answer: ActionResult =
-            untrack(() => line.edit(key)) === undefined
-                ? { ok: true }
-                : await client.send('messages.finishEdit', { ...ofKey(key), ...way });
-        const isMade = answer.ok && (answer.outcome as Changed | undefined)?.done !== false;
-        if (isMade) close(key);
-        return answer;
+        const typed = untrack(() => line.edit(key));
+        if (typed === undefined) {
+            close(key);
+            return { ok: true };
+        }
+        ending.set(key, typed);
+        try {
+            const answer = await client.send('messages.finishEdit', { ...ofKey(key), ...way });
+            const isMade = answer.ok && (answer.outcome as Changed | undefined)?.done !== false;
+            if (isMade) close(key);
+            return answer;
+        } finally {
+            ending.delete(key);
+        }
     };
     const finishing = new Map<string, Promise<boolean>>();
     const finish = (message: Message): Promise<boolean> => {
@@ -211,9 +222,14 @@ export function messageEdits(options: {
             await saved(key);
             const typed = untrack(() => line.edit(key));
             questions.drop(askedAt(message));
-            await done(client.send('messages.dropEdit', ofKey(key)));
-            all.delete(key);
-            close(key);
+            if (typed !== undefined) ending.set(key, typed);
+            try {
+                await done(client.send('messages.dropEdit', ofKey(key)));
+                all.delete(key);
+                close(key);
+            } finally {
+                ending.delete(key);
+            }
             if (typed !== undefined)
                 offers.set(
                     key,
