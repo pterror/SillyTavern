@@ -75,7 +75,14 @@ export function replyAtEnd(
 
 type Place = Omit<Row, 'key'>;
 
-function placesOf(shown: Shown): Place[] {
+/**
+ * What stands at the places from `from` on, and the first place a reply has a part in: those before it hold their
+ * stored message and nothing else.
+ */
+function placesOf(
+    shown: Shown,
+    from: (firstWithReply: number) => number,
+): { places: Place[]; from: number; first: number } {
     const { messages, sending } = shown;
     const placed = shown.replies.flatMap((reply) => {
         const above = placeOf(shown, reply);
@@ -84,14 +91,17 @@ function placesOf(shown: Shown): Place[] {
         return [{ reply, above, isStored, isUnder: !isStored && !REPLACING.has(reply.type) }];
     });
     const replacing = placed.find(({ reply, isStored, isUnder }) => !isStored && !isUnder && isTextShown(reply));
-    const stored = messages.slice(0, replacing?.above ?? messages.length);
+    const end = replacing?.above ?? messages.length;
     // A failed reply leaves the message it was to replace.
     const at = new Map(
         placed
             .filter(({ reply, isStored, isUnder }) => isStored || (!isUnder && !isTextShown(reply)))
             .map(({ reply, above }) => [above, reply]),
     );
-    const places: Place[] = stored.map((message, i) => ({ message, reply: at.get(i) ?? null, sending: null }));
+    const first = Math.min(end, ...at.keys());
+    const start = Math.min(from(first), first);
+    const places: Place[] = [];
+    for (let i = start; i < end; i++) places.push({ message: messages[i]!, reply: at.get(i) ?? null, sending: null });
     const pushSending = (isUnderReply: boolean) => {
         for (const each of sending)
             if (each.isUnderReply === isUnderReply) places.push({ message: null, reply: null, sending: each.text });
@@ -100,26 +110,50 @@ function placesOf(shown: Shown): Place[] {
     if (replacing) places.push({ message: messages[replacing.above] ?? null, reply: replacing.reply, sending: null });
     else for (const { reply, isUnder } of placed) if (isUnder) places.push({ message: null, reply, sending: null });
     pushSending(true);
-    return places;
+    return { places, from: start, first };
 }
 
 /**
  * Makes the rows of what a page shows, one time after another, keeping the keys of places that stay, and each row that
  * says the same.
+ *
+ * A time costs what changed since the one before: the rows of the messages both begin with, up to the first place a
+ * reply has or had a part in, are the ones made before, and only those after them are made. Looking for where the
+ * two lists of messages part is all that is done for each message.
  */
 export function rowMaker(): (shown: Shown) => Row[] {
     const byMessage = new Map<string, string>();
     const byAbove = new Map<string, string>();
-    let rows = new Map<string, Row>();
+    // As made the time before: the rows in order, and where each one's key is.
+    let list: Row[] = [];
+    const indexOfKey = new Map<string, number>();
+    let before: { messages: readonly Message[]; isWhole: boolean; first: number } | null = null;
     let made = 0;
     return (shown) => {
+        const { messages } = shown;
+        const last = before;
+        const { places, from, first } = placesOf(shown, (firstNow) => {
+            if (last === null || last.isWhole !== shown.isWhole) return 0;
+            const most = Math.min(firstNow, last.first, messages.length, last.messages.length, list.length);
+            let same = 0;
+            while (same < most && messages[same] === last.messages[same]) same++;
+            return same;
+        });
+        before = { messages, isWhole: shown.isWhole, first };
+        const were = list.slice(from);
+        for (const { key } of were) {
+            indexOfKey.delete(key);
+        }
+        const wereByKey = new Map(were.map((row) => [row.key, row]));
         const used = new Set<string>();
+        // A key of the rows kept is taken; `indexOfKey` holds only those by now.
+        const isFree = (key: string) => !used.has(key) && !indexOfKey.has(key);
         const keyOf = (message: string | null, above: string | null) => {
             const known = [
                 message === null ? undefined : byMessage.get(message),
                 above === null ? undefined : byAbove.get(above),
             ];
-            let key = known.find((each) => each !== undefined && !used.has(each));
+            let key = known.find((each) => each !== undefined && isFree(each));
             if (key === undefined) {
                 made++;
                 key = `place-${made}`;
@@ -129,9 +163,13 @@ export function rowMaker(): (shown: Shown) => Row[] {
             if (above !== null) byAbove.set(above, key);
             return key;
         };
-        const next = new Map<string, Row>();
-        let above = shown.isWhole ? 'start' : null;
-        for (const place of placesOf(shown)) {
+        const next = list.slice(0, from);
+        let above: string | null = shown.isWhole ? 'start' : null;
+        if (from > 0) {
+            const kept = next[from - 1]!;
+            above = untrack(() => kept.message?.message ?? null) ?? `under ${kept.key}`;
+        }
+        for (const place of places) {
             const id = untrack(() => place.message?.message ?? null);
             const key = keyOf(id, above);
             const unstored = `under ${key}`;
@@ -139,12 +177,13 @@ export function rowMaker(): (shown: Shown) => Row[] {
             const below = byAbove.get(unstored);
             if (id !== null && below !== undefined && !byAbove.has(id)) byAbove.set(id, below);
             above = id ?? unstored;
-            const last = rows.get(key);
-            const isSame =
-                last?.message === place.message && last.reply === place.reply && last.sending === place.sending;
-            next.set(key, isSame ? last : { ...place, key });
+            const was = wereByKey.get(key);
+            const isSame = was?.message === place.message && was.reply === place.reply && was.sending === place.sending;
+            const row = isSame ? was : { ...place, key };
+            indexOfKey.set(key, next.length);
+            next.push(row);
         }
-        rows = next;
-        return [...next.values()];
+        list = next;
+        return [...next];
     };
 }

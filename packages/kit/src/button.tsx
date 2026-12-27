@@ -5,7 +5,7 @@ import type { Text } from '@st/protocol/text';
 import { Standalone, createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
 import { Look } from './name.tsx';
-import { STATUS_STYLE, useReach } from './reach.ts';
+import { useReach } from './reach.ts';
 import { TextView, useKit, useTextString } from './text.tsx';
 import { showTips } from './tooltip.ts';
 import { openPresses } from './where.ts';
@@ -71,6 +71,8 @@ export function Button(props: ButtonProps & { state?: Settled | undefined }): JS
                 data-tip={props.iconOnly === true && label() !== undefined ? '' : undefined}
                 data-busy={control.busy() ? '' : undefined}
                 ref={(element: HTMLElement) => {
+                    // Not listened for at a button that was given no `onOpen`: most are, and a message has several.
+                    if (!('onOpen' in props)) return;
                     presses = openPresses(
                         element,
                         () => (props.onOpen === undefined || disabled() ? undefined : true),
@@ -105,7 +107,7 @@ export function Button(props: ButtonProps & { state?: Settled | undefined }): JS
                             >
                                 <span style="display: contents">{content()}</span>
                             </button>
-                            <div role="status" style={STATUS_STYLE} />
+                            <div role="status" data-part="resting-status" />
                         </>
                     }
                 >

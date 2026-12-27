@@ -393,6 +393,17 @@
         cursor: pointer;
     }
 
+    /* The live region of a button that rests (reach.ts), as interact draws a widget's: one coming into reach changes
+       no layout. */
+    [data-part='resting-status'] {
+        position: absolute;
+        inline-size: 1px;
+        block-size: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
     /* The one name shown for the page (tooltip.ts), which places it by `left` and `top` in the window. */
     [data-kit='tooltip'] {
         position: fixed;

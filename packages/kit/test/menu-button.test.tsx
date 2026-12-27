@@ -104,3 +104,24 @@ test("a MenuButton out of its list's reach becomes the widget as it is pressed, 
     trigger(keyed.host).blur();
     await vi.waitFor(() => expect(trigger(keyed.host).id).toBe(''));
 });
+
+test("an item of an icon-only MenuButton's menu doesn't show the button's name", async () => {
+    const m = mount(() => (
+        <MenuButton
+            label={text`Actions`}
+            icon="more"
+            iconOnly
+            items={[{ label: text`Rename`, onPress: () => undefined }]}
+        />
+    ));
+    cleanups.push(m.dispose);
+    const button = m.host.querySelector('button')!;
+    await reach(button);
+    press(button, 'Enter');
+    await vi.waitFor(() => expect(itemsOf(m.host)).toHaveLength(1));
+    // Shown while the menu itself is being shown, the name's popover is refused by the browser.
+    const shown = vi.spyOn(HTMLElement.prototype, 'showPopover');
+    itemsOf(m.host)[0]!.dispatchEvent(new Event('pointerover', { bubbles: true }));
+    expect(shown).not.toHaveBeenCalled();
+    shown.mockRestore();
+});

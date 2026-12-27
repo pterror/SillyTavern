@@ -16,6 +16,7 @@ import {
     Status,
     UserText,
     UserTextEditor,
+    useSeen,
 } from '@st/kit';
 import type { TextEdit, View } from '@st/kit';
 import type { Thumbnail } from '@st/protocol';
@@ -40,6 +41,7 @@ export function ActionButtons(props: {
     row: () => Row | null;
     iconOnly?: boolean;
 }): View {
+    const isSeen = useSeen();
     const applying = createMemo(() => props.ids.filter((id) => chatAction(id).applies(props.page, props.row())), {
         equals: (a, b) => a.join() === b.join(),
     });
@@ -47,14 +49,17 @@ export function ActionButtons(props: {
         <For each={applying()}>
             {(id) => {
                 const { label, icon, tone, run, waits } = chatAction(id);
+                // What an action waits for changes for every message at once: a button follows it only while it can
+                // be seen, and a press asks again.
+                const isWaiting = () => waits?.(props.page, props.row()) === true;
                 return (
                     <Button
                         label={label}
                         icon={icon}
                         tone={tone}
                         iconOnly={props.iconOnly === true}
-                        disabled={waits?.(props.page, props.row()) === true}
-                        onPress={() => run(props.page, props.row())}
+                        disabled={isSeen() && isWaiting()}
+                        onPress={() => (untrack(isWaiting) ? undefined : run(props.page, props.row()))}
                     />
                 );
             }}

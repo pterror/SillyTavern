@@ -847,6 +847,13 @@ export declare const chooseFiles: (options: {
 /** Runs `callback` whenever the page is shown again (made visible, or the window focused), until the caller's owner ends. */
 export declare const whenShown: (callback: () => void) => void;
 
+/**
+ * Whether the controls drawn here can be seen by now. A feed with `whole` shows the controls of an article only while
+ * the pointer or focus is on it, and says so for each; everywhere else everything is seen. What a control shows of
+ * something that changes for all articles at once need only follow it while seen; a press must ask again.
+ */
+export declare const useSeen: () => () => boolean;
+
 /** Solid's own control flow, typed for app code; the kit draws what they return. */
 export declare const Show: <T>(props: {
     when: T | undefined | null | false;

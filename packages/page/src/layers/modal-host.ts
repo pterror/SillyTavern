@@ -15,16 +15,39 @@ const isModal = (element: Element): element is HTMLElement =>
         ? element.open && element.matches(':modal')
         : element.matches('[aria-modal="true"]:popover-open');
 
+// Whether a dialog says that it opens, as a popover does (`beforetoggle`): newer browsers only.
+const HEARS_DIALOGS = (() => {
+    if (typeof HTMLDialogElement === 'undefined') return false;
+    const dialog = document.createElement('dialog');
+    let heard = false;
+    dialog.addEventListener('beforetoggle', () => {
+        heard = true;
+    });
+    dialog.show();
+    dialog.close();
+    return heard;
+})();
+
 export function hostPopoversInModals(document: Document): () => void {
     const homes = new Map<HTMLElement, Home>();
     // Open sequence number per modal; one whose `toggle` hasn't fired yet counts as newest.
     const openedAt = new Map<HTMLElement, number>();
     let opened = 0;
 
+    // What may be a modal, known without looking through the document, which every popover shown would do (a
+    // button's name is one): the dialogs and popovers that are open, each heard of as it opened. Where a dialog
+    // doesn't say that it opens, the dialogs are those of a list the browser keeps, which it looks through the
+    // document for after some changes.
+    const shown = new Set<HTMLElement>(HEARS_DIALOGS ? document.querySelectorAll('dialog') : []);
+    const dialogs = HEARS_DIALOGS ? [] : document.getElementsByTagName('dialog');
+    // A dialog is heard of before it is open, and may then not open: it is kept until it closes or is taken away.
+    const isShown = (element: HTMLElement) =>
+        element.isConnected && (element instanceof HTMLDialogElement || element.matches(':popover-open'));
     const topModal = (): HTMLElement | null => {
         let top: HTMLElement | null = null;
         let topAt = -1;
-        for (const dialog of document.querySelectorAll(MODALS)) {
+        for (const element of shown) if (!isShown(element)) shown.delete(element);
+        for (const dialog of [...dialogs, ...shown]) {
             if (!isModal(dialog)) continue;
             const at = openedAt.get(dialog) ?? Number.MAX_SAFE_INTEGER;
             if (at >= topAt) {
@@ -65,12 +88,17 @@ export function hostPopoversInModals(document: Document): () => void {
 
     const onBeforeToggle = (event: Event) => {
         const element = event.target;
-        if (!(element instanceof HTMLElement) || element instanceof HTMLDialogElement || !('newState' in event)) return;
+        if (!(element instanceof HTMLElement) || !('newState' in event)) return;
+        if (element instanceof HTMLDialogElement) {
+            if (event.newState === 'open') shown.add(element);
+            return;
+        }
         if (event.newState !== 'open') {
             goHome(element);
             return;
         }
         const modal = topModal();
+        shown.add(element);
         if (!modal || modal.contains(element) || element.contains(modal) || !element.parentNode) return;
         // Two of the kit's dialogs find their own order.
         if (element.ariaModal === 'true' && !(modal instanceof HTMLDialogElement)) return;
@@ -92,6 +120,7 @@ export function hostPopoversInModals(document: Document): () => void {
     const onClose = (event: Event) => {
         if (!(event.target instanceof HTMLDialogElement)) return;
         openedAt.delete(event.target);
+        shown.delete(event.target);
         release();
     };
 

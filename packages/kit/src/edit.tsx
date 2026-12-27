@@ -40,6 +40,91 @@ function scrollerOf(element: HTMLElement): HTMLElement | null {
     return null;
 }
 
+/** An edit as the page's focus and presses concern it. `isIn`: whether focus came in and hasn't gone elsewhere since. */
+type Watched = {
+    readonly root: HTMLElement;
+    isIn: boolean;
+    /** Focus came to something in `root`: whether that is in the edit. */
+    readonly came: () => boolean;
+    /** Focus that was in went elsewhere in the page. */
+    readonly left: () => void;
+    readonly isOverPage: (target: Element) => boolean;
+};
+
+/**
+ * Where focus is and whether a pointer is down, heard once for all the edits of a document and told to those it
+ * concerns: the ones focus is in or was in. A list draws an edit for each of thousands of messages, and a listener
+ * of each would make every press and every move of focus cost as many calls.
+ */
+function watchOf(document: Document) {
+    const known = watches.get(document);
+    if (known) return known;
+    const byRoot = new Map<Node, Watched>();
+    const inside = new Set<Watched>();
+    let isPressed = false;
+    const set = (watched: Watched, isIn: boolean) => {
+        watched.isIn = isIn;
+        if (isIn) inside.add(watched);
+        else inside.delete(watched);
+    };
+    const came = (event: FocusEvent) => {
+        const { target } = event;
+        const holding = new Set<Watched>();
+        for (let at = target instanceof Node ? target : null; at !== null; at = at.parentNode) {
+            const watched = byRoot.get(at);
+            if (watched !== undefined) holding.add(watched);
+        }
+        // While the text is read, the controls of its row are no part of an edit: focus there isn't in one that
+        // begins meanwhile.
+        for (const watched of holding) set(watched, watched.came());
+        for (const watched of [...inside]) {
+            if (holding.has(watched) || !(target instanceof Element) || watched.isOverPage(target)) continue;
+            set(watched, false);
+            watched.left();
+        }
+    };
+    // A press on nothing that takes focus only takes it away. Focus gone to another window comes back.
+    const went = () => {
+        if (inside.size === 0) return;
+        setTimeout(() => {
+            const focused = document.activeElement;
+            if (!(focused === null || focused === document.body) || !document.hasFocus()) return;
+            for (const watched of [...inside]) {
+                if (!watched.root.isConnected) continue;
+                set(watched, false);
+                watched.left();
+            }
+        });
+    };
+    const pressed = (event: PointerEvent) => {
+        isPressed = event.type === 'pointerdown';
+    };
+    for (const type of ['pointerdown', 'pointerup', 'pointercancel'] as const)
+        document.addEventListener(type, pressed, { capture: true });
+    document.addEventListener('focusin', came);
+    document.addEventListener('focusout', went);
+    const watch = {
+        isPressed: () => isPressed,
+        /** Hears for an edit from here on. `out`: focus is no longer in it; `remove`: it is gone. */
+        add(watched: Watched): { out: () => void; remove: () => void } {
+            byRoot.set(watched.root, watched);
+            return {
+                out: () => set(watched, false),
+                remove: () => {
+                    byRoot.delete(watched.root);
+                    inside.delete(watched);
+                },
+            };
+        },
+    };
+    watches.set(document, watch);
+    return watch;
+}
+const watches = new WeakMap<
+    Document,
+    { isPressed: () => boolean; add: (watched: Watched) => { out: () => void; remove: () => void } }
+>();
+
 /** Text being edited, with its Cancel and Done, whose room is kept while it isn't: their own, or in the text's row. */
 export function Edit(props: EditProps): JSX.Element {
     const kit = useKit();
@@ -48,23 +133,21 @@ export function Edit(props: EditProps): JSX.Element {
     const hasRow = 'row' in props;
     let root!: HTMLDivElement;
     let actions!: HTMLElement;
-    // Whether focus came in and hasn't gone elsewhere in the page since.
-    let isIn = false;
-    let isPressed = false;
+    const watch = watchOf(document);
+    let watched: { out: () => void; remove: () => void } | null = null;
 
     const holds = (part: HTMLElement, target: EventTarget | null) => target instanceof Node && part.contains(target);
     const isOverPage = (target: Element) => {
         const layer = target.closest(LAYER);
         return layer !== null && !layer.contains(root);
     };
-    const leave = () => {
-        isIn = false;
+    const left = () => {
         if (untrack(() => props.of.isOpen())) props.of.left(pressOver());
     };
     // Settles after the click that the press makes, if any.
     const pressOver = () =>
         new Promise<void>((resolve) => {
-            if (!isPressed) {
+            if (!watch.isPressed()) {
                 resolve();
                 return;
             }
@@ -97,27 +180,13 @@ export function Edit(props: EditProps): JSX.Element {
     };
 
     onSettled(() => {
-        const came = (event: FocusEvent) => {
-            // While the text is read, the controls of its row are no part of an edit: focus there isn't in one that
-            // begins meanwhile.
-            if (holds(root, event.target)) isIn = !hasRow || props.of.isOpen();
-            else if (isIn && event.target instanceof Element && !isOverPage(event.target)) leave();
-        };
-        // A press on nothing that takes focus only takes it away. Focus gone to another window comes back.
-        const went = () => {
-            setTimeout(() => {
-                const focused = document.activeElement;
-                const isNowhere = focused === null || focused === document.body;
-                if (isIn && root.isConnected && isNowhere && document.hasFocus()) leave();
-            });
-        };
-        const pressed = (event: PointerEvent) => {
-            isPressed = event.type === 'pointerdown';
-        };
-        const presses = ['pointerdown', 'pointerup', 'pointercancel'] as const;
-        for (const type of presses) document.addEventListener(type, pressed, { capture: true });
-        document.addEventListener('focusin', came);
-        document.addEventListener('focusout', went);
+        watched = watch.add({
+            root,
+            isIn: false,
+            came: () => !hasRow || untrack(() => props.of.isOpen()),
+            left,
+            isOverPage,
+        });
         const keys: EditKeys = {
             confirm(event) {
                 const { ctrlKey, metaKey } = event as KeyboardEvent;
@@ -137,9 +206,7 @@ export function Edit(props: EditProps): JSX.Element {
         const isInDialog = root.closest('[data-kit="dialog"]') !== null;
         const unbindPlain = unbind === undefined || isInDialog ? plainKeys(root, keys) : undefined;
         return () => {
-            for (const type of presses) document.removeEventListener(type, pressed, { capture: true });
-            document.removeEventListener('focusin', came);
-            document.removeEventListener('focusout', went);
+            watched?.remove();
             unbind?.();
             unbindPlain?.();
         };
@@ -161,7 +228,7 @@ export function Edit(props: EditProps): JSX.Element {
             if (!isOpen) for (const state of [states.cancel, states.done]) state.settle(Promise.resolve());
             const focused = document.activeElement;
             if (isOpen || !holds(root, focused)) return;
-            isIn = false;
+            watched?.out();
             (focused as HTMLElement).blur();
         },
     );

@@ -15,6 +15,14 @@ export const ReachProvider = ReachContext;
 
 export const useReach = (): (() => boolean) => useContext(ReachContext);
 
-// As interact draws the live region of a widget, so that one coming into reach changes no layout.
-export const STATUS_STYLE =
-    'position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;';
+const SeenContext = createContext<() => boolean>(() => true);
+
+export const SeenProvider = SeenContext;
+
+/**
+ * Whether the controls drawn here can be seen by now: a list that shows a row's controls only while the pointer or
+ * focus is on the row says so for each row. What a control shows of something that changes for all rows at once,
+ * as whether it can be pressed just now, need only follow it while seen; a press must ask again. By default
+ * everything is seen.
+ */
+export const useSeen = (): (() => boolean) => useContext(SeenContext);

@@ -4,7 +4,7 @@ import { MenuButton as InteractMenuButton } from '@pterror/interact-solid/2/menu
 import type { Text } from '@st/protocol/text';
 import { Standalone, createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
-import { STATUS_STYLE, useReach } from './reach.ts';
+import { useReach } from './reach.ts';
 import { TextView, useKit, useTextString } from './text.tsx';
 import { showTips } from './tooltip.ts';
 import type { IconName, MenuButtonProps, Tone } from './api.ts';
@@ -176,7 +176,7 @@ export function MenuButton(props: MenuButtonProps): JSX.Element {
                                 </button>
                                 <div role="menu" hidden popover="manual" data-part="menu" />
                             </div>
-                            <div role="status" style={STATUS_STYLE} />
+                            <div role="status" data-part="resting-status" />
                         </>
                     }
                 >
