@@ -196,7 +196,11 @@ find reaches every message, and none changes size as it comes into view. It is t
   an older message drawn moves its group and the groups after, not every message.
 - **A control that depends on the whole page stays where it applies.** Asking for another version can't be done while
   a reply is written; its button at every reply is then disabled, not taken away, which would make it anew at each of
-  them when the reply ends (`waits` in `actions.ts`).
+  them when the reply ends (`waits` in `actions.ts`). Only the buttons that can be seen follow it: the feed says of
+  each article whether its controls can be (pointed at, focus within, or the last; `useSeen`), and a press asks again.
+- **What every message has is listened for once.** An edit hears focus and presses from one watcher for the document
+  (`edit.tsx`), not with listeners of its own there: a browser looks through all of a target's listeners to add or
+  take away one, and runs every one of them at each event.
 - **The controls of a message rest until it is in reach.** Each button is one of interact's widgets, with listeners
   at the window, sizes it watches and state of its own: five of them and a menu a message cost more than everything
   else in it, in memory, in the time to draw it, and for every event and frame after. The feed says which articles
@@ -214,17 +218,28 @@ words (`MEASURED` in `whole-feed.tsx`; past it the feed warns in the console). A
 through the document while the page works: at 10,000 messages one `querySelectorAll` a frame took more time than
 the page did.
 
-- Memory: about half a megabyte a message, 0.2, 0.6 and 4.8 GB.
-- The time until all are drawn: 0.8 s, 6 s and 98 s, in slices of 8 ms a frame. The newest are on screen at once
-  at any length, and nothing in view moves while the others are drawn.
-- Showing or hiding the tab: 0.05, 0.2 and 1.7 s, nearly all of it the browser restyling every element for
+- Memory: about half a megabyte a message, 0.2, 0.6 and 4.6 GB. In the script's heap a message is some 300
+  computations and 600 links between them, a thousand closures and 60 elements; four in ten of the computations
+  are the three that each `Show` makes.
+- The time until all are drawn: 0.8 s, 6 s and 67 s, in slices of 8 ms a frame: 6 to 7 ms a message at any
+  length, about a quarter of it left idle between slices. The newest are on screen at once, and nothing in view
+  moves while the others are drawn. Two parts still grow with the length: the layout after each slice, which
+  moves every group below the one drawn into (0.4 ms a message at the start, 1 ms at 10,000), and the browser's
+  collection of garbage, which goes through all that is kept.
+- Showing or hiding the tab: 0.05, 0.15 and 1.2 s, nearly all of it the browser restyling every element for
   `visibility`, which is inherited. Whatever else hides a tab from the screen, from focus and from the search of
   the page is inherited too, or lays the tab out again.
-- A reply that begins or ends, which every button for another version is told of: a frame of 0.2 s at 10,000.
-- An edit that begins: 0.03, 0.04 and 0.2 s.
-- Closing the tab: 0.4 s at 1,000 and 5 s at 10,000. Loading the page again with 10,000 drawn, Firefox frees the
-  old page in a pause of 20 s some time after.
+- A reply that begins or ends changes the rows from its message on and the buttons that can be seen: no frame
+  over 20 ms at 1,000, a few of 40 to 80 ms at 10,000.
+- An edit that begins or ends: 0.03 s at any length. In Firefox the first press or focus after a tab of 10,000
+  was drawn or shown again takes 0.1 s more, once, inside the browser.
+- Closing the tab: 0.2 s at 1,000 and 1.9 s at 10,000, one frame, in which every message is disposed of and
+  taken out. Loading the page again with 10,000 drawn, Firefox frees the old page in a pause of 20 s some time
+  after.
 - A change of the width, which lays every message out again.
+- Anything that looks through the document (`querySelectorAll`, a list of elements by tag after some changes):
+  40 ms a time at 10,000. Rules written into a style element, the same rules too, have every element styled
+  anew: 1.4 s.
 
 ## New on the server
 
