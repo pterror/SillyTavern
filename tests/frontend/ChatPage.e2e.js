@@ -596,6 +596,43 @@ async function staysAtItsEnd(page) {
     expect([await topOf(further), await topOf(messages.nth(-9))]).toEqual([top, above]);
 }
 
+test('an edit is saved to a new branch: the message and what followed it stay, and Undo goes back to them', async ({ page }) => {
+    const { messages, last, undo, box } = chatOf(page);
+    await send(page, 'One.');
+    await expect(last).toContainText('Mock reply 1.');
+
+    const mine = messages.nth(1);
+    await use(mine, 'Edit');
+    await expect(mine.getByRole('textbox', { name: 'Edit message' })).toBeFocused();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Or two.');
+    await use(mine, 'Save to New Branch');
+    await expect(messages).toHaveCount(2);
+    await expect(last.getByRole('textbox')).toHaveCount(0);
+    await expect(last).toContainText('One. Or two.');
+    await expect(last).toContainText('2 of 2');
+    await expect(box).toBeFocused();
+    await undo.click();
+    await expect(messages).toHaveCount(3);
+    await expect(messages.nth(1)).toContainText('One.');
+    await expect(messages.nth(1)).not.toContainText('Or two.');
+    await expect(last).toContainText('Mock reply 1.');
+
+    // The last one, by its key: another swipe of it.
+    await use(last, 'Edit');
+    await expect(last.getByRole('textbox', { name: 'Edit message' })).toBeFocused();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Indeed.');
+    await page.keyboard.press('ControlOrMeta+Shift+Enter');
+    await expect(last.getByRole('textbox')).toHaveCount(0);
+    await expect(last).toContainText('Mock reply 1. Indeed.');
+    await expect(last).toContainText('2 of 2');
+    await expect(messages).toHaveCount(3);
+    await use(last, 'Swipe left');
+    await expect(last).toContainText('1 of 2');
+    await expect(last).not.toContainText('Indeed.');
+});
+
 test('a message under two replies asks whether it is edited for both, and is changed as chosen', async ({ page }) => {
     const { messages, last } = chatOf(page);
     await send(page, 'One.');

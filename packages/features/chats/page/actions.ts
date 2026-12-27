@@ -340,6 +340,18 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         applies: (page, row) => row?.message != null && !page.edits.isOpen(row.message),
         run: editRow,
     },
+    onMessage({
+        id: 'message.saveBranch',
+        label: text`Save to New Branch`,
+        icon: 'branch',
+        keys: ['$mod+shift+Enter'],
+        keysIn: (_page, place) => place === 'edit',
+        applies: (page, message) => page.edits.isOpen(message),
+        async run(page, message) {
+            await page.edits.branch(message);
+            page.boxFocus.focus();
+        },
+    }),
     {
         id: 'chat.editLast',
         about: 'chat',
@@ -738,8 +750,13 @@ export const PLACED = {
         'message.delete',
         'message.deleteOne',
     ],
-    /** While the message is edited, after Done and Cancel. */
-    editing: ['message.copy', 'message.bookmark', 'message.unbookmark', 'message.delete', 'message.deleteOne'],
+    /** While the message is edited, right after Done and Cancel: the other way to be done with the edit. */
+    editingEnd: ['message.saveBranch'],
+    /**
+     * While the message is edited, after those. With Done and Cancel, no more controls than `message` and its menu
+     * come to while it is read: one more, and a row as wide as its controls would wrap as an edit begins.
+     */
+    editing: ['message.copy', 'message.delete', 'message.deleteOne'],
     messageMenu: [
         'message.branch',
         'message.select',

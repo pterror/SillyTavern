@@ -66,6 +66,9 @@ branch or inplace". (user) So each change says which:
   follows moves along; what other lines go through too is copied. Beside a start, that is another start. The line's own old
   states then go to the bin.
 
+An edit of a message can also be kept as a branch: a new state with the text stands beside the old one, and the line one
+is on ends at it. The old state keeps what follows it, and no line changes but one's own, so nothing is asked.
+
 The answer to a change says how many other lines go through the state, so that a page can ask first. It is the same for text,
 people, notes and settings, and at the start as anywhere. Beginning somewhere else, by choosing other people at a start that
 nothing follows, is no change but going to another start.

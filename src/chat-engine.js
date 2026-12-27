@@ -2793,9 +2793,10 @@ export class ChatEngine {
 
     /**
      * Puts edited messages beside those of the tab's line, for that line alone.
-     * @param {EditRequest & { edits: { node_id: string, patch?: Record<string, any>, unset?: string[] }[], writer?: import('./message-authorship.js').MessageWriter | null }} p
+     * @param {EditRequest & { edits: { node_id: string, patch?: Record<string, any>, unset?: string[] }[], writer?: import('./message-authorship.js').MessageWriter | null, ends?: boolean }} p
+     *   `ends`: the line ends at the last of them from then on; what followed stays where it is, under the old one
      */
-    editApart({ tree, actor, edits, writer = null }) {
+    editApart({ tree, actor, edits, writer = null, ends = false }) {
         return this.edit({ tree, actor }, async (who) => {
             /** @type {Map<number, typeof edits[number]>} */
             const asked = new Map();
@@ -2810,6 +2811,8 @@ export class ChatEngine {
             }
             const from = Math.min(...asked.keys());
             const to = Math.max(...asked.keys()) + 1;
+            // As a line that ends there: nothing follows that would move or be copied.
+            if (ends) path = path.slice(0, to);
             const stored = await this.stored(path.slice(from, to));
             const asStart = from === 0 ? await this.startWriter(tree) : null;
             /** @type {Parameters<ChatEngine['apart']>[2]} */

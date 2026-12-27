@@ -257,12 +257,15 @@ export function MessageBody(props: { page: ChatPage; row: Row }): View {
                     </Show>
                 }
                 rowMore={
-                    <Show
-                        when={!isAsked()}
-                        fallback={<Question page={page} at={askedAt()} isEditing name={speakerName()} />}
-                    >
-                        <ActionButtons page={page} ids={PLACED.editing} row={row} iconOnly />
-                    </Show>
+                    <>
+                        <ActionButtons page={page} ids={PLACED.editingEnd} row={row} iconOnly />
+                        <Show
+                            when={!isAsked()}
+                            fallback={<Question page={page} at={askedAt()} isEditing name={speakerName()} />}
+                        >
+                            <ActionButtons page={page} ids={PLACED.editing} row={row} iconOnly />
+                        </Show>
+                    </>
                 }
                 rowEnd={
                     // Unseen while the text is edited, its room would only make a row that the question wraps taller.

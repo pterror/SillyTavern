@@ -216,6 +216,29 @@ export function messageEdits(options: {
             await pressed;
             if (questions.at(askedAt(message)) === null) await finish(message);
         },
+        /**
+         * Leaves the message as it is, with what follows it, and puts what was typed beside it as a new message, which
+         * the tab's line ends at from then on. Nothing else changes, so nothing is asked. Undo takes the tab back to
+         * where its line ended; the new message stays beside the old one. Rejects with a Text if it can't be done.
+         */
+        async branch(message: Message) {
+            const key = keyOf(message);
+            const failure = await saved(key);
+            if (failure !== null) throw failure;
+            const typed = untrack(() => line.edit(key));
+            if (typed === undefined) throw text`Nothing is changed yet.`;
+            const { history } = line;
+            const at = untrack(line.at);
+            questions.drop(askedAt(message));
+            ending.set(key, typed);
+            try {
+                await done(client.send('messages.finishEdit', { ...ofKey(key), branch: true }));
+                close(key);
+            } finally {
+                ending.delete(key);
+            }
+            options.offerUndo(text`Saved to a new branch.`, () => done(client.send('chats.open', { history, at })));
+        },
         /** Leaves the message as it is, with an Undo that goes on with the edit. */
         async cancel(message: Message) {
             const key = keyOf(message);

@@ -210,6 +210,57 @@ test('an edit of what still is the card\'s greeting asks whether the card\'s cha
     await assert.rejects(t.act('messages.greetingText', { history, of, text: 'Hal.', how: 'inPlace' }), /no longer the character/);
 });
 
+test('an edit finished as a new branch leaves the message and what follows it, and the line ends at the new one', async () => {
+    const hod = await character('Hod', ['Hod here.']);
+    const [t, other] = [tab(), tab()];
+    await t.act('chats.start', only(hod));
+    const { history } = t;
+    const texts = async (/** @type {ReturnType<typeof tab>} */ of = t) => (await of.line()).messages.map((/** @type {any} */ m) => m.text).reverse();
+    const cards = async () => (await lib.greetingModel(BigInt(hod))).greetings.map((/** @type {any} */ g) => g.text);
+    let typings = 0;
+    const branch = async (/** @type {any} */ of, /** @type {string} */ from, /** @type {string} */ text) => {
+        await t.act('messages.draftEdit', { history, of, text, changes: [{ from: 0, to: from.length, insert: text, deleted: from }], change: `page/${++typings}` });
+        const changed = await t.act('messages.finishEdit', { history, of, branch: true });
+        assert.deepEqual([changed.done, (await t.edits()).edits], [true, {}]);
+    };
+
+    // A greeting nothing is written under: a message beside it, and the card isn't asked about.
+    const [{ greeting }] = (await t.line()).messages;
+    await branch({ greeting }, 'Hod here.', 'Hod, anew.');
+    const [first] = (await t.line()).messages;
+    assert.deepEqual([await texts(), first.count, await cards()], [['Hod, anew.'], 2, ['Hod here.']]);
+
+    // In the middle of a line.
+    const { messages: [a, b, c] } = await t.act('messages.add', { history, after: first.message, messages: [{ text: 'a' }, { text: 'b' }, { text: 'c' }] });
+    await branch({ message: b }, 'b', 'B');
+    const [end] = (await t.line()).messages;
+    assert.deepEqual([await texts(), end.index, end.count], [['Hod, anew.', 'a', 'B'], 1, 2]);
+    await t.act('chats.open', { history, at: c });
+    assert.deepEqual(await texts(), ['Hod, anew.', 'a', 'b', 'c'], 'the line it was on is as it was');
+
+    // At the end of one, it is another swipe.
+    await branch({ message: c }, 'c', 'C');
+    assert.deepEqual([await texts(), (await t.line()).messages[0].count], [['Hod, anew.', 'a', 'b', 'C'], 2]);
+    await t.act('messages.show', { history, to: { message: c } });
+    assert.deepEqual(await texts(), ['Hod, anew.', 'a', 'b', 'c']);
+
+    // Where other lines go through the message, nothing is asked, as none of them changes.
+    await other.act('chats.open', { history, at: b });
+    await other.act('messages.add', { history, after: b, messages: [{ text: 'elsewhere' }] });
+    await branch({ message: a }, 'a', 'A');
+    assert.deepEqual([await texts(), await texts(other)], [['Hod, anew.', 'A'], ['Hod, anew.', 'a', 'b', 'elsewhere']]);
+    await t.act('chats.open', { history, at: c });
+    assert.deepEqual(await texts(), ['Hod, anew.', 'a', 'b', 'c']);
+
+    // A first message that still is the card's greeting.
+    await t.act('messages.show', { history, to: { greeting } });
+    const { greeting: stored } = await t.act('messages.add', { history, after: null, greeting, messages: [{ text: 'Hi.' }] });
+    await branch({ message: stored }, 'Hod here.', 'Hod, later.');
+    assert.deepEqual([await texts(), await cards()], [['Hod, later.'], ['Hod here.']]);
+    await t.act('messages.show', { history, to: { message: stored } });
+    assert.deepEqual(await texts(), ['Hod here.', 'Hi.']);
+});
+
 test('a change to a greeting for one line alone leaves the greeting the others start with', async () => {
     const eve = await character('Eve', ['Eve here.']);
     const [first, t] = [tab(), tab()];
