@@ -63,7 +63,8 @@ export function createAppearance({
         style.id = id;
         head.append(style);
         createEffect(css, (text) => {
-            style.textContent = text;
+            // Written again, the same rules too, the browser styles every element of the document anew.
+            if (style.textContent !== text) style.textContent = text;
         });
     };
 
