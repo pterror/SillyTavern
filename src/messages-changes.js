@@ -273,3 +273,16 @@ export async function showMessage({ store: { chats }, tree, session }, { to, sid
         ? await chats.goBeside({ tree, of: greetingOrNode(to), side, actor })
         : await chats.goToMessage({ tree, to: greetingOrNode(to), actor }));
 }
+
+/**
+ * @param {ChatContext} chat
+ * @param {Actions['messages.useGreeting']} payload
+ * @returns {Promise<Written>}
+ */
+export async function useGreeting({ store: { chats }, tree, session }, { greeting }) {
+    const of = { card: BigInt(greeting.speaker), id: greeting.id };
+    const used = await chats.useCardGreeting({ tree, greeting: of, actor: session.actor() });
+    // Its only refusal: the history has no such greeting at its start, as its character isn't first there or the card
+    // lost it. "That greeting is gone." would be said of a card that still has it.
+    return used.ok ? {} : { refused: 'The tab can’t show this greeting.' };
+}

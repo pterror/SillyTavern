@@ -43,24 +43,32 @@ const fieldTab = (page, tab) => editor(page).getByRole('tab', { name: TAB_NAMES[
 const button = (within, name) => within.getByRole('button', { name, exact: true });
 
 /**
- * Selects the field tab and returns its text editor
+ * The text shown of a field: its editor, or the text as it is read while it isn't edited, where a press begins the edit
+ * @param {import('@playwright/test').Page} page
+ * @param {string} name the editor's name
+ */
+const shownText = (page, name) => editor(page).getByRole('tabpanel').locator('[data-kit=user-text]')
+    .or(editor(page).getByRole('textbox', { name, exact: true }))
+    .filter({ visible: true });
+
+/**
+ * Selects the field tab and returns its text
  * @param {import('@playwright/test').Page} page
  * @param {keyof typeof TAB_NAMES} tab
  */
 async function field(page, tab) {
     await fieldTab(page, tab).click();
-    const name = tab === 'greeting' ? 'Greeting' : TAB_NAMES[tab];
-    return editor(page).getByRole('textbox', { name, exact: true });
+    return shownText(page, tab === 'greeting' ? 'Greeting' : TAB_NAMES[tab]);
 }
 
 /** @param {import('@playwright/test').Page} page */
 const pagerOf = page => editor(page);
 
 /**
- * The shown greeting's editor; the pager keeps hidden editors for greetings shown before
+ * The shown greeting's text; the pager keeps hidden ones for greetings shown before
  * @param {import('@playwright/test').Page} page
  */
-const shownGreeting = page => editor(page).getByRole('textbox', { name: 'Greeting', exact: true });
+const shownGreeting = page => shownText(page, 'Greeting');
 
 /** @param {import('@playwright/test').Page} page @param {string} name */
 const heading = (page, name) => editor(page).getByRole('heading', { name, exact: true });

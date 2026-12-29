@@ -196,6 +196,42 @@
 
     /* border radius for big avatars collages */
 
+    :scope[data-avatars] .collage_2 .img_1 {
+        border-radius: calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) 0 0 calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) !important;
+    }
+
+    :scope[data-avatars] .collage_2 .img_2 {
+        border-radius: 0 calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) 0 !important;
+    }
+
+    :scope[data-avatars] .collage_3 .img_1 {
+        border-radius: calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) 0 0 0 !important;
+    }
+
+    :scope[data-avatars] .collage_3 .img_2 {
+        border-radius: 0 calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) 0 0 !important;
+    }
+
+    :scope[data-avatars] .collage_3 .img_3 {
+        border-radius: 0 0 calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) !important;
+    }
+
+    :scope[data-avatars] .collage_4 .img_1 {
+        border-radius: calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) 0 0 0 !important;
+    }
+
+    :scope[data-avatars] .collage_4 .img_2 {
+        border-radius: 0 calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) 0 0 !important;
+    }
+
+    :scope[data-avatars] .collage_4 .img_3 {
+        border-radius: 0 0 0 calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) !important;
+    }
+
+    :scope[data-avatars] .collage_4 .img_4 {
+        border-radius: 0 0 calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor)) 0 !important;
+    }
+
     :scope[data-avatars] .missing-avatar {
         width: calc(var(--avatar-base-width) * var(--big-avatar-width-factor));
         height: calc(var(--avatar-base-height) * var(--big-avatar-height-factor));
