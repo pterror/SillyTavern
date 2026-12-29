@@ -3,6 +3,7 @@ import type { AppClient } from '@st/page/app';
 import type { HeldEdit } from '@st/page/held-edit';
 import type { FieldWriter } from '@st/page/shared-document';
 import type { Text } from '@st/protocol/text';
+import type { NameValues } from '@st/protocol/voice';
 import type { Part } from '../protocol.ts';
 import type { Ports } from './ports.ts';
 
@@ -19,6 +20,8 @@ export type Editing = {
     readonly scopes: UndoScopes<Part>;
     readonly touched: (part: Part) => void;
     readonly name: HeldEdit;
+    // What the names in the card's texts stand for now, for `cardVoice`; null until the server said.
+    readonly names: () => NameValues | null;
     readonly writers: Map<Part, FieldWriter>;
     readonly canceled: (outcome: unknown) => void;
     readonly undo: () => void;

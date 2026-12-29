@@ -45,6 +45,7 @@ const NEW_IMAGE = 'characterEditor.image';
  *   Promise<bigint | { refused: string }>} makeCharacter `makeCharacter` in src/endpoints/characters.js
  * @property {(user: User, tab: import('@st/server-ui').ViewContext | null, character: bigint) =>
  *   Promise<import('@st/character-editor/protocol').Counts>} counts
+ * @property {Ports['names']} names
  * @property {Ports['shownTab']} shownTab
  * @property {Ports['showTab']} showTab
  */
@@ -192,6 +193,7 @@ export function characterEditorPorts({ libOf, greetings, elsewhere }) {
             const id = BigInt(character);
             return await (await libOf(user)).character(id, { fields: [], lists: [] }) === null ? null : elsewhere.counts(user, tab, id);
         },
+        names: elsewhere.names,
         shownTab: elsewhere.shownTab,
         showTab: elsewhere.showTab,
     };

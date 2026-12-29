@@ -1,5 +1,14 @@
 import { expect, test } from 'vite-plus/test';
-import { CARD_VIEW, EDITS_VIEW, GREETINGS_VIEW, IMAGE_VIEW, TAB_VIEW, greetingKey, greetingOfKey } from './protocol.ts';
+import {
+    CARD_VIEW,
+    EDITS_VIEW,
+    GREETINGS_VIEW,
+    IMAGE_VIEW,
+    NAMES_VIEW,
+    TAB_VIEW,
+    greetingKey,
+    greetingOfKey,
+} from './protocol.ts';
 import type {
     CardValue,
     CardView,
@@ -200,6 +209,7 @@ function stand() {
             return { character: id, missing: { tags: 0, lorebooks: [] } };
         },
         counts: async (_user, _tab, character) => (cards.has(character) ? { counts: null, contextSize: 8192 } : null),
+        names: async (_context, character) => ({ values: { '{{char}}': cards.get(character)?.name ?? null } }),
         shownTab: async ({ session }) => tabs.get(session) ?? null,
         showTab: async ({ session }, tab) => {
             tabs.set(session, tab);
@@ -691,6 +701,18 @@ test('creating a new character needs a name, makes it with its image, and the ta
     expect(created).toEqual([{ made: 'Bard', image: 'data:bard.png' }]);
     expect((await card('t1')).card).toMatchObject({ character: '100', name: 'Bard', new: null });
     expect(images.get('t1')).toBeNull();
+});
+
+test('the names view is of the card the tab edits, as it is named now', async () => {
+    const { editor, cards, act } = withRogue();
+    const names = (session: string) =>
+        editor.feature.views[NAMES_VIEW]!({ user, session, actsFor: session, device: null, chat: null });
+    expect(await names('t1')).toEqual({ names: null });
+    await act('t1', 'characterEditor.open', { character: ROGUE });
+    expect(await names('t1')).toEqual({ names: { values: { '{{char}}': 'Rogue' } } });
+    cards.get(ROGUE)!.name = 'Thief';
+    expect(await names('t1')).toEqual({ names: { values: { '{{char}}': 'Thief' } } });
+    expect(await names('t2')).toEqual({ names: null });
 });
 
 test('the field tab is the tab’s own', async () => {

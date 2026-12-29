@@ -4,7 +4,7 @@ import type { Data } from '@st/protocol/text';
 import { documentCancel, documentWrite } from '@st/protocol/documents';
 import type { CancelOutcome } from '@st/protocol/documents';
 import { voice } from '@st/protocol/voice';
-import type { Voice } from '@st/protocol/voice';
+import type { NameValues, Voice } from '@st/protocol/voice';
 
 export const PAGE: PageSpec = { id: 'character', actsOnChat: false };
 
@@ -17,6 +17,8 @@ export const GREETINGS_VIEW = 'characterEditor.greetings';
 export const IMAGE_VIEW = 'characterEditor.image';
 // `TabView`.
 export const TAB_VIEW = 'characterEditor.tab';
+// `NamesView`.
+export const NAMES_VIEW = 'characterEditor.names';
 
 // Text fields, written as typed via the write protocol (`characterEditor.write`). `depth_prompt`: the character's
 // note.
@@ -98,15 +100,19 @@ export type Card = {
 // How a card's text reads: `greeting` as a message, `notes` with HTML (creator's notes, description), `literal` with
 // HTML tags escaped (markdown links and images still render).
 export type CardTextKind = 'notes' | 'literal' | 'greeting';
-// The voice of `card`'s text of `kind`, whose names are that character's.
-export const cardVoice = (card: string, kind: CardTextKind): Voice =>
+// The voice of `card`'s text of `kind`, whose names are that character's: `names`, from `NamesView`.
+export const cardVoice = (card: string, kind: CardTextKind, names: NameValues | null): Voice =>
     voice({
         reads: kind === 'greeting' ? 'message' : kind,
+        names,
         scope: { character: card, speaker: null, persona: null, user: null },
     });
 
 // `card`: null if the tab edits nothing.
 export type CardView = { card: Card | null };
+
+// What the names in the texts of the tab's card stand for; null if the tab edits nothing.
+export type NamesView = { names: NameValues | null };
 
 // `includes`: per part, the newest page edit id (a write's `change`) the stored text contains. `undo`, `redo`:
 // distinct parts with steps to undo or redo, next first. `typedName`: the name as typed so far while it is being edited, else

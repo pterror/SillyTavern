@@ -61,6 +61,8 @@ export type Editor = DocumentEdits & {
     readonly element: HTMLElement;
     /** Shows `text` in place of what is there. */
     readonly replace: (text: string) => void;
+    /** Takes the names of a later voice of the text; the rest of how it is drawn stays as it was opened. */
+    readonly voiced: (voice: TextVoice) => void;
     readonly stop: () => void;
 };
 
@@ -122,8 +124,10 @@ export function createEditors({
         });
 
         const said = (): Names => namesOf(voice.names);
-        const isHere = voice.scope === undefined && (voice.names ?? null) === null;
-        const named = (name: NameMacro) => (isHere ? names() : (told ?? said()))[name];
+        const isHere = () => voice.scope === undefined && (voice.names ?? null) === null;
+        // The voice's names come first: they follow what they stand for (`voiced`), while those of its scope are as
+        // they were when last asked for.
+        const named = (name: NameMacro) => (isHere() ? names()[name] : (said()[name] ?? told?.[name]));
         const isLiteral = (from: number, to: number) => isGenerated(voice, from, to);
         const drawnBy = () => {
             const { grammar, rules, textClass } = texts.editing(voice, ownScope, () => ({
@@ -265,6 +269,11 @@ export function createEditors({
             replace(next) {
                 const change = changeBetween(view.state.doc.toString(), normalized(next));
                 if (change !== null) view.dispatch({ changes: change });
+            },
+            voiced(next) {
+                if (sameValue(next.names ?? null, voice.names ?? null)) return;
+                voice = { ...voice, names: next.names };
+                redraw();
             },
             stop() {
                 isStopped = true;

@@ -6,6 +6,7 @@ import { openEdit, sharedDocuments, textStepOf } from '@st/server-ui/documents';
 import type { DocumentPorts, ReverseReason, RuleRefusal, Written } from '@st/server-ui/documents';
 import type { DocumentCancel, DocumentWrite } from '@st/protocol/documents';
 import type { Data } from '@st/protocol/text';
+import type { NameValues } from '@st/protocol/voice';
 import {
     CARD_VIEW,
     EDITS_VIEW,
@@ -13,6 +14,7 @@ import {
     GREETINGS_PART,
     GREETINGS_VIEW,
     IMAGE_VIEW,
+    NAMES_VIEW,
     NEW_CHARACTER,
     TAB_VIEW,
     TEXT_FIELDS,
@@ -38,6 +40,7 @@ import type {
     GreetingsView,
     ImageView,
     Lorebook,
+    NamesView,
     Part,
     SetOutcome,
     StepOutcome,
@@ -128,6 +131,9 @@ export type Ports = {
     create(context: ActionContext, made: NewCharacter, image: string | null): Promise<Created | { refused: string }>;
     // Null if the character doesn't exist.
     counts(user: User, tab: ViewContext | null, character: string): Promise<Counts | null>;
+    // What the names in the texts of the character's card stand for, as the texts feature's `namesOf` tells them for
+    // the card's scope. Reads through the store, so that the view follows a rename.
+    names(context: ViewContext, character: string): Promise<NameValues>;
     // The view setting `char_info/tab` as resolved for the tab.
     shownTab(context: ViewContext): Promise<string | null>;
     showTab(context: ActionContext, tab: string): Promise<void>;
@@ -565,7 +571,12 @@ export function characterEditorFeature(ports: Ports) {
 
     const readTab = async (context: ViewContext): Promise<TabView> => ({ tab: await ports.shownTab(context) });
 
-    const allViews = [CARD_VIEW, EDITS_VIEW, GREETINGS_VIEW, IMAGE_VIEW, TAB_VIEW];
+    const readNames = async (context: ViewContext): Promise<NamesView> => {
+        const at = editing(context.session);
+        return { names: at === null ? null : await ports.names(context, at.character) };
+    };
+
+    const allViews = [CARD_VIEW, EDITS_VIEW, GREETINGS_VIEW, IMAGE_VIEW, TAB_VIEW, NAMES_VIEW];
     // Resets the tab to `subject`, clearing undo/redo and `includes`; deletes a previous new character's image.
     const start = async (context: ActionContext, subject: EditorState['subject']) => {
         const had = newOf(context.session) !== null;
@@ -604,6 +615,7 @@ export function characterEditorFeature(ports: Ports) {
             [GREETINGS_VIEW]: readGreetings,
             [IMAGE_VIEW]: readImage,
             [TAB_VIEW]: readTab,
+            [NAMES_VIEW]: readNames,
         },
         querySchemas: queries,
         queries: {

@@ -32,7 +32,7 @@ const editor = characterEditorFeature(characterEditorPorts({
             made.push(o);
             return writeLibraryCard(user, `made-${made.length}.png`, o.card, o.image ?? image);
         },
-        counts: notUsed, shownTab: async () => null, showTab: notUsed,
+        counts: notUsed, names: notUsed, shownTab: async () => null, showTab: notUsed,
     },
 }));
 const TAB = { user: 'u', session: 'tab-1' };

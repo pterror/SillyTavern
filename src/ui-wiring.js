@@ -671,6 +671,7 @@ export const characterEditor = characterEditorFeature(characterEditorPorts({ lib
             contextSize: Number(resolveSettingsFor(directories, context, [name])[name]?.value),
         };
     },
+    names: (context, character) => textsPorts.names(context, { character, speaker: null, persona: null, user: null }),
     async shownTab(context) {
         const tab = await settingsPorts.viewState(context, CHAR_INFO_TAB.name);
         return typeof tab === 'string' ? tab : null;

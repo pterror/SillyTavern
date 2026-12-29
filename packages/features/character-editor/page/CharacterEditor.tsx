@@ -1,5 +1,5 @@
 /** @jsxImportSource @st/kit */
-import { createEffect, createSignal, onCleanup } from 'solid-js';
+import { createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import {
     Edit,
     Field,
@@ -20,11 +20,14 @@ import { useCommands, useNotices, useTab } from '@st/page/app';
 import type { AppClient } from '@st/page/app';
 import { isText, text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
+import { sameValue } from '@st/protocol/voice';
+import type { NameValues } from '@st/protocol/voice';
 import {
     CARD_VIEW,
     EDITS_VIEW,
     GREETINGS_PART,
     GREETINGS_VIEW,
+    NAMES_VIEW,
     NEW_CHARACTER,
     TAB_VIEW,
     TEXT_FIELDS,
@@ -37,6 +40,7 @@ import type {
     EditCanceled,
     EditsView,
     GreetingsView,
+    NamesView,
     Part,
     StepOutcome,
     TabView,
@@ -209,6 +213,11 @@ function Editor(props: { character: string; ports: Ports; tags: TagsComponents }
     const card = client.view<CardView>(CARD_VIEW);
     const edits = client.view<EditsView>(EDITS_VIEW);
     const greetings = client.view<GreetingsView>(GREETINGS_VIEW);
+    const namesView = client.view<NamesView>(NAMES_VIEW);
+    // Read in full, as a view changes in place: each voice gets names that stay as they are.
+    const names = createMemo(() => JSON.parse(JSON.stringify(namesView()?.names ?? null)) as NameValues | null, {
+        equals: sameValue,
+    });
     const [trouble, setTrouble] = createSignal<Text | null>(null);
     const failed = (why: unknown) => setTrouble(isText(why) ? why : text`Something went wrong.`);
 
@@ -335,6 +344,7 @@ function Editor(props: { character: string; ports: Ports; tags: TagsComponents }
         scopes,
         touched: setLastPart,
         name: { ...naming, edit: nameEditing },
+        names,
         writers,
         canceled,
         undo: () => void undo().catch(failed),
@@ -382,7 +392,7 @@ function Editor(props: { character: string; ports: Ports; tags: TagsComponents }
                     label={each.label}
                     placeholder={each.placeholder}
                     document={writers.get(each.field)!.document}
-                    voice={cardVoice(props.character, each.kind)}
+                    voice={cardVoice(props.character, each.kind, names())}
                     find={each.find === true}
                 />
             </Edit>

@@ -253,7 +253,8 @@ export function chatMessages(client: AppClient, history: string) {
             >;
             return { history, owner, text: draft.text, files, includes: draft.includes };
         },
-        draftMacros: () => unsent()?.macros ?? null,
+        /** Copied out of the view, whose objects change in place. */
+        draftMacros: (): NameValues | null => JSON.parse(JSON.stringify(unsent()?.macros ?? null)) as NameValues | null,
     };
 }
 

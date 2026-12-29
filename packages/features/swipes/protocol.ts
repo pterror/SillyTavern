@@ -44,13 +44,21 @@ export type Item = {
     authorship: Authorship | null;
 };
 
+/** A copy: a view's objects change in place, and a voice must not, or nothing would see its names change. */
+const namesIn = (macros: NameValues | null): NameValues | null =>
+    macros === null ? null : (JSON.parse(JSON.stringify(macros)) as NameValues);
+
 /** A swipe, or a greeting of a list. */
 export const swipeVoice = ({ macros, authorship }: Item): Voice =>
-    voice({ reads: 'message', names: macros, generated: authorship?.generated });
+    voice({ reads: 'message', names: namesIn(macros), generated: authorship?.generated });
 
-/** A greeting on a card, while it is edited. */
-export const greetingVoice = (card: string): Voice =>
-    voice({ reads: 'message', scope: { character: card, speaker: null, persona: null, user: null } });
+/** A greeting on a card, while it is edited. `macros`: its item's, where it is one of a list. */
+export const greetingVoice = (card: string, macros: NameValues | null = null): Voice =>
+    voice({
+        reads: 'message',
+        names: namesIn(macros),
+        scope: { character: card, speaker: null, persona: null, user: null },
+    });
 
 /**
  * `persona`: persona used for name macros (null: the chat's current one). `generated`: `[from, to)` ranges of

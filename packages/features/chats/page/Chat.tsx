@@ -135,7 +135,7 @@ function History(props: {
                     document={page.box.document}
                     label={text`Message`}
                     placeholder={text`Type a message`}
-                    voice={untrack(page.voices.unsent)}
+                    voice={page.voices.unsent()}
                     focus={page.boxFocus}
                     grows
                     find

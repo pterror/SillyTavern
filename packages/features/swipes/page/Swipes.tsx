@@ -618,7 +618,7 @@ function List(props: {
                                     at={untrack(editing)?.at}
                                     label={text`Greeting`}
                                     document={writer.writer.document}
-                                    voice={greetingVoice(item.card!.character)}
+                                    voice={greetingVoice(item.card!.character, item.macros)}
                                     find
                                 />
                                 <Held held={writer.held()} />

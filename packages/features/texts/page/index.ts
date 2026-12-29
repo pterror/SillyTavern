@@ -5,7 +5,7 @@ import type { Ui } from '@st/page/context';
 import type { TextBoxPorts, TextCount } from '@st/page/text-box';
 import type { Thumbnail } from '@st/protocol';
 import { sameValue, voice as voiced } from '@st/protocol/voice';
-import type { NameScope, NameValues, TextVoice } from '@st/protocol/voice';
+import type { NameScope, NameValues, TextVoice, Voice } from '@st/protocol/voice';
 import { createEffect, createMemo, createRoot, untrack } from 'solid-js';
 import { NAMES_VIEW } from '../protocol.ts';
 import type { NamesView, TokenCount } from '../protocol.ts';
@@ -171,9 +171,13 @@ export function createTexts({
         const kit: Required<Pick<Kit, 'userText' | 'userTextEditor'>> = {
             userText: (host) => texts.reader(host),
             userTextEditor(host, { document, voice, label, placeholder, find, at: caret }) {
+                const spokenBy = (given: Voice | undefined): TextVoice =>
+                    given === undefined ? { reads: 'notes' } : spokenIn(given);
+                // The newest, which the editor is opened with: it may come before the editor is loaded.
+                let spoken = spokenBy(voice);
                 const { stop, now } = opening(place, () => ({
                     parent: host,
-                    voice: voice === undefined ? { reads: 'notes' } : spokenIn(voice),
+                    voice: spoken,
                     label,
                     placeholder,
                     find,
@@ -187,6 +191,10 @@ export function createTexts({
                     unincluded: () => now()?.unincluded() ?? { text: '', changes: [] },
                     shown: () => now()?.shown() ?? '',
                     latest: () => now()?.latest(),
+                    voiced(next) {
+                        spoken = spokenBy(next);
+                        now()?.voiced(spoken);
+                    },
                     stop,
                 };
             },

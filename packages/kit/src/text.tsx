@@ -56,7 +56,11 @@ export type UserTextEditing = {
     readonly placeholder: string;
     readonly find: boolean;
 };
-export type UserTextEditorDrawn = DocumentEdits & { readonly stop: () => void };
+/** `voiced`: told the voice whenever it is another than the editor was drawn with: whom its names stand for can change while it is open. */
+export type UserTextEditorDrawn = DocumentEdits & {
+    readonly stop: () => void;
+    readonly voiced?: ((voice: Voice | undefined) => void) | undefined;
+};
 
 export type KitCommand = {
     readonly label: Text;

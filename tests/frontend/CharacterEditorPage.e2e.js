@@ -444,6 +444,27 @@ test.describe('character editor page', () => {
         await expect.poll(async () => (await storedCharacter(page, avatar)).name).toBe('Thief');
     });
 
+    test('the names in the fields follow a rename, with no reload', async ({ page }) => {
+        await testSetup.awaitST({ page });
+        const avatar = await newCharacter(page, 'Rogue', '{{char}} steals.', ['{{char}} waves.']);
+        await edit(page, avatar);
+        // Drawn before the rename, as the fields of the tabs the user was on are.
+        await fieldTab(page, 'greeting').click();
+        await expect(shownGreeting(page)).toHaveText('Hello from Rogue.');
+        await button(pagerOf(page), 'Next greeting').click();
+        await expect(shownGreeting(page)).toHaveText('Rogue waves.');
+        const description = await field(page, 'description');
+        await expect(description).toHaveText('Rogue steals.');
+
+        const name = editor(page).getByRole('textbox', { name: 'Name', exact: true });
+        await name.fill('Thief');
+        await name.press('Enter');
+        await expect(heading(page, 'Thief')).toBeVisible();
+        await expect(description).toHaveText('Thief steals.');
+        await fieldTab(page, 'greeting').click();
+        await expect(shownGreeting(page)).toHaveText('Thief waves.');
+    });
+
     test('Delete Character deletes the character and closes its tabs', async ({ page }) => {
         await testSetup.awaitST({ page });
         const avatar = await newCharacter(page, 'Rogue', 'A rogue.');

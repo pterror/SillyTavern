@@ -1,4 +1,4 @@
-import { Show, createSignal, onCleanup, untrack } from 'solid-js';
+import { Show, createEffect, createSignal, onCleanup, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { focusesBy } from './focus.ts';
 import { TextView, useKit, useTextString } from './text.tsx';
@@ -31,6 +31,11 @@ export function UserTextEditor(props: UserTextEditorProps): JSX.Element {
         });
         document.attach(drawn);
     };
+    createEffect(
+        () => props.voice,
+        (voice) => drawn?.voiced?.(voice),
+        { defer: true },
+    );
     let root: HTMLElement | undefined;
     focusesBy(
         untrack(() => props.focus),

@@ -348,7 +348,7 @@ export function Greetings(props: {
                                         label={text`Greeting`}
                                         placeholder={text`What the character says first.`}
                                         document={slot.writer.document}
-                                        voice={cardVoice(props.editing.character, 'greeting')}
+                                        voice={cardVoice(props.editing.character, 'greeting', props.editing.names())}
                                         find
                                         at={slot.isNew ? 0 : undefined}
                                     />
