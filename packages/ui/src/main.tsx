@@ -449,18 +449,25 @@ export function start({ session, device, notices, translation, placeNotices }: C
         };
 
     const [openedList, setOpenedList] = createSignal<OpenedList | null>(null);
-    // Shows a first message or greeting in the messages tab used last. Resolves to an error message, or null.
-    const showOpening: (to: Parameters<OldPage['go']>[1]) => Promise<string | null> = async ({ nodeId, card }) => {
+    // Runs `show` on the history of the messages tab used last and goes to that tab. Resolves to an error message, or null.
+    const inChatTab = async (show: (history: string) => ReturnType<typeof client.send>): Promise<string | null> => {
         const tab = untrack(tabs.chatTab);
         if (!tab?.title) return t('Go to a tab where this character is first.');
-        const to = nodeId !== null ? { message: nodeId } : { greeting: { speaker: card!.character, id: card!.id } };
-        const done = await client.send('messages.show', { history: tab.title.history, to });
+        const done = await show(tab.title.history);
         if (!done.ok) return done.error;
         const activated = await pageWindow.home.send('tabs.activate', { id: tab.id });
         if (!activated.ok) return activated.error;
         shown();
         return null;
     };
+    const showOpening = ({ nodeId, card }: Parameters<OldPage['go']>[1]): Promise<string | null> =>
+        inChatTab((history) => {
+            const to = nodeId !== null ? { message: nodeId } : { greeting: { speaker: card!.character, id: card!.id } };
+            return client.send('messages.show', { history, to });
+        });
+    // A greeting of the card by its id alone, whether or not a message stands for it in that tab's history.
+    const showGreeting = (character: string, id: number): Promise<string | null> =>
+        inChatTab((history) => client.send('messages.useGreeting', { history, greeting: { speaker: character, id } }));
     const swipesPorts = {
         confirmRemove: () => untrack(() => appearance.inWindow('confirm_message_delete')),
         async copy(copied: string) {
@@ -591,6 +598,7 @@ export function start({ session, device, notices, translation, placeNotices }: C
                 lorebooks,
                 openLorebook: (book) => void worldbuilding.openLorebook(book),
                 openGreetings: swipes.openGreetings,
+                showGreeting,
                 openNameStyle: nameStyles.open,
                 begin: (character) => characters.run('states.begin', character),
                 animated: backgrounds.animatedThumbnails,

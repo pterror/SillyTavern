@@ -257,6 +257,12 @@ export function Greetings(props: {
         });
         if (!result.ok) throw text`Not moved: ${result.error as Data}`;
     };
+    const showInTab = async () => {
+        const greeting = shownGreeting();
+        if (!greeting) return;
+        const why = await props.editing.ports.showGreeting(props.editing.character, greeting.id);
+        if (why !== null) throw text`Not shown: ${why as Data}`;
+    };
     const held = () => current()?.held() ?? null;
     const sameAt = () => {
         const now = held();
@@ -316,6 +322,13 @@ export function Greetings(props: {
                         disabled={!draft() && list().length === 0}
                         onPress={remove}
                     />
+                    <Show when={props.editing.character !== NEW_CHARACTER}>
+                        <Button
+                            label={text`Show in Tab`}
+                            disabled={!!draft() || shownGreeting() === undefined}
+                            onPress={showInTab}
+                        />
+                    </Show>
                     <Show when={props.editing.character !== NEW_CHARACTER && props.name}>
                         {(named) => (
                             <Button

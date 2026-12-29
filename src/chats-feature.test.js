@@ -988,3 +988,26 @@ test('what a card\'s styles load from other sites goes by the tab\'s own setting
     assert.equal(await loads(t), false);
     assert.match((await t.cardStyles()).css, /color: red/);
 });
+
+test('a greeting of the card is shown by the message that stands for it, with its line, else as it is', async () => {
+    const fay = await character('Fay', ['Fay here.', 'Fay again.']);
+    const [first, t, bobs] = [tab(), tab(), tab()];
+    await first.act('chats.start', only(fay));
+    const { history } = first;
+    const [{ greeting }] = (await first.line()).messages;
+    const { greeting: stored } = await first.act('messages.add', { history, after: null, greeting, messages: [{ text: 'Hi.' }] });
+
+    await t.act('chats.start', only(fay));
+    await t.act('messages.show', { history, to: { message: stored }, side: 'after' });
+    assert.deepEqual(await t.texts(), ['Fay again.']);
+    const [{ greeting: second }] = (await t.line()).messages;
+
+    await assert.rejects(t.act('messages.show', { history, to: { greeting } }), /gone/, 'a message stands for it');
+    await t.act('messages.useGreeting', { history, greeting });
+    assert.deepEqual(await t.texts(), ['Fay here.', 'Hi.']);
+    await t.act('messages.useGreeting', { history, greeting: second });
+    assert.deepEqual(await t.texts(), ['Fay again.']);
+    await assert.rejects(t.act('messages.useGreeting', { history, greeting: { ...second, id: second.id + 50 } }), /can’t show this greeting/);
+    await bobs.act('chats.start', only(bob));
+    await assert.rejects(bobs.act('messages.useGreeting', { history: bobs.history, greeting }), /can’t show this greeting/, 'another character’s history');
+});

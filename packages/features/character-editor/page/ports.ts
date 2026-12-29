@@ -33,6 +33,8 @@ export type Ports = {
     openLorebook(lorebook: string): void;
     // Opens the character's greeting list (the Swipes dialog).
     openGreetings(character: string, name: Data): void;
+    // Shows the character's greeting `id` in the messages tab used last, and goes to that tab.
+    showGreeting(character: string, id: number): Promise<string | null>;
     openNameStyle(character: string): Promise<string | null>;
     openUsageStats(character: string): Promise<string | null>;
     // Opens everything the character is or was in.

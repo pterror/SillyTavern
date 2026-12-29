@@ -220,6 +220,9 @@ export const actions = {
     }),
     // Shows a message or greeting with the line below it, or the one beside it.
     'messages.show': v.object({ history: id, to: reached, side: v.optional(v.picklist(['before', 'after'])) }),
+    // Shows a greeting of a card at the start: the stored message that stands for it there, with its line, else the
+    // greeting itself. `messages.show` goes only to a greeting that no message stands for.
+    'messages.useGreeting': v.object({ history: id, greeting }),
 } satisfies ActionSchemas;
 
 export type Actions = { [T in keyof typeof actions]: v.InferOutput<(typeof actions)[T]> };

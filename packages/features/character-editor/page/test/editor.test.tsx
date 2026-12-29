@@ -105,8 +105,10 @@ function mount(
         linkLorebook: vi.fn(async () => {}),
     };
     const begin = vi.fn(async () => null);
+    const showGreeting = vi.fn(async () => null);
     const ports = {
         openGreetings: vi.fn(),
+        showGreeting,
         openUsageStats: async () => null,
         openHistory: async () => null,
         lorebooks: () => [
@@ -165,7 +167,7 @@ function mount(
     const answerCounts = () => {
         for (const answer of asked.splice(0)) answer();
     };
-    return { host, sent, actions, begin, setEdits, release, setCardView, setCounted, answerCounts };
+    return { host, sent, actions, begin, showGreeting, setEdits, release, setCardView, setCounted, answerCounts };
 }
 
 test('a tab editing no character says so', () => {
@@ -196,6 +198,13 @@ test('the field tabs open on the stored tab, and what is typed in a field is wri
             expect.objectContaining({ field: 'description', text: 'A thief.' }),
         ]),
     );
+});
+
+test('Show in Tab asks for the greeting shown, by id', async () => {
+    const { host, showGreeting } = mount(CARD, 'greeting');
+    await vi.waitFor(() => theOne(host, 'button', 'Show in Tab'));
+    press(theOne(host, 'button', 'Show in Tab'), 'Enter');
+    await vi.waitFor(() => expect(showGreeting).toHaveBeenCalledWith('7', 0));
 });
 
 test('the tab of a field is dimmed while the field is empty', () => {

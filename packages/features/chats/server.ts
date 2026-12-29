@@ -218,6 +218,7 @@ export function chatsFeature(ports: Ports) {
             'messages.speaker': write(ports.messageSpeaker),
             'messages.delete': write(ports.messageDelete),
             'messages.show': write(ports.messageShow),
+            'messages.useGreeting': write(ports.messageUseGreeting),
         },
     });
 }

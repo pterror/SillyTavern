@@ -11,7 +11,7 @@ import { scannedMessageCount, timedEffectChange } from './chat-timed-effects.js'
 import { pointNamed } from './chats-reads.js';
 import { NoSuchSpeaker, areCharacters } from './messages-as.js';
 import { draftEdit, dropEdit, finishEdit, greetingText } from './message-edits.js';
-import { addMessages, addSwipe, deleteMessages, editMessages, setSpeaker, showMessage } from './messages-changes.js';
+import { addMessages, addSwipe, deleteMessages, editMessages, setSpeaker, showMessage, useGreeting } from './messages-changes.js';
 import { beginAsked, changePoint, changedSaid, heldAsked } from './point-changes.js';
 import { importMessages } from './chats-import.js';
 import { readJson } from './json-entities.js';
@@ -228,5 +228,6 @@ export function chatChanges({ shows, historyDeleted }) {
             deleteMessages(chat, payload, (history) => historyDeleted(user, history)),
         ),
         messageShow: moving(inChat(showMessage)),
+        messageUseGreeting: moving(inChat(useGreeting)),
     };
 }
