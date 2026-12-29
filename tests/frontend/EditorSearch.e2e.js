@@ -25,7 +25,8 @@ async function editDescription(page, description) {
     await stateSetting(page, 'editor_toolbar', ['bold', 'find', 'presets']);
     await editCharacter(page, character);
     await characterEditor(page).getByRole('tab', { name: 'Description', exact: true }).click();
-    await content(page).click();
+    // A description with text is read until it is edited.
+    await characterEditor(page).getByRole('tabpanel', { name: 'Description', exact: true }).getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(content(page)).toBeFocused();
 }
 

@@ -200,6 +200,21 @@ test('the field tabs open on the stored tab, and what is typed in a field is wri
     );
 });
 
+test('a field with text is read until Edit', async () => {
+    const { host } = mount({ ...CARD, text: { ...CARD.text, description: 'A thief.' } });
+    await vi.waitFor(() => expect(host.textContent).toContain('A thief.'));
+    expect(byRole(host, 'textbox', 'Description')).toHaveLength(0);
+    press(theOne(host, 'button', 'Edit'), 'Enter');
+    await vi.waitFor(() => theOne(host, 'textbox', 'Description'));
+    expect((theOne(host, 'textbox', 'Description') as HTMLTextAreaElement).value).toBe('A thief.');
+});
+
+test('the greeting shown is read', async () => {
+    const { host } = mount(CARD, 'greeting');
+    await vi.waitFor(() => expect(host.textContent).toContain('Hello.'));
+    expect(byRole(host, 'textbox', 'Greeting')).toHaveLength(0);
+});
+
 test('Show in Tab asks for the greeting shown, by id', async () => {
     const { host, showGreeting } = mount(CARD, 'greeting');
     await vi.waitFor(() => theOne(host, 'button', 'Show in Tab'));
@@ -225,6 +240,8 @@ test('the tab of a field is dimmed while the field is empty', () => {
 test('a field keeps its editor, and what is typed in it, when its token count first shows', async () => {
     const { host, setCardView, setCounted, answerCounts } = mount();
     const field = (await vi.waitFor(() => theOne(host, 'textbox', 'Description'))) as HTMLTextAreaElement;
+    // Typing is in a field that has focus, which begins its edit; one with text that isn't edited is read.
+    field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
     field.value = 'A';
     field.dispatchEvent(new InputEvent('input', { bubbles: true }));
     // The write is stored and the card shows it; typing goes on while the recount is out.

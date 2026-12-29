@@ -1,24 +1,12 @@
 /** @jsxImportSource @st/kit */
 import { createEffect, createMemo, createSignal } from 'solid-js';
 import type { Accessor } from 'solid-js';
-import {
-    Button,
-    Deck,
-    Dialog,
-    Edit,
-    Note,
-    NumberField,
-    Row,
-    Show,
-    Stack,
-    Status,
-    UndoScope,
-    UserTextEditor,
-} from '@st/kit';
+import { Button, Deck, Dialog, Note, NumberField, Row, Show, Stack, Status, UndoScope } from '@st/kit';
 import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
 import { EDITS_VIEW, GREETINGS_PART, GREETINGS_VIEW, NEW_CHARACTER, cardVoice, greetingKey } from '../protocol.ts';
 import type { EditCanceled, EditsView, Greeting, GreetingOutcome, GreetingsView, Part } from '../protocol.ts';
+import { CardText } from './CardText.tsx';
 import type { Editing } from './editing.ts';
 import { fieldWriter } from '@st/page/shared-document';
 import type { FieldWriter, Held } from '@st/page/shared-document';
@@ -356,16 +344,15 @@ export function Greetings(props: {
                         );
                         return (
                             <UndoScope of={props.editing.scopes} part={slot.part()}>
-                                <Edit of={slot.writer.editing}>
-                                    <UserTextEditor
-                                        label={text`Greeting`}
-                                        placeholder={text`What the character says first.`}
-                                        document={slot.writer.document}
-                                        voice={cardVoice(props.editing.character, 'greeting')}
-                                        find
-                                        at={slot.isNew ? 0 : undefined}
-                                    />
-                                </Edit>
+                                <CardText
+                                    writer={slot.writer}
+                                    source={byId().get(slot.id() ?? -1)?.text ?? ''}
+                                    voice={cardVoice(props.editing.character, 'greeting')}
+                                    label={text`Greeting`}
+                                    placeholder={text`What the character says first.`}
+                                    find
+                                    at={slot.isNew ? 0 : undefined}
+                                />
                             </UndoScope>
                         );
                     }}

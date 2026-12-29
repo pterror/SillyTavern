@@ -46,6 +46,7 @@ import { heldEdit } from '@st/page/held-edit';
 import { fieldWriter } from '@st/page/shared-document';
 import type { FieldWriter } from '@st/page/shared-document';
 
+import { CardText } from './CardText.tsx';
 import type { Editing } from './editing.ts';
 import { Greetings } from './Greetings.tsx';
 import { Actions, Header } from './Header.tsx';
@@ -458,13 +459,16 @@ function Editor(props: { character: string; ports: Ports; tags: TagsComponents }
                     </UndoScope>
                 </Show>
                 <Show when={counts.field(field)}>{(count) => <Note text={text`~${count()} tokens`} />}</Show>
-                <FieldEditor
-                    field={field}
-                    kind={each.kind}
-                    label={each.label}
-                    placeholder={each.placeholder}
-                    find={each.find === true}
-                />
+                <UndoScope of={scopes} part={field}>
+                    <CardText
+                        writer={writers.get(field)!}
+                        source={card()?.card?.text[field] ?? ''}
+                        voice={cardVoice(props.character, each.kind)}
+                        label={each.label}
+                        placeholder={each.placeholder}
+                        find={each.find === true}
+                    />
+                </UndoScope>
                 <Show when={field === 'depth_prompt'}>
                     <NoteDepth editing={editing} />
                 </Show>
