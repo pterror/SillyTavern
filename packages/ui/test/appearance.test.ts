@@ -52,12 +52,12 @@ test('a page tab looks as its own settings say, the window as the acting tab’s
     flush();
     expect(document.body.dataset['avatars']).toBe('square');
     expect(appearance.placed.at(-1)).toBe('bottom_left');
-    expect({ ...tab.dataset }).toEqual({ avatars: 'rounded', messages: 'flat' });
+    expect({ ...tab.dataset }).toEqual({ avatars: 'rounded', messages: 'flat', nameLooks: 'on' });
     expect(tab.style.getPropertyValue('--st-chat-width')).toBe('60ch');
     ofWindow.set({ 'theme/chat_width_max': 60 });
-    ofTab.set({ 'theme/chat_display': 'bubbles', 'theme/chat_width_max': 60 });
+    ofTab.set({ 'theme/chat_display': 'bubbles', 'theme/chat_width_max': 60, 'theme/message_name_looks': false });
     flush();
-    expect(tab.dataset['messages']).toBe('bubbles');
+    expect(tab.dataset).toMatchObject({ messages: 'bubbles', nameLooks: 'off' });
     expect(tab.style.getPropertyValue('--st-chat-width')).toBe('');
 });
 

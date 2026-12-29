@@ -289,6 +289,7 @@ export const { SETTINGS, PLACES } = collect([
     src_settings_model_settings.THEME_CLIP_BEHIND_OVERLAYS,
     src_settings_model_settings.THEME_AVATAR_STYLE,
     src_settings_model_settings.THEME_CHAT_DISPLAY,
+    src_settings_model_settings.THEME_MESSAGE_NAME_LOOKS,
     src_settings_model_settings.THEME_TOASTR_POSITION,
     src_settings_model_settings.THEME_DRAWER_BAR_POSITION,
     src_settings_model_settings.THEME_DRAWER_BAR_POSITION_MOBILE,

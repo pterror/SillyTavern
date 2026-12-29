@@ -74,12 +74,20 @@ export const namePictureClass = (side: 'before' | 'after'): string => `${NAME_PI
 // the box's ::before and the name's ::after.
 export const NAME_INLINE_CLASS = 'name-inline';
 
+// Name box of a name in a message's text.
+export const NAME_IN_MESSAGE_CLASS = 'chat-name';
+// On an ancestor of messages: `off` draws the names in their texts as plain text.
+export const MESSAGE_NAME_LOOKS_ATTRIBUTE = 'data-name-looks';
+const plainName = `[${MESSAGE_NAME_LOOKS_ATTRIBUTE}="off"] .${NAME_IN_MESSAGE_CLASS}`;
+/** Ends the selector of what a look draws, adding no specificity: names drawn as plain text have no look. */
+export const HAS_LOOK = `:where(:not(${plainName}, ${plainName} *))`;
+
 export const nameClass = (named: Pick<Named, 'thing' | 'labelKind'>): string =>
     `named named-${named.labelKind} ${nameStyleClass(named.thing)}`;
 
 // Every state's selector has single-class specificity, so states win by order alone.
 export function nameStyleSelector(thing: string, state: NameStyleState): string {
-    const own = `.${nameStyleClass(thing)}`;
+    const own = `.${nameStyleClass(thing)}${HAS_LOOK}`;
     switch (state) {
         case 'rest':
             return own;
@@ -116,7 +124,7 @@ export function cropCss(crop: PictureCrop): string {
 
 // CSS for the pictures, their image/crop, and the note. All sit around the name's span, never inside it.
 export function nameStylePlacementCss(thing: string, nameStyle: ResolvedNameStyle): string {
-    const box = `.${nameStyleBoxClass(thing)}`;
+    const box = `.${nameStyleBoxClass(thing)}${HAS_LOOK}`;
     const inline = {
         before: `${box}.${NAME_INLINE_CLASS}::before`,
         after: `${box}.${NAME_INLINE_CLASS} > .named::after`,

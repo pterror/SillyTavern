@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterAll, test } from 'bun:test';
 
 import { nameStylesFeature } from '@st/name-styles/server';
-import { NO_NAME_STYLE_ID, nameStyleCss } from '@st/protocol/name-styles';
+import { HAS_LOOK, NO_NAME_STYLE_ID, nameStyleCss } from '@st/protocol/name-styles';
 import { FIELD, NAME_STYLE_FIELD, TYPE } from './library-codes.js';
 import { fontsDirectory, storedImagesDirectory, nameStylesPorts } from './name-styles-store.js';
 import { bookmarkNameStyleDeletes } from './bookmark-name-styles.js';
@@ -118,7 +118,7 @@ test('resolves styles from theme, world and shared styles, then the item', async
     const c = await entryOf(other, 0);
     assert.equal((await act('nameStyles.use', { thing: c, shared: house, before: null })).rejected, 'That shared look isn’t available here.');
     assert.equal((await act('nameStyles.makeShared', { name: 'Stray', world: book, usedBy: c })).rejected, 'That shared look isn’t available here.');
-    assert.deepEqual(nameStyleCss(a, (await renderedNameStyles([a]))[a]).split('\n')[0], `.name-style-${a} { font-style: italic; color: gold; font-weight: bold; }`);
+    assert.deepEqual(nameStyleCss(a, (await renderedNameStyles([a]))[a]).split('\n')[0], `.name-style-${a}${HAS_LOOK} { font-style: italic; color: gold; font-weight: bold; }`);
     await set({ theme: true }, 'rest', []);
     await act('nameStyles.setDeclarations', { level: { theme: true }, state: 'rest', set: [], reset: ['color', 'font-style'] });
 });

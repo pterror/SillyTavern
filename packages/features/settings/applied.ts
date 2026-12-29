@@ -6,6 +6,7 @@ import type { AppliedView } from './protocol.ts';
 export type AppliedSettings = {
     'theme/avatar_style': 'circle' | 'square' | 'rounded' | 'rectangle';
     'theme/chat_display': 'flat' | 'bubbles' | 'document';
+    'theme/message_name_looks': boolean;
     'theme/chat_width_max': number;
     'theme/blur_tint_color': string;
     'theme/custom_css': string;
@@ -36,6 +37,7 @@ export type AppliedName = keyof AppliedSettings;
 const NAMES: Readonly<Record<AppliedName, true>> = {
     'theme/avatar_style': true,
     'theme/chat_display': true,
+    'theme/message_name_looks': true,
     'theme/chat_width_max': true,
     'theme/blur_tint_color': true,
     'theme/custom_css': true,

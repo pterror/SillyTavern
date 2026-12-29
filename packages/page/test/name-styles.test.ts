@@ -1,7 +1,7 @@
 import { flush as flushSync } from 'solid-js';
 import { createRoot } from 'solid-js';
 import { expect, test } from 'vite-plus/test';
-import { NO_NAME_STYLE_ID, markCss } from '@st/protocol/name-styles';
+import { HAS_LOOK, NO_NAME_STYLE_ID, markCss } from '@st/protocol/name-styles';
 import type { NameStyles, ResolvedNameStyle, ResolvedMark } from '@st/protocol/name-styles';
 import { rootKey } from '@st/protocol';
 import type { ViewPush } from '@st/protocol';
@@ -44,21 +44,21 @@ test("takes each thing's style from its newest holder", async () => {
     nameStyleSheet.set('a', nameStylesOf({ 1: nameStyle('red'), 2: nameStyle('blue') }));
     flushSync();
     await settled();
-    expect(last()).toContain('.name-style-1 { color: red; }');
-    expect(last()).toContain('.name-style-2 { color: blue; }');
+    expect(last()).toContain(`.name-style-1${HAS_LOOK} { color: red; }`);
+    expect(last()).toContain(`.name-style-2${HAS_LOOK} { color: blue; }`);
     nameStyleSheet.set('b', nameStylesOf({ 1: nameStyle('teal') }));
     flushSync();
     await settled();
-    expect(last()).toContain('.name-style-1 { color: teal; }');
+    expect(last()).toContain(`.name-style-1${HAS_LOOK} { color: teal; }`);
     expect(last()).not.toContain('color: red');
     nameStyleSheet.set('a', nameStylesOf({ 2: nameStyle('blue') }));
     flushSync();
     await settled();
-    expect(last()).toContain('.name-style-1 { color: teal; }');
+    expect(last()).toContain(`.name-style-1${HAS_LOOK} { color: teal; }`);
     nameStyleSheet.drop('b');
     await settled();
-    expect(last()).not.toContain('.name-style-1 ');
-    expect(last()).toContain('.name-style-2 { color: blue; }');
+    expect(last()).not.toContain(`.name-style-1${HAS_LOOK} `);
+    expect(last()).toContain(`.name-style-2${HAS_LOOK} { color: blue; }`);
     nameStyleSheet.drop('a');
     await settled();
     expect(last()).toBe(NAME_BASE_CSS);
@@ -81,8 +81,8 @@ test('writes the stylesheet only when added styles change it', async () => {
     nameStyleSheet.add('list', nameStylesOf({ 2: nameStyle('blue') }));
     await settled();
     expect(written).toHaveLength(1);
-    expect(last()).toContain('.name-style-1 { color: red; }');
-    expect(last()).toContain('.name-style-2 { color: blue; }');
+    expect(last()).toContain(`.name-style-1${HAS_LOOK} { color: red; }`);
+    expect(last()).toContain(`.name-style-2${HAS_LOOK} { color: blue; }`);
     nameStyleSheet.set('list', nameStylesOf({ 1: nameStyle('red'), 2: nameStyle('blue') }));
     flushSync();
     await settled();
@@ -105,9 +105,9 @@ test('renders picture sides, notes and fonts on the name box', async () => {
     );
     flushSync();
     await settled();
-    expect(last()).toContain('.name-style-box-1 > .name-picture-before { display: inline-block; }');
+    expect(last()).toContain(`.name-style-box-1${HAS_LOOK} > .name-picture-before { display: inline-block; }`);
     expect(last()).not.toContain('name-picture-after { display');
-    expect(last()).toContain('.name-style-box-1::after { content: "the \\22 heir\\22 "; }');
+    expect(last()).toContain(`.name-style-box-1${HAS_LOOK}::after { content: "the \\22 heir\\22 "; }`);
     expect(last().match(/@font-face/g)).toHaveLength(1);
 });
 
@@ -133,8 +133,8 @@ test('applies the styles a view carries and the parts merged into them', async (
     window.receive(pushOf(1, rootKey('session', 'v'), nameStylesOf({ 1: nameStyle('red') }), true));
     window.receive(pushOf(2, rootKey('session', 'v'), nameStylesOf({ 2: nameStyle('blue') }), false));
     await settled();
-    expect(last()).toContain('.name-style-1 { color: red; }');
-    expect(last()).toContain('.name-style-2 { color: blue; }');
+    expect(last()).toContain(`.name-style-1${HAS_LOOK} { color: red; }`);
+    expect(last()).toContain(`.name-style-2${HAS_LOOK} { color: blue; }`);
 });
 
 test("keeps each session's styles for one view apart, and drops a view's once it is gone", async () => {
@@ -144,12 +144,12 @@ test("keeps each session's styles for one view apart, and drops a view's once it
     window.receive(pushOf(1, rootKey('home', 'v'), nameStylesOf({ red: nameStyle('red') }), true));
     window.receive(pushOf(2, rootKey('other', 'v'), nameStylesOf({ blue: nameStyle('blue') }), true));
     await settled();
-    expect(last()).toContain('.name-style-red { color: red; }');
-    expect(last()).toContain('.name-style-blue { color: blue; }');
+    expect(last()).toContain(`.name-style-red${HAS_LOOK} { color: red; }`);
+    expect(last()).toContain(`.name-style-blue${HAS_LOOK} { color: blue; }`);
     window.receive({ type: 'views', conn: 'c', seq: 3, entities: [], drop: [rootKey('home', 'v')], read: {} });
     await settled();
     expect(last()).not.toContain('.name-style-red');
-    expect(last()).toContain('.name-style-blue { color: blue; }');
+    expect(last()).toContain(`.name-style-blue${HAS_LOOK} { color: blue; }`);
 });
 
 const markOf = (style: 'dotted' | 'dashed' | 'none'): ResolvedMark => ({

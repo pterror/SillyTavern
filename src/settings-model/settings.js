@@ -2338,6 +2338,12 @@ export const THEME_CHAT_DISPLAY = setting('theme/chat_display', {
     tags: ['appearance', 'layout'],
     default: 'flat',
 });
+export const THEME_MESSAGE_NAME_LOOKS = setting('theme/message_name_looks', {
+    label: text`Name Looks in Messages`,
+    control: toggle(),
+    tags: ['appearance', 'layout'],
+    default: true,
+});
 export const THEME_TOASTR_POSITION = setting('theme/toastr_position', {
     label: text`Notifications`,
     control: choice([

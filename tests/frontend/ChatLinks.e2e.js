@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures.js';
-import { createCharacters, currentTab, goToLine, messagesIn, testSetup } from './frontent-test-utils.js';
+import { act, createCharacters, currentTab, goToLine, messagesIn, testSetup } from './frontent-test-utils.js';
 import { connectLlamaCpp, startLlamaCpp } from './llamacpp-mock.js';
 import { closeWorlds, makeWorld, useInEveryChat, worldsPane } from './worlds.js';
 
@@ -81,6 +81,26 @@ test('a reply says which entries it used and marks the words that set them off, 
     } finally {
         await mock.close();
     }
+});
+
+test('with looks off in messages, a name is plain text in every tab the setting counts in, and still a link', async ({ page }) => {
+    test.setTimeout(120_000);
+    const text = await lineNamingIlse(page);
+    const name = text.getByRole('link').locator('.named');
+    await expect(name).toHaveText('Ilse Varro', { timeout: 15000 });
+    const thing = await name.getAttribute('data-thing');
+    await act(page, 'nameStyles.setDeclarations', { level: { thing }, state: 'rest', set: [{ property: 'color', value: 'rgb(255, 0, 255)' }], reset: [] });
+    await act(page, 'nameStyles.setPicture', { level: { thing }, before: true, after: null });
+    const box = text.getByRole('link');
+    const picture = () => box.evaluate(element => getComputedStyle(element, '::before').display);
+    await expect(name).toHaveCSS('color', 'rgb(255, 0, 255)');
+    await expect.poll(picture).toBe('inline-block');
+
+    await act(page, 'settings.set', { setting: 'theme/message_name_looks', level: 'user', value: false });
+    await expect(name).toHaveCSS('color', await text.evaluate(element => getComputedStyle(element).color));
+    await expect.poll(picture).toBe('none');
+    await box.hover();
+    await expect(page.locator('.wb-chat-card .named').first()).toHaveCSS('color', 'rgb(255, 0, 255)');
 });
 
 test('the name of a lorebook entry is opened by the keyboard', async ({ page }) => {

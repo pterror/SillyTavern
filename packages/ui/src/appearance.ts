@@ -140,7 +140,11 @@ export function createAppearance({
             inTabs.set(element, applied);
             onCleanup(() => inTabs.delete(element));
             createEffect(
-                () => ({ avatars: applied('theme/avatar_style'), messages: applied('theme/chat_display') }),
+                () => ({
+                    avatars: applied('theme/avatar_style'),
+                    messages: applied('theme/chat_display'),
+                    nameLooks: applied('theme/message_name_looks') ? 'on' : 'off',
+                }),
                 (look) => {
                     Object.assign(element.dataset, look);
                 },

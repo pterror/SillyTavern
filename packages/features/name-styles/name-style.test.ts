@@ -1,5 +1,5 @@
 import { expect, test } from 'vite-plus/test';
-import { nameStyleCss, nameStylePlacementCss, markCss, markVisible } from '@st/protocol/name-styles';
+import { HAS_LOOK, nameStyleCss, nameStylePlacementCss, markCss, markVisible } from '@st/protocol/name-styles';
 import {
     MAX_USES,
     declarationsOfCss,
@@ -228,10 +228,10 @@ test('orders state rules above rest at single-class specificity', () => {
         fonts: [],
     });
     expect(css.split('\n')).toEqual([
-        '.name-style-42 { color: teal; }',
-        ':where(.name-style-scope:hover, .name-style-scope:focus-within, .name-style-force-message-hover) .name-style-42 { color: gold; }',
-        '.name-style-42:where(:hover, :focus-visible, .name-style-force-word-hover *) { text-shadow: 0 0 2px gold; }',
-        '.name-style-42:where([data-selected]) { color: white; }',
+        `.name-style-42${HAS_LOOK} { color: teal; }`,
+        `:where(.name-style-scope:hover, .name-style-scope:focus-within, .name-style-force-message-hover) .name-style-42${HAS_LOOK} { color: gold; }`,
+        `.name-style-42${HAS_LOOK}:where(:hover, :focus-visible, .name-style-force-word-hover *) { text-shadow: 0 0 2px gold; }`,
+        `.name-style-42${HAS_LOOK}:where([data-selected]) { color: white; }`,
     ]);
 });
 
@@ -259,10 +259,11 @@ test('keeps a well-formed small picture crop or image', () => {
         crop: { x: 0.5, y: 0.5, width: 0.5, height: 0.5 },
         image: `/stored-images/${image}`,
     });
+    const box = `.name-style-box-7${HAS_LOOK}`;
     expect(nameStylePlacementCss('7', resolved).split('\n')).toEqual([
-        '.name-style-box-7 > .name-picture-before { display: inline-block; }',
-        '.name-style-box-7.name-inline::before { display: inline-block; }',
-        `.name-style-box-7 > .name-picture, .name-style-box-7.name-inline::before, .name-style-box-7.name-inline > .named::after { background-image: url("/stored-images/${image}"); background-size: 200% 200%; background-position: 100% 100%; }`,
+        `${box} > .name-picture-before { display: inline-block; }`,
+        `${box}.name-inline::before { display: inline-block; }`,
+        `${box} > .name-picture, ${box}.name-inline::before, ${box}.name-inline > .named::after { background-image: url("/stored-images/${image}"); background-size: 200% 200%; background-position: 100% 100%; }`,
     ]);
 });
 

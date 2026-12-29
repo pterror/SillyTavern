@@ -71,7 +71,7 @@ Easy to change.
 - An action names the slash commands that run it (`commands`). What begins with any other command of the old chat
   (`commands.ts`) stays in the text box, with an offer to send it as written.
 - The look settings are those that count in the tab: avatar shape and message style are the page tab's `data-avatars`
-  and `data-messages`, and chat width its `--st-chat-width` (`packages/ui/src/appearance.ts`). For custom CSS, messages
+  and `data-messages`, whether names in messages have their looks its `data-name-looks`, and chat width its `--st-chat-width` (`packages/ui/src/appearance.ts`). For custom CSS, messages
   have the classes `mes` and `last_mes` and the attributes `is_user` and `ch_name`, and their parts `mes_text`,
   `mes_reasoning`, `name_text`, `mesAvatarWrapper`, `mes_lore` (the count of lorebook entries a reply used) and
   `lore-mark` (words that set entries off). The old classes `avatar` and `ch_name` have rules of their own

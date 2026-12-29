@@ -1363,7 +1363,7 @@
     font-weight: 400;
 }
 
-:where(.wb-chat-card .named-name, .mes_text .chat-name > .named-name) {
+:where(.wb-chat-card .named-name, .mes_text .chat-name > .named-name:not([data-name-looks="off"] *)) {
     color: var(--SmartThemeUnderlineColor);
 }
 
