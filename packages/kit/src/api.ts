@@ -756,7 +756,13 @@ export type FactsProps = { facts: readonly Fact[] };
 export type RelativeTimeProps = { at: number };
 /** `at`: milliseconds since the epoch. */
 export type DateTimeProps = { at: number };
-export type BadgeProps = { text: Text; of?: string | undefined };
+/** `press`: what a press does, `at` being the badge, to open something against; `label`: its accessible name and tooltip. */
+export type BadgeProps = CssName & {
+    text: Text;
+    of?: string | undefined;
+    icon?: IconName | undefined;
+    press?: { readonly label: Text; readonly onPress: (at: Anchor) => void } | undefined;
+};
 export type LinkProps = { label: Text; url: string };
 /** `url`: loaded as it is drawn; what other sites hold is given only once the user asked for it, until then a `Link`. */
 export type MediaProps = { kind: 'image' | 'video' | 'audio'; url: string; label: Text; small?: boolean | undefined };

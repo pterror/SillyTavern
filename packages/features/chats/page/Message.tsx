@@ -20,6 +20,7 @@ import {
 } from '@st/kit';
 import type { TextEdit, View } from '@st/kit';
 import type { Thumbnail } from '@st/protocol';
+import { NAME_STYLE_SCOPE_CLASS } from '@st/protocol/name-styles';
 import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
 import { sameValue } from '@st/protocol/voice';
@@ -87,7 +88,10 @@ export function ActionMenu(props: { page: ChatPage; ids: readonly string[]; row:
     );
 }
 
-/** What custom CSS knows a message by, as it did in the page before this one. */
+/**
+ * What custom CSS knows a message by, as it did in the page before this one, and what names in it are drawn by while it
+ * is pointed at.
+ */
 export function messageCss(page: ChatPage, key: string): Readonly<Record<string, string>> {
     const row = page.row(key);
     if (row === undefined) return {};
@@ -97,7 +101,7 @@ export function messageCss(page: ChatPage, key: string): Readonly<Record<string,
     const speaker = message?.speaker ?? reply?.speaker?.id;
     const name = (speaker === undefined ? undefined : page.line.speaker(speaker)?.name) ?? message?.name;
     return {
-        class: page.isNewest(key) ? 'mes last_mes' : 'mes',
+        class: `mes ${NAME_STYLE_SCOPE_CLASS}${page.isNewest(key) ? ' last_mes' : ''}`,
         is_user: String(message === null ? reply === null : message.role === 'user'),
         ...(name == null ? {} : { ch_name: name }),
     };
@@ -142,6 +146,19 @@ export function MessageTitle(props: { page: ChatPage; row: Row }): View {
             <Show when={!isRunning() && message()?.date}>{(date) => <DateTime at={date()} />}</Show>
             <Show when={props.page.numberOf(props.row.key)}>
                 {(number) => <Badge of="position" text={text`#${number()}`} />}
+            </Show>
+            {/* Before the tokens, which are counted later and would move it. */}
+            <Show when={!isRunning() && message()?.message != null && message()!.entriesUsed !== undefined}>
+                <Badge
+                    of="entries"
+                    cssName="mes_lore"
+                    icon="worlds"
+                    text={text`${message()?.entriesUsed ?? 0}`}
+                    press={{
+                        label: text`World Entries Used: ${message()?.entriesUsed ?? 0}`,
+                        onPress: (anchor) => props.page.open({ is: 'entries', message: message()!.message!, anchor }),
+                    }}
+                />
             </Show>
             <Show when={tokens() !== null}>
                 <Badge of="tokens" text={text`${tokens() ?? 0} tokens`} />

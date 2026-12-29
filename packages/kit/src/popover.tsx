@@ -2,6 +2,7 @@ import { createUniqueId, onSettled } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { text } from '@st/protocol/text';
 import { Button } from './button.tsx';
+import { LevelContext } from './layout.tsx';
 import { TextView } from './text.tsx';
 import { drawChild } from './view.ts';
 import type { Anchor, PopoverProps } from './api.ts';
@@ -67,7 +68,9 @@ export function Popover(props: PopoverProps): JSX.Element {
                 </h2>
                 <Button label={text`Close`} icon="close" iconOnly onPress={() => props.onClose()} />
             </header>
-            <div data-part="body">{drawChild(props.children)}</div>
+            <div data-part="body">
+                <LevelContext value={2}>{drawChild(props.children)}</LevelContext>
+            </div>
         </section>
     );
 }

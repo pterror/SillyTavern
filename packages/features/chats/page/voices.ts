@@ -42,6 +42,7 @@ export function chatVoices(line: ChatLine, place: string, loadsOutside: (message
                 generated: message.authorship?.generated,
                 names: line.macros(scopeOf(message)),
                 entries: reads === 'message' ? line.links(message) : undefined,
+                triggers: reads === 'message' ? line.triggers(message) : undefined,
                 scope: {
                     history: line.history,
                     ...(message.message === null ? {} : { at: message.message }),

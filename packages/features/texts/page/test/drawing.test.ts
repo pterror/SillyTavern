@@ -328,6 +328,24 @@ describe('marks', () => {
     });
 });
 
+describe('words that set entries off', () => {
+    const words = { from: 2, to: 9, reply: 'r', entries: [0, 3], isLatest: true };
+    const mark = (text: string, more = '') =>
+        `<span data-lore="0 3" data-lore-reply="r" tabindex="0" class="lore-mark trigger-mark${more}">${text}</span>`;
+
+    test('are marked around a name in them, those of an earlier reply apart', () => {
+        const { host, reader, html } = stand().shown('a lantern b', { triggers: [words] });
+        expect(html()).toBe(`<p>a ${mark('lantern')} b</p>`);
+        reader.show('a lantern b', [], voiced({ reads: 'message', triggers: [{ ...words, isLatest: false }] }));
+        expect(html()).toBe(`<p>a ${mark('lantern', ' trigger-mark-earlier')} b</p>`);
+        const entries = [{ from: 2, to: 9, entry: '7', world: '1', picture: null }];
+        reader.show('a lantern b', [], voiced({ reads: 'message', triggers: [words], entries }));
+        expect(host.querySelector('.lore-mark')?.querySelector('.chat-name')?.textContent).toBe('lantern');
+        reader.show('a lantern b', [], voiced({ reads: 'message' }));
+        expect(html()).toBe('<p>a lantern b</p>');
+    });
+});
+
 describe('a press on a text', () => {
     /** `on`: the element pressed. `position`: undefined where nothing was told. */
     function pressed(

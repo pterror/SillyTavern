@@ -284,6 +284,29 @@
         font-size: 0.875em;
     }
 
+    button[data-kit='badge'] {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--st-space-1);
+        min-block-size: 0;
+        padding: 0 var(--st-space-1);
+        background: none;
+        cursor: pointer;
+    }
+
+    /* On its parts, as the size public/style.css gives every button is in no layer and wins over any here. */
+    button[data-kit='badge'] > * {
+        font-size: calc(var(--st-font) * 0.875);
+    }
+
+    button[data-kit='badge']:hover {
+        background: var(--st-hover);
+    }
+
+    button[data-kit='badge']:active {
+        background: var(--st-pressed);
+    }
+
     [data-kit='field'] > [data-part='error'],
     [data-part='note'] {
         grid-area: error;

@@ -303,8 +303,8 @@ export type Ports = {
         entry: string,
         limits: { relations: number },
     ): Promise<Omit<HoverCard, 'book' | 'entry' | 'triggeredBy'> | null>;
-    // Per entry, the keys that activated it for `reply` (a stored reply of the tab's chat); null if it wasn't
-    // activated, or `reply` isn't a stored reply.
+    // Per entry, the keys that activated it for `reply` (a stored reply in any history: the card is shown over a tab that
+    // need not be the one in use); null if it wasn't activated, or `reply` isn't a stored reply.
     triggeredBy(context: ViewContext, reply: string, entries: EntryAt[]): Promise<(string[] | null)[]>;
     entryIn(user: User, book: string, entry: string): Promise<boolean>;
     openWorld(who: Who, book: string | null): Promise<string | null>;

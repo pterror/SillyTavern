@@ -24,6 +24,7 @@ import type { Pills } from './pills.ts';
 import { OUTSIDE } from './policy.ts';
 import { positionPressed } from './pressed.ts';
 import type { Showing } from './settings.ts';
+import { triggerMarks } from './trigger-marks.ts';
 
 const TEXT_CLASS = 'chat-text message-text';
 
@@ -236,6 +237,7 @@ export function createDrawing({ pills, t }: { pills: () => Pills; t: (text: Text
 
                 const marked = overlayOf(() => marks.map(({ from, to }) => ({ from, to, class: 'match' })));
                 const entries = overlayOf(() => entryNames(source ?? '', voice.entries ?? []));
+                const triggers = overlayOf(() => triggerMarks(source ?? '', voice.triggers ?? []));
                 const fade = fadeIn();
 
                 const isStale = (): boolean => {
@@ -256,7 +258,8 @@ export function createDrawing({ pills, t }: { pills: () => Pills; t: (text: Text
                     const textClass = classOf(voice, scope);
                     if (made === null || made.kind !== kind || made.textClass !== textClass) {
                         made?.viewer.stop();
-                        const drawnOver = [...overlays, entries.overlay, marked.overlay, fade];
+                        // A mark is around the names in it, so that their looks can't take its line away.
+                        const drawnOver = [...overlays, triggers.overlay, entries.overlay, marked.overlay, fade];
                         made = { kind, textClass, viewer: makeViewer(kind, textClass, drawnOver) };
                         host.replaceChildren(made.viewer.element);
                         used = nothingUsed();
@@ -297,6 +300,7 @@ export function createDrawing({ pills, t }: { pills: () => Pills; t: (text: Text
                         draw();
                         drawing(answers, () => {
                             if (!sameValue(before.voice.entries ?? [], voice.entries ?? [])) entries.changed();
+                            if (!sameValue(before.voice.triggers ?? [], voice.triggers ?? [])) triggers.changed();
                             if (!sameValue(before.marks, marks)) marked.changed();
                         });
                     },

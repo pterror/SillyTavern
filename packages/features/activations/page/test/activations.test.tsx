@@ -63,7 +63,7 @@ function mount() {
         keptView: () => ({ now: () => undefined, before: () => undefined }),
     };
     const [opened, setOpened] = createSignal<OpenedPanel | null>(null);
-    const old = { messageNumber: (id: string) => (id === 'm1' ? 1 : null), openEntryAt: vi.fn() };
+    const ports = { messageNumber: (id: string) => (id === 'm1' ? 1 : null), openEntryAt: vi.fn() };
     const host = document.createElement('div');
     document.body.append(host);
     const dispose = render(
@@ -75,7 +75,7 @@ function mount() {
                         get openedPanel() {
                             return opened();
                         },
-                        old,
+                        ...ports,
                         onClose: () => setOpened(null),
                     }),
                 )}
@@ -88,10 +88,10 @@ function mount() {
         dispose();
         host.remove();
     });
-    return { host, sent, old, setPanel, setOpened };
+    return { host, sent, ports, setPanel, setOpened };
 }
 
-const region = () => byRole(document.body, 'region', 'Worldbuilding entries used for this reply')[0];
+const region = () => byRole(document.body, 'region', 'World Entries Used')[0];
 
 test('opens against its anchor, asks for the reply, and closes the view as it goes', () => {
     const { sent, setOpened } = mount();
@@ -118,12 +118,12 @@ test('words why each entry was used, and why the rest were left out', () => {
     expect(shown).toContain('“lantern” in message #1, the scenario');
     expect(shown).toContain('Constant');
     expect(shown).toContain('Via The lantern');
-    expect(byRole(region()!, 'heading', 'Left out')).toHaveLength(1);
+    expect(byRole(region()!, 'heading', 'Left Out')).toHaveLength(1);
     expect(shown).toContain('Budget full');
 });
 
 test('an entry it can open is a button that opens it and closes the panel', () => {
-    const { old, setPanel, setOpened } = mount();
+    const { ports, setPanel, setOpened } = mount();
     setOpened({ message: 'm2' });
     setPanel(PANEL);
     flush();
@@ -131,7 +131,7 @@ test('an entry it can open is a button that opens it and closes the panel', () =
     expect(byRole(region()!, 'button', 'Door')).toHaveLength(0);
     press(lantern!, 'Enter');
     flush();
-    expect(old.openEntryAt).toHaveBeenCalledWith('Hall', 'lantern');
+    expect(ports.openEntryAt).toHaveBeenCalledWith('Hall', 'lantern');
     expect(region()).toBeUndefined();
 });
 

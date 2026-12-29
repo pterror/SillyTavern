@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
 import { focusable } from '@st/kit';
-import type { ChosenFile } from '@st/kit';
+import type { Anchor, ChosenFile } from '@st/kit';
 import type { ActionResult, AppClient } from '@st/page/app';
 import { isText, text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
@@ -48,6 +48,8 @@ export type Opened =
     | { readonly is: 'adding'; readonly at: string | null; readonly what: 'person' | 'lorebook' | 'other' }
     /** Who replies next. */
     | { readonly is: 'choosing' }
+    /** The lorebook entries a reply used, against `anchor`. */
+    | { readonly is: 'entries'; readonly message: string; readonly anchor?: Anchor | undefined }
     | { readonly is: 'prompt'; readonly title: Text; readonly load: () => Promise<PromptShown> };
 
 /** `history`: the one the tab is in once it was done. */
@@ -402,7 +404,7 @@ export function chatPage(options: {
                 replies: line
                     .messages()
                     .slice(Math.max(0, first))
-                    .filter(({ activated, message }) => activated && message !== null)
+                    .filter(({ entriesUsed, message }) => entriesUsed !== undefined && message !== null)
                     .slice(0, MOST_REPLIES)
                     .map(({ message }) => message!),
             };
@@ -426,6 +428,10 @@ export function chatPage(options: {
         },
         close() {
             setOpened(null);
+        },
+        /** Unless something else was opened since. */
+        closeThat(that: Opened) {
+            setOpened((now) => (now === that ? null : now));
         },
         attached,
         async attachTo(message: Message & { message: string }, files: readonly ChosenFile[]) {

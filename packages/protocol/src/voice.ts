@@ -36,6 +36,18 @@ export type NameScope = {
 export type NamedEntry = { from: number; to: number; entry: string; world: string; picture: string | null };
 
 /**
+ * Words from `from` to `to` in a message that set off lorebook entries for `reply`. `entries`: which of those the reply
+ * used, by their place among them. `isLatest`: whether it is the latest reply of the line.
+ */
+export type TriggerWords = {
+    readonly from: number;
+    readonly to: number;
+    readonly reply: string;
+    readonly entries: readonly number[];
+    readonly isLatest: boolean;
+};
+
+/**
  * How a text is drawn, where it differs from any other text.
  */
 export type TextVoice = {
@@ -58,6 +70,8 @@ export type TextVoice = {
     /** For names typed that `names` lacks. */
     scope?: NameScope | undefined;
     entries?: readonly NamedEntry[] | undefined;
+    /** Disjoint, in order. */
+    triggers?: readonly TriggerWords[] | undefined;
 };
 
 declare const VOICE: unique symbol;

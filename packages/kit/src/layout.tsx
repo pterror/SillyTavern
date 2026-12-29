@@ -17,7 +17,7 @@ import type { FormProps, GridProps, PageProps, RowProps, ScrollProps, SectionPro
 // Layout takes no spacing, sizes or alignment: every gap comes from the tokens by the container's role, and narrow
 // containers rearrange by container queries in style.css.
 
-const LevelContext = createContext(0);
+export const LevelContext = createContext(0);
 
 const heading = (level: number) => `h${Math.min(6, Math.max(1, level))}`;
 

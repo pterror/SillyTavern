@@ -2,6 +2,7 @@ import { test, expect, beforeAll, afterAll } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { BOX_VIEW, EDITS_VIEW, MESSAGES_VIEW } from '../packages/features/chats/protocol.ts';
+import { getStringHash } from '../src/hash-utils.js';
 import { windowCopy } from './util/ui-window.js';
 
 // The line a tab shows, as windows get it from the real server: always what a full reread gives, and never sent twice.
@@ -299,6 +300,48 @@ test('tokens are counted and links to lorebook entries found, and neither change
     await shown.act('chats.hold', { history, at: null, how: 'inPlace', unset: [`lorebook:${book.id}`] });
     await shown.until(() => [...notes().values()].every(({ links }) => links === undefined));
     expect(shown.sent()).toEqual([]);
+});
+
+test('the words that set entries off come beside the messages, by the latest reply of the line that says so', async () => {
+    const { chats } = user.store;
+    const { shown, history, ids } = await chatOf(130);
+    const text = 'The old lantern swung.';
+    await shown.act('messages.edit', { history, edits: [{ message: ids[3], text }], how: 'inPlace' });
+    /** Says of `reply` that these words of `ids[3]` each set off an entry for it. */
+    const record = async (/** @type {string} */ reply, /** @type {string[]} */ ...words) => {
+        const [id] = await chats.messageIds([reply]);
+        const [content] = await chats.decoded([(await chats.stored([id])).get(id)]);
+        const entries = words.map(word => ({
+            ref: { book: '1', entry: '1' }, reason: 'key', via: [],
+            keys: [{ key: word, in: [{ node: ids[3], of: getStringHash(text), spans: [[text.indexOf(word), text.indexOf(word) + word.length]] }] }],
+        }));
+        const { rejected } = await chats.editMessages({
+            tree: BigInt(history), edits: [{ node_id: reply, content: { ...content, extra: { ...content.extra, activations: { entries, cut: [] } } } }],
+            actor: { user: owner.handle },
+        });
+        expect(rejected).toEqual([]);
+    };
+    const words = () => {
+        const { blocks, end, triggers } = shown.view(MESSAGES_VIEW);
+        const at = [...blocks.map((/** @type {any} */ block, /** @type {number} */ i) => [block.messages, triggers.blocks[i]]), [end, triggers.end]];
+        return at.flatMap(([messages, of]) => Object.entries(of?.words ?? {}).flatMap(([i, each]) =>
+            each.map((/** @type {any} */ [from, to, reply, entries]) => [messages[Number(i)].message, text.slice(from, to), of.replies[reply], entries])));
+    };
+    await record(ids[69], 'old lantern', 'swung');
+    await shown.until(() => words().length === 2);
+    expect(words()).toEqual([[ids[3], 'old lantern', ids[69], [0]], [ids[3], 'swung', ids[69], [1]]]);
+    expect(shown.messages().find((/** @type {any} */ { message }) => message === ids[69]).entriesUsed).toBe(2);
+    shown.sent();
+
+    await record(ids[129], 'lantern');
+    await shown.until(() => words().length === 3);
+    expect(words()).toEqual([[ids[3], 'old ', ids[69], [0]], [ids[3], 'lantern', ids[129], [0]], [ids[3], 'swung', ids[69], [1]]]);
+    const changed = shown.pushes.flatMap(push => push.entities.map((/** @type {any} */ change) => change.k));
+    expect(changed.filter(key => key.startsWith('triggers:'))).toHaveLength(1);
+    expect(shown.sent()).toEqual([ids[129]]);
+
+    await shown.act('messages.edit', { history, edits: [{ message: ids[3], text: `${text} It fell.` }], how: 'inPlace' });
+    await shown.until(() => words().length === 0);
 });
 
 // Seeded LCG so failures are reproducible.

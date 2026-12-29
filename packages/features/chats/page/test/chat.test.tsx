@@ -30,7 +30,6 @@ const message = (id: string, said: string, more: Partial<KeptMessage> = {}): Kep
     index: 0,
     count: 1,
     bookmarks: [],
-    activated: false,
     extra: {},
     ...more,
 });
@@ -45,6 +44,7 @@ const LINE: NonNullable<MessagesView> = {
         message('c', 'The rain stops.', { index: 1, count: 2 }),
     ],
     notes: { blocks: [], end: { tokens: [3, 4, null] } },
+    triggers: { blocks: [], end: null },
     speakers: { 7: { avatar: 'mira.png', name: data('Mira'), picture: null } },
     macros: [],
     nameStyles: { styles: {}, things: {} } as unknown as NonNullable<MessagesView>['nameStyles'],
@@ -127,6 +127,7 @@ function mount(
         settingLabel: (setting) => (setting === 'temp' ? text`Temperature` : null),
         undoDelete: (_client, history, deleted) => answer('undoDelete', { history, deleted }),
         brought: () => null as never,
+        entriesUsed: () => null as never,
         versions: () => null as never,
         attachable: async (file) => file,
         prompt: () => ({ next: async () => null as never, of: async () => null as never }),
@@ -218,8 +219,8 @@ test('shows the messages in order, with what can be done at each', () => {
 
 test('every action on a message has a control at the message', () => {
     const { reply, versionBefore, versionAfter, message: buttonsOf, messageMenu, outside, editingEnd } = PLACED;
-    // The editor's own buttons.
-    const edit = ['message.acceptEdit', 'message.dropEdit'];
+    // The editor's own buttons, and the count beside the name.
+    const edit = ['message.acceptEdit', 'message.dropEdit', 'message.entries'];
     const placed: string[] = [
         ...reply,
         ...versionBefore,

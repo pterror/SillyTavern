@@ -4,7 +4,6 @@ import type { NameStyles, Named } from '@st/protocol/name-styles';
 import type { Data } from '@st/protocol/text';
 
 export const VIEW = 'activations.panel';
-export const PREVIEW_VIEW = 'activations.preview';
 
 // Exact targets resolved by the server; null means the recorded entry is unavailable.
 export type Opener = { book: string; entry: string } | null;
@@ -39,5 +38,13 @@ export const actions = {
     'activations.select': v.object({ messages, replies: messages }),
     'activations.open': v.object({ message: v.pipe(v.string(), v.minLength(1)) }),
     'activations.close': v.object({}),
-    'activations.preview': v.object({ message: v.pipe(v.string(), v.minLength(1)) }),
 } satisfies ActionSchemas;
+
+export const queries = {
+    // Where the entries at the places `at` among those `message` used open: `NonNullable<Opener>[]`, each once, without
+    // those that are gone.
+    'activations.openers': v.object({
+        message: v.pipe(v.string(), v.minLength(1)),
+        at: v.pipe(v.array(v.pipe(v.number(), v.integer(), v.minValue(0))), v.maxLength(1000)),
+    }),
+};

@@ -3,7 +3,7 @@ import type { AppClient } from '@st/page/app';
 import type { Data } from '@st/protocol/text';
 import { expect, test } from 'vite-plus/test';
 import { BOX_VIEW } from '../../protocol.ts';
-import type { BoxView, KeptMessage, MessagesView } from '../../protocol.ts';
+import type { BoxView, KeptMessage, MessagesView, Triggers } from '../../protocol.ts';
 import { chatMessages } from '../messages.ts';
 
 type Shown = NonNullable<MessagesView>;
@@ -18,7 +18,6 @@ const message = (id: string, more: Partial<KeptMessage> = {}): KeptMessage => ({
     index: 0,
     count: 1,
     bookmarks: [],
-    activated: false,
     extra: {},
     ...more,
 });
@@ -29,6 +28,7 @@ const view = (more: Partial<Shown>): Shown => ({
     blocks: [],
     end: [],
     notes: { blocks: [], end: { tokens: [] } },
+    triggers: { blocks: [], end: null },
     present: [],
     speakers: { 7: { avatar: 'mira.png', name: 'Mira' as Data, picture: null } },
     macros: [],
@@ -118,6 +118,37 @@ test('a message is called what its speaker is called now, unless it says otherwi
         draft.now!.speakers['7']!.name = 'Mirabel' as Data;
     });
     expect(shown.messages()[0]!.name).toBe('Mirabel');
+});
+
+test('words that set entries off say whether it was for the last reply, whatever the line ends with', () => {
+    const { shown, set } = line();
+    const isLatest = () => shown.triggers(shown.messages()[0]!).map((words) => [words.reply, words.isLatest]);
+    set((draft) => {
+        const { a, b, c } = draft.all as Record<'a' | 'b' | 'c', KeptMessage>;
+        a.role = 'user';
+        const words: Triggers['words'] = {
+            0: [
+                [0, 4, 0, [0]],
+                [5, 7, 1, [1, 2]],
+            ],
+        };
+        draft.now = view({ end: [a, b, c], triggers: { blocks: [], end: { replies: ['c', 'b'], words } } });
+    });
+    expect(shown.triggers(shown.messages()[0]!)[1]).toEqual({
+        from: 5,
+        to: 7,
+        reply: 'b',
+        entries: [1, 2],
+        isLatest: false,
+    });
+    expect(isLatest()).toEqual([
+        ['c', true],
+        ['b', false],
+    ]);
+    set((draft) => void draft.now!.end.push(message('u', { role: 'user' }), message('h', { hidden: true })));
+    expect(isLatest()[0]).toEqual(['c', true]);
+    set((draft) => void draft.now!.end.push(message('new')));
+    expect(isLatest()[0]).toEqual(['c', false]);
 });
 
 test('another chat of the tab shows nothing', () => {

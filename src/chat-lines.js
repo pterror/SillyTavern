@@ -12,6 +12,7 @@ import { authorshipOfStored } from './message-authorship.js';
 import { MESSAGE_COUNTS_EVENT, countsOf, lastCountingOf } from './message-count-service.js';
 import { greetingKey } from './message-counts.js';
 import { macrosIn, scopeMacroValues } from './message-macros.js';
+import { triggersBy, triggersIn } from './message-triggers.js';
 import { presentAt } from './present.js';
 import { parseTimestamp } from './timestamps.js';
 import { ReadCache } from './read-cache.js';
@@ -38,7 +39,11 @@ import { tokenCountText } from './token-count-text.js';
  * @property {{ node_id: string, text: string }[]} counted
  * @property {bigint[]} speakers
  * @property {import('./message-macros.js').DisplayedMacros[]} macros
+ * @property {string[]} ids of `messages`
+ * @property {import('./message-triggers.js').Triggers} triggers what its replies record, of messages above it too
  */
+
+/** @typedef {{ value: import('@st/chats/protocol').Triggers, hash: string } | null} Triggered null: no word in a stretch set anything off */
 
 /** @typedef {{ notes: Notes, hash: string, counting: string | null, counted: Stretch['counted'], since: number }} Noted */
 
@@ -82,7 +87,7 @@ export function messageOf(m) {
         index: m.sibling_index ?? 0,
         count: m.sibling_count ?? 1,
         bookmarks,
-        activated: activations !== undefined,
+        ...(activations ? { entriesUsed: Array.isArray(activations.entries) ? activations.entries.length : 0 } : {}),
         ...(m.damaged ? { damaged: /** @type {const} */ (true) } : {}),
         ...(Object.keys(authorship).length ? { authorship: /** @type {any} */ (authorship) } : {}),
         extra,
@@ -107,10 +112,32 @@ function keptMessage(m, speakers) {
     return speaker !== null && speakers.get(speaker)?.name === name ? message : { ...message, name };
 }
 
+/**
+ * @param {Stretch} stretch
+ * @param {Stretch[]} by those whose replies say what set entries off in it, the lowest in the line first
+ * @returns {Triggered}
+ */
+function triggeredIn({ ids, messages }, by) {
+    /** @type {string[]} */
+    const replies = [];
+    const placeOf = (/** @type {string} */ reply) => (replies.includes(reply) ? replies.indexOf(reply) : replies.push(reply) - 1);
+    /** @type {import('@st/chats/protocol').Triggers['words']} */
+    const words = {};
+    for (const [i, id] of ids.entries()) {
+        const found = triggersIn(messages[i].message.text, by.flatMap(({ triggers }) => triggers.get(id) ?? []));
+        if (found.length) words[i] = found.map(({ from, to, reply, entries }) => [from, to, placeOf(reply), entries]);
+    }
+    if (!replies.length) return null;
+    const value = { replies, words };
+    return { value, hash: contextKey(value) };
+}
+
 /** The lines of one user's chats. */
 class Lines {
     #store;
     #reads;
+    /** @type {WeakMap<Stretch, { below: Stretch[], triggered: Triggered }>} as in the last line read through it */
+    #triggered = new WeakMap();
     /** @type {Set<Noted>} with counts still to come */
     #waiting = new Set();
 
@@ -152,6 +179,8 @@ class Lines {
                 counted: messages.map(m => ({ node_id: m.node_id, text: tokenCountText(m.extra, m.mes) })),
                 speakers: [...speakers.keys()],
                 macros: macrosIn(messages),
+                ids: messages.map(m => m.node_id),
+                triggers: triggersBy(messages),
             };
         });
     }
@@ -170,6 +199,32 @@ class Lines {
         this.#waiting.delete(noted);
         this.#reads.forget(key);
         return this.#reads.get(key, load);
+    }
+
+    /**
+     * Finds the words that set entries off in one stretch of a line after another, from the line's end up. A stretch is
+     * looked through again only when it or one below whose replies had messages of it is another.
+     * @returns {(stretch: Stretch) => Triggered}
+     */
+    triggersUp() {
+        /** @type {{ stretch: Stretch, left: Set<string> }[]} the lowest first; `left`: messages its replies had that are further up */
+        let reaching = [];
+        return stretch => {
+            const own = new Set(stretch.ids);
+            /** @type {Stretch[]} */
+            const below = [];
+            for (const { stretch: lower, left } of reaching) {
+                const size = left.size;
+                for (const id of left) if (own.has(id)) left.delete(id);
+                if (left.size < size) below.push(lower);
+            }
+            reaching = [...reaching, { stretch, left: new Set([...stretch.triggers.keys()].filter(id => !own.has(id))) }].filter(({ left }) => left.size > 0);
+            const known = this.#triggered.get(stretch);
+            if (known && known.below.length === below.length && known.below.every((lower, i) => lower === below[i])) return known.triggered;
+            const triggered = triggeredIn(stretch, [...below, stretch]);
+            this.#triggered.set(stretch, { below, triggered });
+            return triggered;
+        };
     }
 
     /**
@@ -285,12 +340,14 @@ export async function* tabLine(context, before, nameStylesFor) {
         yield {
             ...await around({ speakers, macros: macrosIn(shown), entries: Object.keys(notes.entries ?? {}) }),
             at: null, more: false, blocks: [], end: shown.map(m => keptMessage(m, known)), notes: { blocks: [], end: notes },
+            triggers: { blocks: [], end: null },
         };
         return;
     }
 
-    /** @type {{ stretch: Stretch, noted: Noted }[]} the last first */
+    /** @type {{ stretch: Stretch, noted: Noted, triggered: Triggered }[]} the last first */
     const read = [];
+    const triggeredAt = lines.triggersUp();
     let length = 0;
     /** @type {bigint | null} */
     let next = lands;
@@ -303,15 +360,17 @@ export async function* tabLine(context, before, nameStylesFor) {
                 if (read.length === 0) throw new Error('The line changed while it was read');
                 return;
             }
-            read.push({ stretch, noted: await lines.notes(stretch, sources) });
+            read.push({ stretch, noted: await lines.notes(stretch, sources), triggered: triggeredAt(stretch) });
             length += stretch.messages.length;
             next = stretch.above;
         }
         const shown = read.toReversed();
         const last = isBlockEnd(lands) ? null : /** @type {typeof read[number]} */ (shown.pop());
-        const blocks = shown.map(({ stretch, noted }) => ({
+        const blocks = shown.map(({ stretch, noted, triggered }) => ({
             block: keptWhole(`messages:${stretch.end}`, stretch.hash, () => ({ messages: stretch.messages.map(messageEntity) })),
             notes: kept(`notes:${sources.key}:${stretch.end}`, noted.hash, () => noted.notes),
+            // Named by what it says: lines that share the block may have other replies below it.
+            triggers: triggered && kept(`triggers:${triggered.hash}`, triggered.hash, () => triggered.value),
         }));
         const value = {
             ...await around({
@@ -323,6 +382,7 @@ export async function* tabLine(context, before, nameStylesFor) {
             blocks: blocks.map(({ block }) => block),
             end: last?.stretch.messages.map(messageEntity) ?? [],
             notes: { blocks: blocks.map(({ notes }) => notes), end: last?.noted.notes ?? { tokens: [] } },
+            triggers: { blocks: blocks.map(({ triggers }) => triggers), end: last?.triggered?.value ?? null },
         };
         lengths.set(value, length);
         yield value;

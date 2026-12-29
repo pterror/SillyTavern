@@ -5,7 +5,7 @@ import type { Connected } from './connect.tsx';
 import { parkTabDialogs } from '@st/page/dialog';
 import { PagePresets, PresetList } from '@st/presets/page';
 import { localStorageOrNull, recentStore } from './recent-presets.ts';
-import { KitProvider, iconClass, toElement, viewOf } from '@st/kit/host';
+import { KitProvider, anchorOf, iconClass, toElement, viewOf } from '@st/kit/host';
 import type { View } from '@st/kit';
 import { KitRoot, editorOf, kitOf } from './kit-root.tsx';
 import { settingFinder } from './setting-finder.ts';
@@ -265,6 +265,16 @@ export function start({ session, device, notices, translation, placeNotices }: C
             peek: (name, shown) => worldbuilding.peek(name, shown),
             tap: (name, shown) => worldbuilding.tap(name, shown),
             unpeek: (to) => worldbuilding.unpeek(to),
+            lastReply: (words) => {
+                const last = drawnChats.around(words)?.line.lastReply();
+                return last?.entriesUsed === undefined ? null : last.message;
+            },
+            used: async (reply, at) => {
+                const answer = await client.send('activations.openers', { message: reply, at: [...at] });
+                return answer.ok ? (answer.outcome as { book: string; entry: string }[]) : [];
+            },
+            openUsed: (words, reply) =>
+                drawnChats.around(words)?.open({ is: 'entries', message: reply, anchor: anchorOf(words) }),
         },
         formatKeys: () => appearance.inWindow('enable_md_hotkeys'),
     });

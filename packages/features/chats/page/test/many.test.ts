@@ -3,7 +3,7 @@ import type { AppClient } from '@st/page/app';
 import { data } from '@st/protocol/test-data';
 import { expect, test } from 'vite-plus/test';
 import { BOX_VIEW, CHANGES_VIEW, EDITS_VIEW } from '../../protocol.ts';
-import type { BoxView, ChangesView, EditsView, KeptMessage, MessagesView } from '../../protocol.ts';
+import type { BoxView, ChangesView, EditsView, KeptMessage, MessagesView, Triggers } from '../../protocol.ts';
 import { PLACED, chatAction } from '../actions.ts';
 import { chatPage, undoOffer } from '../model.ts';
 import type { ChatPorts, RunningReply } from '../ports.ts';
@@ -24,7 +24,6 @@ const message = (id: string): KeptMessage => ({
     index: 0,
     count: 1,
     bookmarks: [],
-    activated: false,
     extra: {},
 });
 const reply = (text: string): RunningReply => ({
@@ -65,6 +64,17 @@ function longLine() {
             notes: {
                 blocks: blocks.map(({ messages }) => ({ tokens: messages.map(() => 3) })),
                 end: { tokens: end.map(() => 3) },
+            },
+            // The last reply had words of a message far above it, and one before it had words of another.
+            triggers: {
+                blocks: blocks.map((_, i): Triggers | null =>
+                    i === 2
+                        ? { replies: [`m${MANY - 1}`], words: { 5: [[0, 4, 0, [0]]] } }
+                        : i === 4
+                          ? { replies: ['m900'], words: { 1: [[0, 4, 0, [0]]] } }
+                          : null,
+                ),
+                end: null,
             },
             present: [{ id: '7', avatar: 'mira.png', name: data('Mira'), muted: false }],
             speakers: { 7: { avatar: 'mira.png', name: data('Mira'), picture: null } },
@@ -176,7 +186,10 @@ test('what changes in a long line wakes only the messages it changes', () => {
         draft.messages.at = 'new';
         draft.messages.notes.end.tokens.push(null);
     });
-    expect([...stored.keys()].filter((key) => key !== newest)).toEqual([]);
+    // The words of the reply that is no longer the last are drawn otherwise.
+    const marked = keys[2 * PER_BLOCK + 5]!;
+    expect([...stored.keys()].filter((key) => key !== newest)).toEqual([marked]);
+    expect(stored.get(marked)).toEqual(['voice']);
 
     // One message is edited, selected, or fails.
     const edited = wokenBy((draft) => {

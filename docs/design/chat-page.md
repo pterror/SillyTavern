@@ -73,8 +73,17 @@ Easy to change.
 - The look settings are those that count in the tab: avatar shape and message style are the page tab's `data-avatars`
   and `data-messages`, and chat width its `--st-chat-width` (`packages/ui/src/appearance.ts`). For custom CSS, messages
   have the classes `mes` and `last_mes` and the attributes `is_user` and `ch_name`, and their parts `mes_text`,
-  `mes_reasoning`, `name_text` and `mesAvatarWrapper`. The old classes `avatar` and `ch_name` have rules of their own
+  `mes_reasoning`, `name_text`, `mesAvatarWrapper`, `mes_lore` (the count of lorebook entries a reply used) and
+  `lore-mark` (words that set entries off). The old classes `avatar` and `ch_name` have rules of their own
   elsewhere in the app, so they aren't used.
+- Which words set off lorebook entries is recorded with each reply, as places in the messages above it. The server
+  works out what that comes to for a line (`src/message-triggers.js`) and sends it beside the messages
+  (`MessagesView.triggers`): of replies that had the same words, the last one counts, and words of a text changed since
+  don't. A new reply is worked out and sent only for the blocks its words are in. Whether a reply is the last of the line
+  is the page's to say (`lastReply` in `messages.ts`), so a new one wakes the messages of the one before it and no
+  others.
+- Words that set off one entry open it; those that set off several open the list of all that the reply used. A name
+  within such words counts as the name.
 - Deleting acts at once and offers Undo (`bin.undoMessages`), which restores from the recycle bin and puts a message
   taken out of the middle of a line back in its place.
 - A change to a state that other lines go through is asked about at that state (`questions.ts`): how many other lines

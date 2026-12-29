@@ -1,4 +1,4 @@
-import type { ChosenFile, View } from '@st/kit';
+import type { Anchor, ChosenFile, View } from '@st/kit';
 import type { DraftChange } from '@st/protocol/documents';
 import type { Data, Text } from '@st/protocol/text';
 import type { Upload } from '@st/protocol/upload';
@@ -72,6 +72,15 @@ export type VersionsOf = {
     readonly onClose: () => void;
 };
 
+/** The lorebook entries `message` used. */
+export type EntriesUsedBy = {
+    readonly message: string;
+    readonly anchor?: Anchor | undefined;
+    /** A message's number in the line shown; null if it isn't in it. */
+    readonly numberOf: (message: string) => number | null;
+    readonly onClose: () => void;
+};
+
 export type Replies = {
     readonly running: () => readonly RunningReply[];
     /** `again`: a page that is gone may have asked for the same; it isn't done twice. */
@@ -100,6 +109,8 @@ export type ChatPorts = {
     readonly undoDelete: (client: AppClient, history: string, deleted: Deleted) => Promise<ActionResult>;
     /** Draws the lorebook entries `messages` brought up, looking through what `replies` were asked with. */
     readonly brought: (client: AppClient, of: () => { messages: string[]; replies: string[] }) => View;
+    /** Draws the entries a reply used and those left out, and why. */
+    readonly entriesUsed: (client: AppClient, of: EntriesUsedBy) => View;
     /** Draws the list of a message's versions. */
     readonly versions: (client: AppClient, of: VersionsOf) => View;
     /** What to store of a file to be attached. Rejects with a Text if it can't be. */

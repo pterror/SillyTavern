@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures.js';
 import { createCharacters, currentTab, goToLine, messagesIn, testSetup } from './frontent-test-utils.js';
+import { connectLlamaCpp, startLlamaCpp } from './llamacpp-mock.js';
 import { closeWorlds, makeWorld, useInEveryChat, worldsPane } from './worlds.js';
 
 const BOOK = 'Linked';
@@ -38,6 +39,48 @@ test('the name of a lorebook entry in a message tells of the entry and opens it'
 
     await link.click();
     await expectEntryOpen(page);
+});
+
+test('a reply says which entries it used and marks the words that set them off, moving nothing', async ({ page }) => {
+    test.setTimeout(120_000);
+    const mock = await startLlamaCpp({ reply: n => `Mock reply ${n}.`, pieceDelayMs: 0 });
+    try {
+        await lineNamingIlse(page);
+        const messages = messagesIn(page);
+        const text = messages.nth(1).locator('.mes_text');
+        await expect(text.getByRole('link')).toHaveCount(1, { timeout: 15000 });
+        await connectLlamaCpp(page, mock.url, { streaming: true });
+        const height = (await text.boundingBox())?.height;
+        const marks = text.locator('.lore-mark');
+        const count = messages.last().getByRole('button', { name: 'World Entries Used: 1' });
+        const write = async (/** @type {string} */ typed) => {
+            await page.getByRole('textbox', { name: 'Message', exact: true }).filter({ visible: true }).click();
+            await page.keyboard.type(typed);
+            await page.keyboard.press('Enter');
+        };
+        await expect(marks).toHaveCount(0);
+        await write('Go on.');
+        await expect(count).toBeVisible({ timeout: 15000 });
+        await expect(marks).toHaveText(['Ilse Varro', 'ledger']);
+        await expect(marks.first().getByRole('link')).toHaveText('Ilse Varro');
+        await expect(marks.first()).not.toHaveClass(/trigger-mark-earlier/);
+        expect((await text.boundingBox())?.height).toBe(height);
+
+        // The later reply had the same words.
+        await write('Her ledger?');
+        await expect(messages).toHaveCount(6);
+        await expect(count).toBeVisible({ timeout: 15000 });
+        await expect(messages.nth(4).locator('.lore-mark')).toHaveText(['ledger']);
+        await expect(marks).toHaveCount(2);
+
+        await count.click();
+        const panel = page.getByRole('region', { name: 'World Entries Used' });
+        await expect(panel).toContainText('“ledger” in message #');
+        await panel.getByRole('button', { name: 'Ilse Varro' }).click();
+        await expectEntryOpen(page);
+    } finally {
+        await mock.close();
+    }
 });
 
 test('the name of a lorebook entry is opened by the keyboard', async ({ page }) => {

@@ -9,11 +9,6 @@ import type { AppClient } from '@st/page/app';
 import { VIEW } from '../protocol.ts';
 import type { Cut, Label, Opener, PanelView, PanelEntry, Where } from '../protocol.ts';
 
-export type OldPage = {
-    messageNumber(nodeId: string): number | null;
-    openEntryAt(book: string, entry: string): void;
-};
-
 import type { OpenedPanel } from './opened.ts';
 
 export type { OpenedPanel };
@@ -38,21 +33,30 @@ const CUT_REASONS: Record<Cut['reason'], Text> = {
     group: text`Lost to another entry in its inclusion group`,
 };
 
+type Ports = {
+    /** A message's number in the line it is shown in; null if it isn't in it. */
+    messageNumber: (message: string) => number | null;
+    openEntryAt: (book: string, entry: string) => void;
+    onClose: () => void;
+};
+
 const listed = (parts: readonly Text[]): Text => parts.reduce((all, part) => text`${all}, ${part}`);
 
 /** The worldbuilding entries a reply used and those left out, against what opened it. */
-export function Activations(props: {
-    client: AppClient;
-    openedPanel: OpenedPanel | null;
-    old: OldPage;
-    onClose: () => void;
-}) {
+export function Activations(props: Ports & { client: AppClient; openedPanel: OpenedPanel | null }) {
     const view = props.client.view<PanelView>(VIEW);
     // Keyed by the opening, so another reply's opening draws a panel of its own.
     return (
         <For each={props.openedPanel === null ? [] : [props.openedPanel]}>
             {(opened) => (
-                <Panel client={props.client} opened={opened} view={view} old={props.old} onClose={props.onClose} />
+                <Panel
+                    client={props.client}
+                    opened={opened}
+                    view={view}
+                    messageNumber={props.messageNumber}
+                    openEntryAt={props.openEntryAt}
+                    onClose={props.onClose}
+                />
             )}
         </For>
     );
@@ -66,13 +70,7 @@ function Labelled(props: { label: Label }): View {
     );
 }
 
-function Panel(props: {
-    client: AppClient;
-    opened: OpenedPanel;
-    view: Accessor<PanelView | undefined>;
-    old: OldPage;
-    onClose: () => void;
-}) {
+function Panel(props: Ports & { client: AppClient; opened: OpenedPanel; view: Accessor<PanelView | undefined> }) {
     void props.client.send('activations.open', { message: props.opened.message });
     onCleanup(() => void props.client.send('activations.close', {}));
 
@@ -83,7 +81,7 @@ function Panel(props: {
 
     const where = (matchedIn: Where): Text => {
         if ('message' in matchedIn) {
-            const n = props.old.messageNumber(matchedIn.message);
+            const n = props.messageNumber(matchedIn.message);
             return n === null ? text`an earlier message` : text`message #${n}`;
         }
         if ('field' in matchedIn) return FIELDS[matchedIn.field] ?? text`the character card`;
@@ -110,7 +108,7 @@ function Panel(props: {
 
     const open = (opener: NonNullable<Opener>) => {
         props.onClose();
-        props.old.openEntryAt(opener.book, opener.entry);
+        props.openEntryAt(opener.book, opener.entry);
     };
 
     const Head = (head: { label: Label; world: Label; open: Opener }) => (
@@ -131,11 +129,7 @@ function Panel(props: {
     );
 
     return (
-        <Popover
-            title={text`Worldbuilding entries used for this reply`}
-            anchor={props.opened.anchor}
-            onClose={props.onClose}
-        >
+        <Popover title={text`World Entries Used`} anchor={props.opened.anchor} onClose={props.onClose}>
             <Show when={shown()} fallback={<Status tone="busy" text={text`Loading…`} />}>
                 {(panel) => (
                     <Stack>
@@ -160,7 +154,7 @@ function Panel(props: {
                             )}
                         </For>
                         <Show when={panel().cut.length > 0}>
-                            <Section title={text`Left out`}>
+                            <Section title={text`Left Out`}>
                                 <For each={panel().cut}>
                                     {(cut) => (
                                         <Stack>

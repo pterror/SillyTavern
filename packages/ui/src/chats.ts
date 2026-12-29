@@ -1,7 +1,7 @@
 import { chooseFiles } from '@st/kit';
 import { iconClass, viewOf } from '@st/kit/host';
 import { untrack } from 'solid-js';
-import { Brought } from '@st/activations/page';
+import { Activations, Brought } from '@st/activations/page';
 import { CHAT_ACTIONS, appliesHere, runByKey, runHere } from '@st/chats/page';
 import type { ChatAction, ChatPage, ChatPorts, Place, PromptShown, Where } from '@st/chats/page';
 import { BOX_VIEW } from '@st/chats/protocol';
@@ -160,6 +160,14 @@ export function chatPorts(options: {
                 seen: options.swipes.seen,
                 onClose,
             }),
+        entriesUsed: (client, { message, anchor, numberOf, onClose }) =>
+            viewOf(Activations, {
+                client,
+                openedPanel: { message, anchor },
+                messageNumber: numberOf,
+                openEntryAt: options.openEntryAt,
+                onClose,
+            }),
         // A ChosenFile is the File the kit's chooser gave.
         attachable: async (file) => (await orSaid(attachable(file as unknown as File))) as unknown as Upload,
         prompt: (client) => ({
@@ -239,6 +247,11 @@ export function chatPages(activeTab: () => string | null) {
             return () => {
                 if (pages.get(tab) === page) pages.delete(tab);
             };
+        },
+        /** The one that `element` is in. */
+        around(element: Element): ChatPage | null {
+            const tab = element.closest<HTMLElement>('.page-tab')?.dataset['tab'];
+            return tab === undefined ? null : (pages.get(tab) ?? null);
         },
         active(): ChatPage | null {
             const tab = activeTab();

@@ -636,6 +636,13 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
                 load: () => page.prompt.of(message),
             }),
     }),
+    onStored({
+        id: 'message.entries',
+        label: text`World Entries Used`,
+        icon: 'worlds',
+        applies: (_page, { entriesUsed }) => entriesUsed !== undefined,
+        run: (page, { message }) => page.open({ is: 'entries', message }),
+    }),
     {
         id: 'chat.attach',
         about: 'chat',

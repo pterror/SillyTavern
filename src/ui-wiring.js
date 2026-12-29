@@ -79,7 +79,7 @@ import { worldbuildingSearchPorts } from './world-info/worldbuilding-search.js';
 import { worldbuildingBulkPorts } from './world-info/worldbuilding-bulk.js';
 import { worldbuildingViewPorts } from './world-info/worldbuilding-views.js';
 import { triggeringKeys } from './world-info/activation-record.js';
-import { activationRecordOf, resolvedActivations } from './world-info/activation-references.js';
+import { activationRecordOf, resolveActivationReferences, resolvedActivations } from './world-info/activation-references.js';
 import { countWithConnection } from './connection-counts.js';
 import { textsPorts } from './texts-ports.js';
 import { matchDefaultsOf } from './world-info/key-matching.js';
@@ -562,6 +562,11 @@ for (const [event, view] of [['changed', RUNNING_VIEW], ['typed', BOX_VIEW]])
 /** @type {import('@st/activations/server').Ports} */
 const activationsPorts = {
     nameStylesOf: (context, view, things) => nameStyles.nameStylesOf(context, view, things),
+    async openers(user, message, at) {
+        const store = await userStore(directoriesOf(user), user.handle);
+        const entries = (await activationRecordOf(store, message))?.entries ?? [];
+        return resolveActivationReferences(store.lib.store, at.flatMap(place => entries[place]?.ref ?? []));
+    },
     async panel(user, message) {
         const store = await userStore(directoriesOf(user), user.handle);
         const written = await activationRecordOf(store, message);
@@ -749,12 +754,10 @@ const worldbuildingPorts = {
         return chatReadsBook(directoriesOf(context.user), store, BigInt(context.chat.tree), { user: context.user.handle, session: context.actsFor }, BigInt(book), context.device);
     },
     async triggeredBy(context, reply, entries) {
-        if (!context.chat) return entries.map(() => null);
         const store = await userStore(directoriesOf(context.user), context.user.handle);
         /** @type {({ entry: bigint } | null)[]} */
         const places = await store.lib.store.worldQuery('places', { ids: entries.map(({ entry }) => BigInt(entry)) });
-        const replyMessage = await store.chats.displayedMessage(BigInt(context.chat.tree), reply);
-        return triggeringKeys(replyMessage ? await activationRecordOf(store, reply) : null, places.map(place => (place ? String(place.entry) : null)));
+        return triggeringKeys(await activationRecordOf(store, reply), places.map(place => (place ? String(place.entry) : null)));
     },
     async entryIn(user, book, entry) {
         return (await (await libOf(user)).books.entryIn(BigInt(book), BigInt(entry))) !== null;

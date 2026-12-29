@@ -27,7 +27,7 @@ const GROUPS = 'groups';
 const MARKS = 'marks';
 const MARK = 'since';
 // Raise it when a kept view's value or entities change form: that empties the database.
-const VERSION = 3;
+const VERSION = 4;
 // UTF-16 code units of JSON, of all groups; those used longest ago go first.
 const MOST = 64_000_000;
 // Of a group, what no view's last value names may be this much larger than the rest.

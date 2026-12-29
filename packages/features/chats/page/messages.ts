@@ -9,9 +9,10 @@ import type {
     Message,
     MessagesView,
     Notes,
+    Triggers,
     WaitingFile,
 } from '../protocol.ts';
-import type { NameValues, NamedEntry } from '@st/protocol/voice';
+import type { NameValues, NamedEntry, TriggerWords } from '@st/protocol/voice';
 import { isSameList, keyed } from './keyed.ts';
 
 type Shown = NonNullable<MessagesView>;
@@ -29,7 +30,7 @@ export type Unsent = {
 };
 
 /** Where what depends on more than a message is said of it. */
-type Noted = { readonly of: Notes; readonly at: number };
+type Noted = { readonly of: Notes; readonly triggers: Triggers | null; readonly at: number };
 
 type Line = {
     /** The first of the line first. */
@@ -116,8 +117,8 @@ export function chatMessages(client: AppClient, history: string) {
             get bookmarks() {
                 return of.bookmarks;
             },
-            get activated() {
-                return of.activated;
+            get entriesUsed() {
+                return of.entriesUsed;
             },
             get damaged() {
                 return of.damaged;
@@ -147,18 +148,19 @@ export function chatMessages(client: AppClient, history: string) {
             if (shown === null) return null;
             const messages: Message[] = [];
             const notes = new Map<string, Noted>();
-            const add = (each: readonly Message[], of: Notes | undefined) => {
+            const add = (each: readonly Message[], of: Notes | undefined, triggers: Triggers | null) => {
                 for (const [at, message] of each.entries()) {
                     messages.push(message);
                     if (of)
                         notes.set(
                             untrack(() => idOf(message)),
-                            { of, at },
+                            { of, triggers, at },
                         );
                 }
             };
-            for (const [i, block] of blocks().entries()) add(block(), shown.notes.blocks[i]);
-            add(end(), shown.notes.end);
+            for (const [i, block] of blocks().entries())
+                add(block(), shown.notes.blocks[i], shown.triggers.blocks[i] ?? null);
+            add(end(), shown.notes.end, shown.triggers.end);
             return { messages, notes, isWhole: !shown.more };
         });
     };
@@ -178,7 +180,7 @@ export function chatMessages(client: AppClient, history: string) {
     });
     const notesOf = keyed(
         () => line().notes,
-        (a, b) => a?.of === b?.of && a?.at === b?.at,
+        (a, b) => a?.of === b?.of && a?.triggers === b?.triggers && a?.at === b?.at,
     );
     const messages = createMemo(() => line().messages, { equals: isSameList });
     const byId = keyed(() => new Map(messages().map((message) => [untrack(() => idOf(message)), message])));
@@ -188,6 +190,8 @@ export function chatMessages(client: AppClient, history: string) {
     });
     const at = () => newest()?.at ?? null;
     const isEnd = keyed(() => new Map([[at() ?? '', true]]));
+    const lastReply = createMemo(() => messages().findLast(({ role, hidden }) => role !== 'user' && !hidden) ?? null);
+    const isLastReply = keyed(() => new Map([[lastReply()?.message ?? '', true]]));
     // As text, because a view's objects change in place.
     const macrosIn = keyed(
         () =>
@@ -243,6 +247,16 @@ export function chatMessages(client: AppClient, history: string) {
                 return known === undefined ? [] : [{ from, to, entry, world: known.world, picture: known.picture }];
             });
         },
+        /** The words in its text that set off lorebook entries. */
+        triggers: (message: Message): TriggerWords[] => {
+            const { triggers = null, at: place = 0 } = notesOf(idOf(message)) ?? {};
+            return (triggers?.words[place] ?? []).map(([from, to, of, entries]) => {
+                const reply = triggers!.replies[of]!;
+                return { from, to, reply, entries: [...entries], isLatest: isLastReply(reply) === true };
+            });
+        },
+        /** The last message the user didn't write, those left out of prompts aside; null if there is none. */
+        lastReply,
         unsent: (): Unsent | null => {
             const draft = unsent();
             if (draft === null) return null;

@@ -166,6 +166,17 @@ function OpenedDialog(props: { page: ChatPage; opened: Opened }): View {
             return <Adding page={page} at={opened.at} what={opened.what} onClose={page.close} />;
         case 'choosing':
             return <Choosing page={page} onClose={page.close} />;
+        case 'entries':
+            return ports.entriesUsed(client, {
+                message: opened.message,
+                anchor: opened.anchor,
+                numberOf(message) {
+                    const at = line.isWhole() ? line.ids().indexOf(message) : -1;
+                    return at === -1 ? null : at + 1;
+                },
+                // Its close is told of only after a press outside it, which may have opened another.
+                onClose: () => page.closeThat(opened),
+            });
         case 'prompt':
             return <Prompt page={page} title={opened.title} load={opened.load} onClose={page.close} />;
         case 'versions':

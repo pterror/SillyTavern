@@ -270,8 +270,8 @@ export type Speaker = { avatar: string; name: Data };
 export type Authorship = { persona?: string; generated?: [number, number][] };
 
 // `greeting` instead of `message` for one nothing has been written under yet. `name`: what the speaker was called then.
-// `index` of `count`: its place among those beside it. `bookmarks`: those at it, the newest last. `activated`: which lorebook
-// entries were in its prompt is kept (`@st/activations`). `hidden`: not in prompts.
+// `index` of `count`: its place among those beside it. `bookmarks`: those at it, the newest last. `entriesUsed`: how many
+// lorebook entries were in its prompt, left out where that wasn't kept (`@st/activations`). `hidden`: not in prompts.
 export type Message = {
     message: string | null;
     greeting?: Greeting;
@@ -285,7 +285,7 @@ export type Message = {
     index: number;
     count: number;
     bookmarks: { id: string; name: Data }[];
-    activated: boolean;
+    entriesUsed?: number;
     damaged?: true;
     authorship?: Authorship;
     extra: Record<string, unknown>;
@@ -355,6 +355,14 @@ export type Notes = {
     entries?: Record<string, { world: string; picture: string | null }>;
 };
 
+// The words in messages that set off lorebook entries, by the message's place in the block or end, as
+// `[from, to, reply, entries]`: disjoint, in order. `reply`: the latest reply of the line that had the entries, by its
+// place in `replies`; `entries`: which of those it used, by their place among them.
+export type Triggers = {
+    replies: string[];
+    words: Record<string, [number, number, number, number[]][]>;
+};
+
 // The tab's line, the first message first: those in `blocks`, then those in `end`. Where a block ends depends only on
 // the message it ends with, so a change to the line changes only blocks it is in, and lines that part share those above.
 // `more`: there are messages above these, which come next. At a start `at` is null and the only message is the greeting
@@ -366,6 +374,8 @@ export type MessagesView = {
     blocks: Block[];
     end: KeptMessage[];
     notes: { blocks: Notes[]; end: Notes };
+    // null where no word did.
+    triggers: { blocks: (Triggers | null)[]; end: Triggers | null };
     present: Present[];
     // Also those present who said nothing yet. `picture`: null if theirs can't be read.
     speakers: Record<string, Speaker & { picture: Thumbnail | null }>;

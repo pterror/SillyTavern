@@ -1,4 +1,5 @@
-.chat-name {
+.chat-name,
+.lore-mark {
     cursor: pointer;
 }
 

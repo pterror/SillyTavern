@@ -16,7 +16,6 @@ const message = (id: string | null, more: Partial<Message> = {}): Message => ({
     index: 0,
     count: 1,
     bookmarks: [],
-    activated: false,
     extra: {},
     ...more,
 });
