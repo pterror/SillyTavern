@@ -57,7 +57,8 @@ function mount() {
     const host = document.createElement('div');
     document.body.append(host);
     const ui = { t: (text: string) => text, commands: createCommands() } as unknown as Ui;
-    const rowActions = { state: actions, ports: actionPorts, menu() {} };
+    const menu = vi.fn();
+    const rowActions = { state: actions, ports: actionPorts, menu };
     const dispose = render(
         () => (
             <UiProvider value={ui}>
@@ -82,8 +83,29 @@ function mount() {
             setSelection({ selecting: true, selected, count: selected.length, approximate: false, all: false });
         });
     };
-    return { host, show, select, setBusy, actions, actionPorts, pages };
+    return { host, show, select, setBusy, actions, actionPorts, pages, menu };
 }
+
+test('a right click opens the menu of the row, or of what is selected, and selects nothing', () => {
+    const s = mount();
+    s.show([row('a.png', 'First'), row('b.png', 'Second'), row('c.png', 'Third')]);
+    const rightClick = (id: string) => {
+        const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+        s.host.querySelector(`[data-avatar="${id}"]`)!.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(true);
+        return s.menu.mock.lastCall!.slice(1);
+    };
+    expect(rightClick('a.png')).toEqual([{ character: 'a.png', alone: true }]);
+    s.select(['a.png']);
+    expect(rightClick('a.png')).toEqual([{ character: 'a.png', alone: false }]);
+    expect(rightClick('b.png')).toEqual([{ character: 'b.png', alone: true }]);
+    s.select(['a.png', 'c.png']);
+    expect(rightClick('c.png')).toEqual([]);
+    expect(rightClick('b.png')).toEqual([{ character: 'b.png', alone: true }]);
+    expect(s.menu).toHaveBeenCalledTimes(5);
+    expect(s.actionPorts.mode).not.toHaveBeenCalled();
+    expect(s.actionPorts.toggle).not.toHaveBeenCalled();
+});
 
 test('updates rows from a new response without losing bulk selection', () => {
     const s = mount();

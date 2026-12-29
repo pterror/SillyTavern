@@ -67,14 +67,13 @@ export function characterLists(options: {
     };
     createRoot(() => watchJobs({ home: options.home, notices, finished: imports.finished }));
 
-    const rowCommands = ({ character, leave }: MenuRow): Command[] => {
+    const rowCommands = ({ character }: MenuRow): Command[] => {
         const command = (id: string, label: string, icon: string, run: (event: Event) => Promise<string | null>) => ({
             id,
             label,
             category: t('Characters'),
             icon,
             run: (event: Event) => {
-                leave();
                 void run(event).then(failed);
             },
         });

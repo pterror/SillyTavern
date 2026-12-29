@@ -1,4 +1,4 @@
-import { For, Show, flush, onSettled } from 'solid-js';
+import { For, Show, onSettled } from 'solid-js';
 import { useUi } from '@st/page/context';
 import { InlineTags } from '@st/page/tags';
 import { Name } from '@st/page/name';
@@ -132,19 +132,13 @@ function BrowserRow(props: { row: Row; actions: RowActions }) {
         event.preventDefault();
         event.stopPropagation();
         if (state().busy()) return;
-        const wasChoosing = choosing();
-        const wasSelected = selected();
-        if (!wasChoosing) ports().mode(true);
-        if (!wasSelected) toggle();
-        // What the menu offers depends on the selection.
-        flush();
-        props.actions.menu(pointAt(event), {
-            character: props.row.entity,
-            leave: () => {
-                if (!wasChoosing) ports().mode(false);
-                else if (!wasSelected) toggle();
-            },
-        });
+        // As in a file manager: on a row of what is selected the menu is about all of that, else about the row alone.
+        // Opening it selects nothing.
+        const { count, approximate } = state().view();
+        const character = props.row.entity;
+        if (!selected()) props.actions.menu(pointAt(event), { character, alone: true });
+        else if (count === 1 && !approximate) props.actions.menu(pointAt(event), { character, alone: false });
+        else props.actions.menu(pointAt(event));
     };
     return (
         <div

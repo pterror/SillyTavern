@@ -152,6 +152,25 @@ test('what is selected is edited in a job, which says what failed', async () => 
     await change({ what: 'filter', fav: null });
 });
 
+test('with `only`, it is done to that character alone, whatever is selected', async () => {
+    const tab = contextOf('only');
+    await lib.tags.create({ id: 'lone', name: 'lone' });
+    await change({ what: 'selecting', selecting: true }, tab);
+    await change({ what: 'selectAll', selected: true }, tab);
+    const { outcome } = await act('characterList.selected', { only: ids.Gil }, tab);
+    assert.deepEqual([outcome.count, outcome.gone, outcome.sample.map((/** @type {any} */ one) => one.name)], [1, 0, ['Gil']]);
+    await act('characterList.run', { action: 'tagAdd', tags: ['lone'], only: ids.Gil }, tab);
+    const done = await job();
+    assert.deepEqual([done.kind, done.done, done.failed, done.state], ['tagAdd', 1, 0, 'done']);
+    const shared = async (/** @type {any} */ of) => (await act('characterList.sharedTags', of, tab)).outcome.map((/** @type {any} */ tag) => tag.id);
+    assert.ok((await shared({ only: ids.Gil })).includes('lone'));
+    assert.ok(!(await shared({})).includes('lone'));
+    assert.equal((await view('characterList.state', tab)).state.selection.all, true);
+    const gone = await act('characterList.run', { action: 'favorite', tags: [], only: '999999' }, tab);
+    assert.equal(gone.rejected, 'None of the selected characters exist any more.');
+    assert.deepEqual((await act('characterList.selected', { only: '999999' }, tab)).outcome, { count: 0, gone: 1, sample: [] });
+});
+
 test('rows are unread until they were seen in that list', async () => {
     const tab = contextOf('seen');
     const { key, unread } = await view('characterList.rows', tab);

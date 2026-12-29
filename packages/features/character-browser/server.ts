@@ -396,10 +396,18 @@ export function characterBrowserFeature(ports: Ports) {
         const { state, order } = await read(context);
         return { selection: state.selection, query: queryOf(state.filters, order) };
     };
-    async function* selected(context: ViewContext, after: string | null = null) {
+    // `only`: that character if it is there, in place of what is selected.
+    async function* selected(context: ViewContext, after: string | null = null, only?: string) {
+        if (only !== undefined) {
+            if ((await ports.gone(context.user, [only])) === 0) yield { ids: [only], next: only };
+            return;
+        }
         const { selection, query } = await selectionOf(context);
         yield* ports.selected(context.user, query, selection, after);
     }
+    // Those chosen one by one, of which some may be gone.
+    const named = async (context: ViewContext, only?: string) =>
+        only === undefined ? Object.keys((await selectionOf(context)).selection.include) : [only];
 
     const feature = defineFeature({
         schemas: actions,
@@ -508,18 +516,17 @@ export function characterBrowserFeature(ports: Ports) {
                 await ports.seen.forget(context.user, key, rows);
                 return { changed: [] };
             },
-            'characterList.selected': async (context) => {
-                const { selection } = await selectionOf(context);
+            'characterList.selected': async (context, { only }) => {
                 const first: string[] = [];
                 let count = 0;
-                for await (const { ids } of selected(context)) {
+                for await (const { ids } of selected(context, null, only)) {
                     count += ids.length;
                     first.push(...ids.slice(0, SAMPLE_MAX - first.length));
                 }
                 const sample = await ports.byIds(context.user, first);
                 const outcome: Selected = {
                     count,
-                    gone: await ports.gone(context.user, Object.keys(selection.include)),
+                    gone: await ports.gone(context.user, await named(context, only)),
                     sample: sample.map(({ id, name, picture }) => ({ id, name, picture })),
                 };
                 return { changed: [], outcome };
@@ -535,9 +542,9 @@ export function characterBrowserFeature(ports: Ports) {
                 }
                 return { changed: [], outcome };
             },
-            'characterList.sharedTags': async (context) => {
+            'characterList.sharedTags': async (context, { only }) => {
                 let shared: string[] | null = null;
-                for await (const { ids } of selected(context)) {
+                for await (const { ids } of selected(context, null, only)) {
                     for (const tags of await ports.tags.on(context.user, ids)) {
                         const on: Set<string> = new Set(tags);
                         shared = shared === null ? tags : shared.filter((id) => on.has(id));
@@ -551,20 +558,19 @@ export function characterBrowserFeature(ports: Ports) {
                     .map(({ id, name, thing }) => ({ id, name, thing }));
                 return { changed: [], outcome };
             },
-            'characterList.run': async (context, { action, tags, swap }) => {
+            'characterList.run': async (context, { action, tags, swap, only }) => {
                 const { user } = context;
                 const characters: string[] = [];
-                for await (const { ids } of selected(context)) characters.push(...ids);
+                for await (const { ids } of selected(context, null, only)) characters.push(...ids);
                 if (characters.length === 0) return { rejected: 'None of the selected characters exist any more.' };
                 const asksSwap =
                     action === 'persona' && swap === undefined ? await ports.namesRoles(user, characters) : null;
                 if (asksSwap === null) ports.run(user, { action, tags, characters, swap: swap === true });
-                const named = await ports.tags.now(user, tags, 'manual');
-                const { selection } = await selectionOf(context);
+                const tagsNow = await ports.tags.now(user, tags, 'manual');
                 const outcome: Ran = {
                     asksSwap,
-                    gone: await ports.gone(user, Object.keys(selection.include)),
-                    tags: [...named.values()].flatMap((tag) =>
+                    gone: await ports.gone(user, await named(context, only)),
+                    tags: [...tagsNow.values()].flatMap((tag) =>
                         tag ? [{ id: tag.id, name: tag.name, thing: tag.thing }] : [],
                     ),
                 };
