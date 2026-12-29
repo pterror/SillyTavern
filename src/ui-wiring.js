@@ -25,6 +25,7 @@ import { tabChat } from './chat-request.js';
 import { MESSAGE_COUNTS_EVENT } from './message-count-service.js';
 import { pointOfTab } from './message-writer.js';
 import { changePoint } from './point-changes.js';
+import { COUNTS_VIEW as SWIPE_COUNTS_VIEW } from '@st/swipes/protocol';
 import { swipesFeature } from '@st/swipes/server';
 import { swipesPorts } from './swipes-ports.js';
 import { activationsFeature } from '@st/activations/server';
@@ -54,7 +55,8 @@ import { characterEditorPorts } from './character-editor-store.js';
 import { OPTION_SETTINGS, PAGE as BACKGROUNDS_PAGE, VIEW as BACKGROUNDS_VIEW } from '@st/backgrounds/protocol';
 import { LIST_VIEW as CHARACTER_LIST_VIEW, PAGE as CHARACTERS_PAGE, STATE_VIEW as CHARACTER_LIST_STATE_VIEW, TAGS_VIEW as CHARACTER_LIST_TAGS_VIEW } from '@st/character-browser/protocol';
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
-import { BACKUPS_PAGE, KEYS_PAGE } from '@st/protocol';
+import { BACKUPS_PAGE, KEYS_PAGE, RECOVERIES_VIEW } from '@st/protocol';
+import { askAgainWhile, onServerReady } from './backend-asks.js';
 import { FOUND_VIEW as TAGS_FOUND_VIEW, ON_VIEW as TAGS_ON_VIEW, PAGE as TAGS_PAGE, VIEW as TAGS_VIEW } from '@st/tags/protocol';
 import { tagsFeature } from '@st/tags/server';
 import { tagPorts, watchTagMoves } from './tag-ports.js';
@@ -65,7 +67,7 @@ import { personaPorts } from './persona-ports.js';
 import { playedAt } from './played.js';
 import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
 import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
-import { PAGE as WORLDBUILDING_PAGE } from '@st/worldbuilding/protocol';
+import { ENTRY_VIEW, OVERVIEW_VIEW, PAGE as WORLDBUILDING_PAGE, WORLD_VIEW } from '@st/worldbuilding/protocol';
 import { tabPorts } from './tab-ports.js';
 import { readTabStates, writeTabState } from './tab-states.js';
 import { nameStylesPorts } from './name-styles-store.js';
@@ -1065,6 +1067,11 @@ export const ui = createUi([backgrounds, settings, personas.feature, presetsFeat
     },
     lastChat: chatOfSession,
 });
+
+/** Those with token counts in them; what a page asks for itself follows `RECOVERIES_VIEW`. */
+const COUNTED_VIEWS = [MESSAGES_VIEW, SWIPE_COUNTS_VIEW, ENTRY_VIEW, WORLD_VIEW, OVERVIEW_VIEW];
+askAgainWhile(ui.hasWindows);
+onServerReady(() => ui.changedForAll([RECOVERIES_VIEW, ...COUNTED_VIEWS]));
 
 /**
  * @param {import('express').Request} request

@@ -1,8 +1,7 @@
 import { TEXTGEN_TYPES } from './constants.js';
 import { setAdditionalHeadersByType } from './additional-headers.js';
 import { trimV1 } from './util.js';
-import { logBackendFailure } from './backend-unreachable.js';
-import { fetchOutgoing } from './outgoing-fetch.js';
+import { askServer, isFailing, logBackendFailure } from './backend-asks.js';
 
 /** @type {Map<string, boolean>} */
 const remoteTokenization = new Map();
@@ -151,10 +150,11 @@ export function koboldCanUseTokenization(koboldCppVersion) {
 /**
  * @param {string} baseUrl
  * @param {string} apiType
- * @param {{ headers: object }} args
+ * @param {{ headers: Record<string, string> }} args
+ * @param {{ always?: boolean }} [options] as for `askServer`
  * @returns {Promise<{ ok: false } | { ok: true, result: string, data: any[], supportsTokenization: boolean }>}
  */
-export async function fetchTextgenStatus(baseUrl, apiType, args) {
+export async function fetchTextgenStatus(baseUrl, apiType, args, { always = false } = {}) {
     let url = baseUrl;
     let result = '';
     let supportsTokenization = false;
@@ -191,11 +191,13 @@ export async function fetchTextgenStatus(baseUrl, apiType, args) {
             break;
     }
 
-    const modelsReply = await fetchOutgoing(url, args);
+    // A list of models doesn't show that one is loaded.
+    const readyAt = apiType === TEXTGEN_TYPES.LLAMACPP ? `${baseUrl}/props` : undefined;
+    const modelsReply = await askServer(url, args, { server: baseUrl, always, readyAt });
     const isPossiblyLmStudio = modelsReply.headers.get('x-powered-by') === 'Express';
 
     if (!modelsReply.ok) {
-        console.error('Models endpoint is offline.');
+        if (!isFailing(baseUrl)) console.error('Models endpoint is offline.');
         return { ok: false };
     }
 
@@ -228,7 +230,7 @@ export async function fetchTextgenStatus(baseUrl, apiType, args) {
     if (apiType === TEXTGEN_TYPES.OOBA && !isPossiblyLmStudio) {
         try {
             const modelInfoUrl = baseUrl + '/v1/internal/model/info';
-            const modelInfoReply = await fetchOutgoing(modelInfoUrl, args);
+            const modelInfoReply = await askServer(modelInfoUrl, args, { server: baseUrl, always });
 
             if (modelInfoReply.ok) {
                 /** @type {any} */
@@ -244,7 +246,7 @@ export async function fetchTextgenStatus(baseUrl, apiType, args) {
     } else if (apiType === TEXTGEN_TYPES.TABBY) {
         try {
             const modelInfoUrl = baseUrl + '/v1/model';
-            const modelInfoReply = await fetchOutgoing(modelInfoUrl, args);
+            const modelInfoReply = await askServer(modelInfoUrl, args, { server: baseUrl, always });
 
             if (modelInfoReply.ok) {
                 /** @type {any} */
@@ -264,11 +266,13 @@ export async function fetchTextgenStatus(baseUrl, apiType, args) {
 }
 
 /**
- * @param {string} url
+ * @param {string} apiServer
+ * @param {string} path
  * @param {any} fallback
+ * @param {boolean} always as for `askServer`
  */
-function fetchKoboldJson(url, fallback) {
-    return fetchOutgoing(url).then(response => {
+function fetchKoboldJson(apiServer, path, fallback, always) {
+    return askServer(`${apiServer}${path}`, {}, { server: apiServer, always }).then(response => {
         if (!response.ok) throw new Error(`Kobold API error: ${response.status, response.statusText}`);
         return response.json();
     }).catch(() => fallback);
@@ -276,33 +280,36 @@ function fetchKoboldJson(url, fallback) {
 
 /**
  * @param {string} apiServer
+ * @param {boolean} [always] as for `askServer`
  * @returns {Promise<string|undefined>}
  */
-export async function fetchKoboldCppVersion(apiServer) {
+export async function fetchKoboldCppVersion(apiServer, always = false) {
     /** @type {any} */
-    const reply = await fetchKoboldJson(`${apiServer}/extra/version`, { version: '0.0' });
+    const reply = await fetchKoboldJson(apiServer, '/extra/version', { version: '0.0' }, always);
     return reply?.result === 'KoboldCpp' && typeof reply.version === 'string' ? reply.version : undefined;
 }
 
 /**
  * @param {string} apiServer
+ * @param {boolean} [always] as for `askServer`
  * @returns {Promise<string>}
  */
-export async function fetchKoboldModel(apiServer) {
+export async function fetchKoboldModel(apiServer, always = false) {
     /** @type {any} */
-    const reply = await fetchKoboldJson(`${apiServer}/v1/model`, null);
+    const reply = await fetchKoboldJson(apiServer, '/v1/model', null, always);
     return !reply || reply.result === 'ReadOnly' ? 'no_connection' : reply.result;
 }
 
 /**
  * @param {string} apiServer
+ * @param {{ always?: boolean }} [options] as for `askServer`
  * @returns {Promise<{ koboldUnitedVersion: string, koboldCppVersion: string, model: string }>}
  */
-export async function fetchKoboldStatus(apiServer) {
+export async function fetchKoboldStatus(apiServer, { always = false } = {}) {
     const [koboldUnitedResponse, koboldCppVersion, model] = await Promise.all([
-        fetchKoboldJson(`${apiServer}/v1/info/version`, { result: '0.0.0' }),
-        fetchKoboldCppVersion(apiServer),
-        fetchKoboldModel(apiServer),
+        fetchKoboldJson(apiServer, '/v1/info/version', { result: '0.0.0' }, always),
+        fetchKoboldCppVersion(apiServer, always),
+        fetchKoboldModel(apiServer, always),
     ]);
     if (model !== 'no_connection') rememberKoboldFlavor(apiServer, koboldCppVersion !== undefined);
     return { koboldUnitedVersion: koboldUnitedResponse.result, koboldCppVersion, model };
@@ -384,6 +391,7 @@ export async function hasRemoteTokenizer(backend, textgenTokenizerTypes) {
     }
     if (backend.api === 'kobold') {
         const version = await fetchKoboldCppVersion(cleanStatusUrl('kobold', backend.url));
+        if (isFailing(backend.url)) return false;
         rememberRemoteTokenization(backend.api, type, backend.url, koboldCanUseTokenization(version));
     } else {
         await lookupBackendModel(backend);

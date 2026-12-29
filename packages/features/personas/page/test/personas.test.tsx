@@ -8,6 +8,7 @@ import { createCommands } from '@st/page/commands';
 import { TabProvider, UiProvider } from '@st/page/context';
 import { createFocusActions } from '@st/page/focus-actions';
 import { createNotices } from '@st/page/notices';
+import { RECOVERIES_VIEW } from '@st/protocol';
 import { data } from '@st/protocol/test-data';
 import { textString } from '@st/protocol/text';
 import type { Text } from '@st/protocol/text';
@@ -40,15 +41,22 @@ function mount() {
     const inUse: InUseView = { character: '2', name: 'Bo', missing: false, level: 'user', atTop: true };
     const [listed] = createSignal(list);
     const views: Record<string, unknown> = { 'personas.inUse': inUse };
+    const [recoveries, setRecoveries] = createSignal(0);
+    let counted = 0;
     const sent: { type: string; payload: unknown }[] = [];
     const client: Client = {
         send: async (type, payload) => {
+            if (type === 'personas.tokens') counted++;
             if (type === 'personas.tokens') return { ok: true, outcome: { count: 7 } };
             sent.push({ type, payload });
             return { ok: true, ...(type === 'personas.create' ? { outcome: { character: '3' } } : {}) };
         },
         view: <T,>(name: string) =>
-            (name === 'personas' ? listed : createSignal(views[name])[0]) as unknown as () => T | undefined,
+            (name === 'personas'
+                ? listed
+                : name === RECOVERIES_VIEW
+                  ? recoveries
+                  : createSignal(views[name])[0]) as unknown as () => T | undefined,
         write: () => {},
         flush: async () => true,
         keptView: () => ({ now: () => undefined, before: () => undefined }),
@@ -117,8 +125,16 @@ function mount() {
     const items = () => [...grid().querySelectorAll<HTMLElement>('[data-item]')];
     const names = () => byRole(host, 'textbox', 'Name').map((field) => (field as HTMLInputElement).value);
     const field = (name: string) => theOne(host, 'textbox', name) as HTMLInputElement;
-    return { host, sent, remove, rename, grid, items, names, field };
+    return { host, sent, remove, rename, grid, items, names, field, setRecoveries, countsAsked: () => counted };
 }
+
+test('the tokens are asked for again once a server that failed is ready', async () => {
+    const { host, setRecoveries, countsAsked } = mount();
+    await vi.waitFor(() => expect(host.textContent).toContain('~7 tokens'));
+    expect(countsAsked()).toBe(1);
+    setRecoveries(1);
+    await vi.waitFor(() => expect(countsAsked()).toBe(2));
+});
 
 test('opens the one in use; Enter on another uses it and opens it', async () => {
     const { host, sent, grid, items, names } = mount();

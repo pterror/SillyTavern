@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import writeFileAtomic from 'write-file-atomic';
+import { allRecoveries } from './backend-asks.js';
 import { pointOfReply, tabChat } from './chat-request.js';
 import { countWithConnection } from './connection-counts.js';
 import { validateFileName } from './endpoints/files.js';
@@ -40,6 +41,8 @@ export const textsPorts = {
         const { basis, messages } = /** @type {{ basis?: string, messages?: { unknownModel?: string } }} */ (counted.tokenizer ?? {});
         return { count: counted.counts[0], estimate: basis === 'unknown' || basis === 'failed' ? messages?.unknownModel ?? '' : null };
     },
+
+    recoveries: allRecoveries,
 
     async keepImage(context, from, name) {
         const { error, message } = validateFileName(name);

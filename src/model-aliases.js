@@ -1,6 +1,6 @@
 import { setAdditionalHeadersByType } from './additional-headers.js';
 import { cleanStatusUrl } from './backend-status.js';
-import { logBackendFailure } from './backend-unreachable.js';
+import { ServerNotReady, askServer } from './backend-asks.js';
 import { chatSourceOf, connectionFor } from './connection.js';
 import { CHAT_COMPLETION_SOURCES, TEXTGEN_TYPES } from './constants.js';
 import { connectionSecret } from './endpoints/secrets.js';
@@ -27,9 +27,10 @@ export function clearModelAliases() {
  * @param {number} maxAge ms
  * @param {string} url
  * @param {() => { method: string, headers: Record<string, string>, body?: string }} requestOf
+ * @param {(url: string, init: RequestInit) => Promise<Response>} [ask]
  * @returns {Promise<any|null>} the parsed reply, null if there is none
  */
-function rememberedReply(key, maxAge, url, requestOf) {
+function rememberedReply(key, maxAge, url, requestOf, ask = fetchOutgoing) {
     const known = replies.get(key);
     if (known && performance.now() < known.expires) {
         return known.reply;
@@ -37,11 +38,16 @@ function rememberedReply(key, maxAge, url, requestOf) {
     const entry = { reply: Promise.resolve(null), expires: performance.now() + maxAge };
     entry.reply = (async () => {
         try {
-            const response = await fetchOutgoing(url, { ...requestOf(), signal: AbortSignal.timeout(TIMEOUT_MS) });
+            const response = await ask(url, { ...requestOf(), signal: AbortSignal.timeout(TIMEOUT_MS) });
             if (response.ok) return await response.json();
             console.warn(`Model names from ${url} failed: ${response.status} ${response.statusText}`);
         } catch (error) {
-            logBackendFailure(url, error, () => console.warn(`Model names from ${url} failed:`, error.message));
+            // `askServer` remembers it, and for how long.
+            if (error instanceof ServerNotReady) {
+                entry.expires = 0;
+                return null;
+            }
+            console.warn(`Model names from ${url} failed:`, error.message);
         }
         entry.expires = performance.now() + RETRY_MS;
         return null;
@@ -98,6 +104,7 @@ async function ollamaNames(model, url, directories, secretId) {
             if (directories) setAdditionalHeadersByType(headers, TEXTGEN_TYPES.OLLAMA, baseUrl, directories, secretId ?? null);
             return { method: 'POST', headers, body: JSON.stringify({ model }) };
         },
+        (address, init) => askServer(address, init, { server: baseUrl }),
     );
     const info = shown?.model_info ?? {};
     /** @param {string} key */

@@ -1,8 +1,7 @@
 import { TEXTGEN_TYPES } from './constants.js';
 import { setAdditionalHeadersByType } from './additional-headers.js';
 import { trimV1 } from './util.js';
-import { logBackendFailure } from './backend-unreachable.js';
-import { fetchOutgoing } from './outgoing-fetch.js';
+import { askAfresh, askServer, logBackendFailure } from './backend-asks.js';
 
 export const PROPS_REUSE_MS = 5000;
 
@@ -52,7 +51,7 @@ export async function fetchLlamaCppProps(backend) {
         url += `?model=${encodeURIComponent(backend.model)}`;
     }
     try {
-        const reply = await fetchOutgoing(url, { method: 'GET', headers: backend.headers });
+        const reply = await askServer(url, { method: 'GET', headers: backend.headers }, { server: backend.url });
         if (!reply.ok) {
             console.warn(`llama.cpp /props at ${backend.url} answered ${reply.status}`);
             return null;
@@ -72,7 +71,7 @@ export async function fetchLlamaCppProps(backend) {
  */
 
 /**
- * @param {{ reuse: boolean }} options
+ * @param {{ reuse: boolean }} options `reuse`: goes by a recent answer or failure
  * @returns {LlamaCppPropsCheck}
  */
 export function createLlamaCppPropsCheck({ reuse }) {
@@ -84,6 +83,7 @@ export function createLlamaCppPropsCheck({ reuse }) {
         ask(backend) {
             const key = backendKey(backend);
             if (!propsRequests.has(key)) {
+                if (!reuse) askAfresh(backend.url);
                 propsRequests.set(key, askProps(backend, key, reuse));
             }
             return propsRequests.get(key).then(props => {

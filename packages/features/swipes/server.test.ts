@@ -61,11 +61,13 @@ function world(listed: (target: Target) => Listed | null, stored: Record<string,
         texts: {} as Record<string, string>,
         history: [] as string[],
         tokenizer: { api: 'textgenerationwebui' } as object | null,
+        recoveries: 0,
     };
     const ports: Ports = {
         list: async (_c, target) => listed(target),
         hash,
         counts: {
+            recoveries: () => state.recoveries,
             tokenizer: async () => state.tokenizer,
             stored: async (_u, _t, texts) => texts.map((text) => state.stored[text] ?? null),
             count: async (_u, _t, texts, each) => {
@@ -354,6 +356,21 @@ test('does not request an uncountable text again', async () => {
     expect(await w.counts()).toEqual({ counts: {} });
     expect(await w.counts()).toEqual({ counts: {} });
     expect(w.state.counted).toEqual([['uncountable']]);
+});
+
+test('counts again what was counted before a recovery', async () => {
+    const w = world(() => swipes(['a b', 'c']));
+    await w.act('swipes.open', { target: { message: 'n0' } });
+    await w.list();
+    await w.counts();
+    await w.counts();
+    expect(w.state.counted).toHaveLength(1);
+    w.state.recoveries = 1;
+    expect(await w.counts()).toEqual({ counts: { n0: 2, n1: 1 } });
+    expect(w.state.counted).toEqual([
+        ['a b', 'c'],
+        ['a b', 'c'],
+    ]);
 });
 
 test('stops counting on close', async () => {

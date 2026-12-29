@@ -3,6 +3,7 @@ import { getStringHash } from './hash-utils.js';
 import { countingKey, tokenizerStateFor } from './connection-counts.js';
 import { openTokenizer } from './endpoints/tokenizers-current.js';
 import { extraOf, targetsOf } from './message-counts.js';
+import { recoveriesOf } from './backend-asks.js';
 import { chatContext, chatSettings } from './chat-request.js';
 
 export const COUNTING_AT_ONCE = 4;
@@ -11,7 +12,7 @@ export const MESSAGE_COUNTS_EVENT = 'message-counts';
 
 /**
  * @typedef {object} Counting
- * @property {string} key tokenizer cache key (`countingKey`)
+ * @property {string} key `countingKey`, and another one after each time the server failed: counts from then can be estimates
  * @property {(text: string) => Promise<number | null>} known cached count, or null if it must be counted
  * @property {(text: string) => Promise<number | null>} count
  * @property {() => Promise<void>} write
@@ -63,8 +64,10 @@ function stateOf(directories, settingsContext) {
  */
 async function openCounting(state, directories, settingsContext) {
     if (!state) return null;
+    const recoveries = recoveriesOf(state.url);
     const opened = await openTokenizer(state, directories, { settingsContext });
-    return countingWith(await opened.storedCounter(), state.api, await countingKey(state, opened), opened.writeTokenCounts);
+    const key = await countingKey(state, opened);
+    return countingWith(await opened.storedCounter(), state.api, recoveries === 0 ? key : `${key}\n${recoveries}`, opened.writeTokenCounts);
 }
 
 /**

@@ -15,6 +15,7 @@ function stand() {
             return { values: { '{{user}}': 'Ann' } };
         },
         count: async (_context, text) => ({ count: text.length, estimate: null }),
+        recoveries: () => 0,
         async keepImage(_context, path, name) {
             kept.push({ path, name });
             return `/user/files/${name}`;

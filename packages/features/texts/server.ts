@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { defineFeature } from '@st/server-ui';
 import type { ViewContext } from '@st/server-ui';
+import { RECOVERIES_VIEW } from '@st/protocol';
 import type { NameScope, NameValues } from '@st/protocol/voice';
 import { NAMES_VIEW, PRESETS_VIEW, actions } from './protocol.ts';
 import type { PresetsView, TokenCount } from './protocol.ts';
@@ -16,6 +17,8 @@ export type TextsPorts = {
     names: (context: ViewContext, scope: NameScope) => Promise<NameValues>;
     /** Null without a connection to count for. */
     count: (context: ViewContext, text: string) => Promise<TokenCount | null>;
+    /** `RECOVERIES_VIEW` */
+    recoveries: () => number;
     /** Moves an uploaded file to the user's files, as `name`. Resolves to its address. */
     keepImage: (context: ViewContext, path: string, name: string) => Promise<string>;
     /** Throws where what is stored can't be read. */
@@ -51,6 +54,7 @@ export function textsFeature(ports: TextsPorts) {
         views: {
             [NAMES_VIEW]: (context) => ports.names(context, HERE),
             [PRESETS_VIEW]: (context) => ports.presets.read(context),
+            [RECOVERIES_VIEW]: async () => ports.recoveries(),
         },
         followChat: [NAMES_VIEW],
         actions: {

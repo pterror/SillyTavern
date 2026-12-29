@@ -3,6 +3,7 @@ import type { Kit } from '@st/kit/host';
 import type { Client } from '@st/page/client';
 import type { Ui } from '@st/page/context';
 import type { TextBoxPorts, TextCount } from '@st/page/text-box';
+import { RECOVERIES_VIEW } from '@st/protocol';
 import type { Thumbnail } from '@st/protocol';
 import { sameValue, voice as voiced } from '@st/protocol/voice';
 import type { NameScope, NameValues, TextVoice, Voice } from '@st/protocol/voice';
@@ -160,6 +161,16 @@ export function createTexts({
             const answer = await client.send('texts.count', { text });
             return answer.ok ? (answer.outcome as TokenCount | null) : null;
         };
+        const recoveryCount = client.view<number>(RECOVERIES_VIEW);
+        const recoveries = createMemo(() => recoveryCount() ?? 0);
+        const recounts = new Set<() => void>();
+        createEffect(
+            () => recoveries(),
+            () => {
+                for (const recount of recounts) recount();
+            },
+            { defer: true },
+        );
         const place: EditorPlace = {
             texts,
             client,
@@ -220,7 +231,7 @@ export function createTexts({
                 tab = false,
                 overlays = [],
                 scope,
-                count = (host, how) => shownCount(host, t, how?.draft === true ? askCount : null),
+                count = (host, how) => shownCount(host, t, how?.draft === true ? { ask: askCount, recounts } : null),
             }: BoxOptions): TextBoxPorts {
                 const spoken: TextVoice = { reads, scope };
                 const drawnReaders = new Map<HTMLElement, ReturnType<typeof texts.reader>>();

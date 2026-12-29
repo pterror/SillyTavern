@@ -10,6 +10,7 @@ import { createCommands } from '@st/page/commands';
 import { TabProvider, UiProvider } from '@st/page/context';
 import { createFocusActions } from '@st/page/focus-actions';
 import { createNotices } from '@st/page/notices';
+import { RECOVERIES_VIEW } from '@st/protocol';
 import { data } from '@st/protocol/test-data';
 import { text, textString } from '@st/protocol/text';
 import type { Text } from '@st/protocol/text';
@@ -59,6 +60,7 @@ function mount(
     const [tabView] = createSignal<TabView>({ tab: fieldTab });
     const [counted, setCounted] = createSignal<Counts>({ counts: null, contextSize: 8192 });
     const asked: (() => void)[] = [];
+    const [recoveries, setRecoveries] = createSignal<number | undefined>(undefined);
     const [edits, setEdits] = createSignal<EditsView>({ includes: {}, undo: [], redo: [], typedName: null });
     const [greetings] = createSignal<GreetingsView>({
         greetings: {
@@ -77,6 +79,7 @@ function mount(
         [GREETINGS_VIEW]: greetings,
         [IMAGE_VIEW]: () => ({ image: null }),
         [TAB_VIEW]: tabView,
+        [RECOVERIES_VIEW]: recoveries,
     };
     const sent: [string, unknown][] = [];
     const waiting: (() => void)[] = [];
@@ -167,8 +170,34 @@ function mount(
     const answerCounts = () => {
         for (const answer of asked.splice(0)) answer();
     };
-    return { host, sent, actions, begin, showGreeting, setEdits, release, setCardView, setCounted, answerCounts };
+    return {
+        host,
+        sent,
+        actions,
+        begin,
+        showGreeting,
+        setEdits,
+        release,
+        setCardView,
+        setCounted,
+        answerCounts,
+        asked,
+        setRecoveries,
+    };
 }
+
+test('counts are asked for again once a server that failed is ready', async () => {
+    const { asked, answerCounts, setRecoveries } = mount();
+    expect(asked).toHaveLength(1);
+    answerCounts();
+    await settle();
+    setRecoveries(0);
+    await settle();
+    expect(asked).toHaveLength(0);
+    setRecoveries(1);
+    await settle();
+    expect(asked).toHaveLength(1);
+});
 
 test('a tab editing no character says so', () => {
     const { host } = mount(null);

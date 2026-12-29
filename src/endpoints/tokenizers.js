@@ -17,7 +17,7 @@ import { setAdditionalHeaders } from '../additional-headers.js';
 import { DOWNLOAD_RETRY_MS, isDownloadBackedOff, recordDownloadFailure, clearDownloadFailure } from '../tokenizer-sources.js';
 import { loadRegistryTokenizer, loadTokenizerFile, loadTokenizerFunctions } from '../tokenizer-loader.js';
 import { getConfigValue, isValidUrl, trimV1 } from '../util.js';
-import { unreachableCode, warnBackendUnreachable } from '../backend-unreachable.js';
+import { ServerNotReady, askServer } from '../backend-asks.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
 
 /**
@@ -926,12 +926,14 @@ export async function countChatCompletionMessages(resolved, messages, outcome = 
     if (resolved.kind === 'estimate') {
         return guesstimate(JSON.stringify(messages));
     }
+    let isLogged = false;
     try {
         const count = await countMessagesWith(resolved, messages, outcome, directories);
         if (tokenizerSlot) tokenizerSlot.tokenizer = resolved;
         return count;
     } catch (error) {
-        console.error('An error counting tokens', error);
+        isLogged = error instanceof ServerNotReady;
+        if (!isLogged) console.error('An error counting tokens', error);
     }
     if (resolved.kind === 'remote' && resolved.localCopy) {
         try {
@@ -943,7 +945,7 @@ export async function countChatCompletionMessages(resolved, messages, outcome = 
             console.error('An error counting tokens with the local copy', error);
         }
     }
-    console.warn('Using fallback estimation method');
+    if (!isLogged) console.warn('Using fallback estimation method');
     if (outcome) {
         outcome.failed = true;
         outcome.countEstimated = true;
@@ -961,9 +963,7 @@ export async function countChatCompletionMessages(resolved, messages, outcome = 
 async function countMessagesWith(tokenizer, messages, outcome, directories) {
     const jsonBody = () => messages.flatMap(x => Object.values(x)).join('\n\n');
     if (tokenizer.llamaCpp) {
-        const result = await encodeViaCustomLlamaCpp(tokenizer.llamaCpp, jsonBody());
-        if (!result) throw new Error('The llama.cpp tokenizer failed');
-        return result.ids.length;
+        return (await encodeViaCustomLlamaCpp(tokenizer.llamaCpp, jsonBody())).ids.length;
     }
     if (tokenizer.id === tokenizers.OPENAI) {
         return countTiktokenMessages(tokenizer.model, messages);
@@ -980,12 +980,14 @@ async function countMessagesWith(tokenizer, messages, outcome, directories) {
 /**
  * @param {NonNullable<import('../tokenizer-resolve.js').ResolvedTokenizer['llamaCpp']>} llamaCpp
  * @param {string} text
- * @returns {Promise<{ ids: number[] }|null>}
+ * @returns {Promise<{ ids: number[] }>}
+ * @throws {ServerNotReady}
  */
 async function encodeViaCustomLlamaCpp(llamaCpp, text) {
     const result = await encodeViaTextgenAPI(null, text, llamaCpp.url, llamaCpp.model, TEXTGEN_TYPES.LLAMACPP, { headers: llamaCpp.headers });
     if ('error' in result || !Array.isArray(result.ids) || typeof result.count !== 'number') {
-        return null;
+        const message = 'The llama.cpp tokenizer failed';
+        throw 'notReady' in result ? new ServerNotReady(message) : new Error(message);
     }
     return result;
 }
@@ -999,7 +1001,7 @@ async function encodeViaCustomLlamaCpp(llamaCpp, text) {
  * @param {object} [llamaCpp]
  * @param {boolean} [llamaCpp.addSpecial]
  * @param {Record<string, string>} [llamaCpp.headers]
- * @returns {Promise<{count: number, ids: number[]}|{error: true, unreachable?: true}>}
+ * @returns {Promise<{count: number, ids: number[]}|{error: true, notReady?: true}>} `notReady`: `ServerNotReady`
  */
 export async function encodeViaTextgenAPI(request, text, baseUrl, model, apiType, llamaCpp = {}) {
     try {
@@ -1050,7 +1052,7 @@ export async function encodeViaTextgenAPI(request, text, baseUrl, model, apiType
                 return { error: true };
         }
 
-        const result = await fetchOutgoing(url, args);
+        const result = await askServer(url, args, { server: baseUrl });
 
         if (!result.ok) {
             console.warn(`API returned error: ${result.status} ${result.statusText}`);
@@ -1064,11 +1066,7 @@ export async function encodeViaTextgenAPI(request, text, baseUrl, model, apiType
 
         return { count, ids };
     } catch (error) {
-        const code = unreachableCode(error);
-        if (code) {
-            warnBackendUnreachable(baseUrl, code);
-            return { error: true, unreachable: true };
-        }
+        if (error instanceof ServerNotReady) return { error: true, notReady: true };
         console.error(error);
         return { error: true };
     }

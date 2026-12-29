@@ -206,6 +206,10 @@ export type Ui = {
     sessionMoved(user: User, session: string): Promise<void>;
     // Marks views `keys` dirty in every tab of the user, for state outside the store.
     changed(user: User, keys: string[]): void;
+    // `changed` for every user.
+    changedForAll(keys: string[]): void;
+    // Whether any user has a window open.
+    hasWindows(): boolean;
     // Marks dirty, in every window of the user, views currently being read and views whose last read depends on
     // `changes`.
     storeChanged(user: User, changes: unknown): void;
@@ -1117,6 +1121,13 @@ export function createUi(
         changed(user, keys) {
             markEverywhere(user, keys, null);
         },
+        changedForAll(keys) {
+            for (const window of windows) {
+                for (const tab of window.tabs) for (const key of keys) mark(window, tab, key);
+                schedule(window);
+            }
+        },
+        hasWindows: () => windows.size > 0,
         storeChanged(user, changes) {
             for (const window of windowsOf(user)) {
                 for (const shown of window.shown.values()) {

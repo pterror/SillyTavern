@@ -32,7 +32,7 @@ import { answerLogprobs } from '../../reply-logprobs.js';
 import { answerReply, isStoredReply, isUnstoredReply, persistAssistantReply, replyTextAsPageShows, unreadableReplyWarning } from '../../assistant-reply-persist.js';
 import { noteReplyReasoning, noteReplyText, StreamedChoices } from '../../reply-reasoning.js';
 import { anchorOf, isChatTurn, openReplyTurn, pendingReplyOf, textCompletionQuietInput } from '../../reply-turn.js';
-import { logBackendFailure } from '../../backend-unreachable.js';
+import { askAfresh, askServer, logBackendFailure } from '../../backend-asks.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStop, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
 import { learnChatTemplate, rememberChatTemplate, rememberServedModel } from '../../model-templates.js';
@@ -329,7 +329,7 @@ export async function textCompletionStatus(directories, connection) {
         setAdditionalHeadersByType(args.headers, backend.type, baseUrl, directories, backend.secretId);
 
         const apiType = backend.type;
-        const status = await fetchTextgenStatus(baseUrl, apiType, args);
+        const status = await fetchTextgenStatus(baseUrl, apiType, args, { always: true });
 
         if (!status.ok) {
             return response.sendStatus(400).reply;
@@ -379,7 +379,7 @@ export async function textCompletionProps(directories, connection) {
     if (apiType === TEXTGEN_TYPES.LLAMACPP && connection.model) {
         propsUrl += `?model=${encodeURIComponent(connection.model)}`;
     }
-    const propsReply = await fetchOutgoing(propsUrl, args);
+    const propsReply = await askServer(propsUrl, args, { server: baseUrl, always: true });
 
     if (!propsReply.ok) {
         return null;
@@ -467,6 +467,7 @@ export async function buildRawActionTextCompletionRequest(directories, {
  */
 export async function textgenTokenizer(directories, { request, backend, settingsContext, tokenizerOptions = {} }) {
     const tokenizerState = /** @type {import('../../tokenizer-resolve.js').TokenizerState} */ (tokenizerStateFor(directories, settingsContext, 'textgenerationwebui'));
+    askAfresh(backend.serverUrl);
     const llamaCppProps = createLlamaCppPropsCheck({ reuse: false });
     const resolvedTokenizer = await resolveTokenizer(tokenizerState, { directories, llamaCppProps });
     const identity = await tokenizerIdentity(resolvedTokenizer, { textgenApiType: backend.type, llamaCppProps: llamaCppProps.props });

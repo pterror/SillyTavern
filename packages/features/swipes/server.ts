@@ -59,6 +59,8 @@ export type Ports = {
             texts: string[],
             each: (index: number, count: number | null) => boolean,
         ): Promise<void>;
+        /** Another number once counts made before may be only estimates. */
+        recoveries(): number;
     };
     match(query: string, texts: string[]): (number[] | null)[];
     greeting(
@@ -130,6 +132,7 @@ function newOpenList(target: Target, tokenizer: TokenizerState | null): OpenList
         addsTo: null,
         tokenCounts: new Map(),
         textsBeingCounted: new Set(),
+        countedAt: 0,
         counting: null,
         nextCount: Promise.resolve(),
         tell: () => {},
@@ -158,6 +161,8 @@ type OpenList = {
     addsTo: string | null;
     tokenCounts: Map<string, number>;
     textsBeingCounted: Set<string>;
+    /** `Ports.counts.recoveries` that `tokenCounts` are of. */
+    countedAt: number;
     counting: Promise<void> | null;
     nextCount: Promise<void>;
     tell: () => void;
@@ -325,7 +330,9 @@ export function swipesFeature(ports: Ports) {
     const countMisses = async (context: ViewContext, openList: OpenList, texts: string[]) => {
         const tokenizer = openList.tokenizer;
         if (!tokenizer) return;
+        const { countedAt } = openList;
         await ports.counts.count(context, tokenizer, texts, (index, count) => {
+            if (openList.countedAt !== countedAt) return false;
             const text = texts[index];
             if (text !== undefined && typeof count === 'number') openList.tokenCounts.set(text, count);
             openList.tell();
@@ -351,6 +358,12 @@ export function swipesFeature(ports: Ports) {
             return;
         }
         await readRows(context, openList);
+        const recoveries = ports.counts.recoveries();
+        if (openList.countedAt !== recoveries) {
+            openList.countedAt = recoveries;
+            openList.tokenCounts.clear();
+            openList.textsBeingCounted.clear();
+        }
         const unknown = [...new Set(openList.items.map((item) => item.text))].filter(
             (text) => !openList.tokenCounts.has(text) && !openList.textsBeingCounted.has(text),
         );

@@ -18,6 +18,7 @@ import {
 import type { TextEdit, View } from '@st/kit';
 import { useCommands, useNotices, useTab } from '@st/page/app';
 import type { AppClient } from '@st/page/app';
+import { RECOVERIES_VIEW } from '@st/protocol';
 import { isText, text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import { sameValue } from '@st/protocol/voice';
@@ -274,9 +275,12 @@ function Editor(props: { character: string; ports: Ports; tags: TagsComponents }
         if (!result.ok) failed(text`Not saved: ${result.error as Data}`);
     };
 
+    const recoveryCount = client.view<number>(RECOVERIES_VIEW);
+    const recoveries = createMemo(() => recoveryCount() ?? 0);
     const counts = isNew
         ? NO_COUNTS
         : cardCounts(props.character, client, () => [
+              recoveries(),
               card()?.card?.name,
               ...TEXT_FIELDS.map((field) => card()?.card?.text[field]),
               greetings()

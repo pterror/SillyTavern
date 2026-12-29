@@ -33,6 +33,7 @@ import { useCommands, useTab } from '@st/page/app';
 import type { ActionResult } from '@st/page/app';
 import { heldEdit } from '@st/page/held-edit';
 import type { HeldEdit } from '@st/page/held-edit';
+import { RECOVERIES_VIEW } from '@st/protocol';
 import type { Payload } from '@st/protocol';
 import { levelText } from '@st/protocol/levels';
 import { text } from '@st/protocol/text';
@@ -444,8 +445,10 @@ function Editor(props: {
         ]),
     );
     const [tokens, setTokens] = createSignal<number | null>(null);
+    const recoveryCount = tab.client.view<number>(RECOVERIES_VIEW);
+    const recoveries = createMemo(() => recoveryCount() ?? 0);
     createEffect(
-        () => persona().description,
+        () => [persona().description, recoveries()],
         () => {
             let current = true;
             void props.countTokens().then((count) => {

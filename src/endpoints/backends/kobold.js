@@ -14,6 +14,7 @@ import { answerReply } from '../../assistant-reply-persist.js';
 import { anchorOf, isChatTurn, openReplyTurn, pendingReplyOf, textCompletionQuietInput } from '../../reply-turn.js';
 import { withGenerationStop } from '../../generation-stop.js';
 import { forwardAndPersistCompactStream } from './text-completions.js';
+import { askAfresh, isFailing } from '../../backend-asks.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
 import { statusReply } from '../../status-reply.js';
 
@@ -76,6 +77,7 @@ export async function buildRawActionKoboldRequest(directories, {
 export async function koboldTokenizer(directories, { request, settingsContext, isHorde = false, tokenizerOptions = {} }) {
     const url = koboldApiOf(connectionFor(directories, settingsContext));
     const tokenizerState = /** @type {import('../../tokenizer-resolve.js').TokenizerState} */ (tokenizerStateFor(directories, settingsContext, isHorde ? 'koboldhorde' : 'kobold'));
+    if (!isHorde) askAfresh(url);
     const koboldFlags = isHorde ? {} : await koboldFlagsFor(url);
     const resolvedTokenizer = await resolveTokenizer(tokenizerState, { directories });
     const identity = await tokenizerIdentity(resolvedTokenizer);
@@ -299,8 +301,8 @@ export async function koboldStatus(connection) {
     if (connection.type !== 'kobold' || connection.url === '') return response.sendStatus(400).reply;
     const api_server = koboldApiOf(connection).replace('localhost', '127.0.0.1');
 
-    const result = await fetchKoboldStatus(api_server);
-    rememberRemoteTokenization('kobold', undefined, api_server, koboldCanUseTokenization(result.koboldCppVersion));
+    const result = await fetchKoboldStatus(api_server, { always: true });
+    if (!isFailing(api_server)) rememberRemoteTokenization('kobold', undefined, api_server, koboldCanUseTokenization(result.koboldCppVersion));
     if (result.model !== 'no_connection') rememberKoboldFlags(api_server, koboldFlagsOf(result));
 
     return response.send(result).reply;

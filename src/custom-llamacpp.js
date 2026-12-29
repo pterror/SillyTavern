@@ -5,8 +5,7 @@ import { read } from '../packages/features/settings/setting.js';
 import { CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS } from './settings-model/settings.js';
 import { connectionSecret } from './endpoints/secrets.js';
 import { fetchTextgenStatus, knownModelName } from './backend-status.js';
-import { logBackendFailure } from './backend-unreachable.js';
-import { fetchOutgoing } from './outgoing-fetch.js';
+import { ServerNotReady, askServer, logBackendFailure } from './backend-asks.js';
 
 export const MAX_REMEMBERED_LLAMACPP_URLS = 100;
 
@@ -37,9 +36,9 @@ export function isLlamaCppProps(data) {
 export async function probeLlamaCpp(url, headers) {
     let reply;
     try {
-        reply = await fetchOutgoing(`${trimV1(url)}/props`, { method: 'GET', headers });
+        reply = await askServer(`${trimV1(url)}/props`, { method: 'GET', headers }, { server: url });
     } catch (error) {
-        console.debug(`llama.cpp detection at ${url} failed: ${error}`);
+        if (!(error instanceof ServerNotReady)) console.debug(`llama.cpp detection at ${url} failed: ${error}`);
         return undefined;
     }
     if (reply.status >= 500) {

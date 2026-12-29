@@ -10,7 +10,7 @@ import { llamaCppPropsModelName, textgenLlamaCppBackend } from './llamacpp-props
 import { TOKENIZER_NAMES, describeMapEntry, describeTokenizerId, localResolution, estimateResolution, resolveChatCompletionTokenizer, selectBackendResult, selectModelResult } from './tokenizer-map-resolution.js';
 import { findTokenizerSource } from './tokenizer-sources.js';
 import { loadRegistryTokenizer } from './tokenizer-loader.js';
-import { fetchOutgoing } from './outgoing-fetch.js';
+import { ServerNotReady, askServer } from './backend-asks.js';
 import { findUnpublishedTokenizer } from './tokenizer-api-names.js';
 
 export { tokenizers };
@@ -62,11 +62,11 @@ export { TOKENIZER_TYPE_KEYS };
 export class TokenizerFailure extends Error {
     /**
      * @param {string} message
-     * @param {boolean} [unreachable]
+     * @param {boolean} [isLogged]
      */
-    constructor(message, unreachable = false) {
+    constructor(message, isLogged = false) {
         super(message);
-        this.unreachable = unreachable;
+        this.isLogged = isLogged;
     }
 }
 
@@ -85,7 +85,7 @@ export async function encodeWithTokenizerType(tokenizerType, text, options = {})
         koboldBaseUrl,
         encodeLocal = encodeTextByLocalTokenizerType,
         encodeTextgenRemote = encodeViaTextgenAPI,
-        fetchImpl = fetchOutgoing,
+        fetchImpl = (url, init) => askServer(String(url), init ?? {}, { server: String(koboldBaseUrl ?? '') }),
     } = options;
 
     if (tokenizerType === tokenizers.NONE) {
@@ -108,7 +108,7 @@ export async function encodeWithTokenizerType(tokenizerType, text, options = {})
                 headers: { 'Content-Type': 'application/json' },
             });
         } catch (error) {
-            throw new TokenizerFailure(`The KoboldAI backend's tokenizer failed: ${error.message}`);
+            throw new TokenizerFailure(`The KoboldAI backend's tokenizer failed: ${error.message}`, error instanceof ServerNotReady);
         }
         if (!result.ok) {
             throw new TokenizerFailure(`The KoboldAI backend's tokenizer failed: ${result.status} ${result.statusText}`);
@@ -156,7 +156,7 @@ function remoteIds(result, apiType, options) {
     if (result && !('error' in result) && Array.isArray(result.ids) && typeof result.count === 'number') {
         return result.ids;
     }
-    throw new TokenizerFailure(`The ${apiType ?? 'text completion'} backend's tokenizer failed`, result?.unreachable === true);
+    throw new TokenizerFailure(`The ${apiType ?? 'text completion'} backend's tokenizer failed`, result?.notReady === true);
 }
 
 /**
@@ -438,7 +438,7 @@ export async function encodeWithTokenizer(resolved, text, options = {}) {
         if (tokenizerSlot) tokenizerSlot.tokenizer = resolved;
         return ids;
     } catch (error) {
-        if (!error?.unreachable) console.warn(`Tokenizer ${resolved.name} failed:`, error.message);
+        if (!error?.isLogged) console.warn(`Tokenizer ${resolved.name} failed:`, error.message);
     }
     const copyCanCount = !(options.promptStart && isLlamaCppTokenizer(resolved, options));
     if (resolved.kind === 'remote' && resolved.localCopy && copyCanCount) {

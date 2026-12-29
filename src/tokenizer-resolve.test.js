@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { testTmpdir } from '../tests/util/temp-run-root.js';
+import { askAfresh } from './backend-asks.js';
 import { TEXTGEN_TYPES } from './constants.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1370,7 +1371,7 @@ await check('chat completion, custom URL that is not llama.cpp -> the map (a 404
     }
 });
 
-await check('chat completion, custom URL: a server down or loading (refused, 503) is no answer, so the next resolution probes again and finds it once up', async () => {
+await check('chat completion, custom URL: a server down or loading (refused, 503) is no answer, so a later resolution probes again and finds it once up', async () => {
     customLlamaCpp.clearLlamaCppDetectionMemory?.();
     saveCustomHeaders('');
     const refused = await resolveTokenizer(customState('http://127.0.0.1:1'), { directories });
@@ -1382,6 +1383,8 @@ await check('chat completion, custom URL: a server down or loading (refused, 503
         const loading = await resolveTokenizer(customState(fake.url), { directories });
         assert.equal(loading.kind, 'local');
         fake.propsStatus = 200;
+        assert.equal((await resolveTokenizer(customState(fake.url), { directories })).kind, 'local', 'not probed again right after');
+        askAfresh(fake.url);
         const up = await resolveTokenizer(customState(fake.url), { directories });
         assert.equal(up.kind, 'remote');
         assert.equal(fake.requests.filter(r => r.path === '/props').length, 2, 'probed while loading and again once up');

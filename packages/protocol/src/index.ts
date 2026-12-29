@@ -8,6 +8,10 @@ export const REF = '\u0000ref';
 
 export const rootKey = (session: string, view: string): string => `${session} ${view}`;
 
+// A number, another one each time a model's server that failed is ready again: token counts a page asked for before can
+// be estimates.
+export const RECOVERIES_VIEW = 'texts.recoveries';
+
 // `s`: whole value; `a` is set when the new or the replaced value contains entities (set, not reconciled).
 // `r`: changed fields of a record.
 // `l`: list edits, each a count of ids kept (>= 0), a count dropped (< 0), or an array of inserted ids; ids after the

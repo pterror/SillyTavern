@@ -4,6 +4,7 @@
  */
 import { macroAuthorshipOf, scopedMacroSources } from './text-authorship.js';
 import { getEngine } from '../engine/load.js';
+import { allRecoveries } from './backend-asks.js';
 import { tabChat } from './chat-request.js';
 import { refusedFor } from './chat-refusals.js';
 import { tokenizerStateFor } from './connection-counts.js';
@@ -166,6 +167,7 @@ export const swipesPorts = {
     },
     hash: text => hashGreetingText(text),
     counts: {
+        recoveries: allRecoveries,
         async tokenizer(context) {
             const directories = directoriesOf(context);
             try {
