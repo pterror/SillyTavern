@@ -80,21 +80,30 @@ export function actionMenu(
     }));
 }
 
+/** Starts and ends selecting. */
+export function SelectToggle(props: { actions: RowActions; idPrefix: string }) {
+    const { t } = useUi();
+    const view = () => props.actions.state.view();
+    return (
+        <button
+            id={elementId(props.idPrefix, 'bulkEditButton')}
+            type="button"
+            class={['menu_button fa-solid fa-edit', { bulk_edit_overlay_active: view().selecting }]}
+            aria-label={t('Select characters')}
+            aria-pressed={view().selecting ? 'true' : 'false'}
+            disabled={props.actions.state.busy()}
+            onClick={() => props.actions.ports.mode(!view().selecting)}
+        />
+    );
+}
+
+/** What is there while selecting, and why what was done last failed. */
 export function BulkControls(props: { actions: RowActions; idPrefix: string }) {
     const { t } = useUi();
     const view = () => props.actions.state.view();
     const count = () => `${view().approximate ? '~' : ''}${view().count}`;
     return (
         <>
-            <button
-                id={elementId(props.idPrefix, 'bulkEditButton')}
-                type="button"
-                class={['menu_button fa-solid fa-edit', { bulk_edit_overlay_active: view().selecting }]}
-                aria-label={t('Select characters')}
-                aria-pressed={view().selecting ? 'true' : 'false'}
-                disabled={props.actions.state.busy()}
-                onClick={() => props.actions.ports.mode(!view().selecting)}
-            />
             <Show when={view().selecting}>
                 <span
                     id={elementId(props.idPrefix, 'bulkSelectedCount')}

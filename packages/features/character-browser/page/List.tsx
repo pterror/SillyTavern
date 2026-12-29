@@ -9,7 +9,7 @@ import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
 import { rowId } from '../protocol.ts';
 import type { ListTag } from '../protocol.ts';
-import { actionMenu, BulkControls, createCharacterActions } from './Actions.tsx';
+import { actionMenu, BulkControls, createCharacterActions, SelectToggle } from './Actions.tsx';
 import type { BulkAction, MenuRow, RowActions } from './Actions.tsx';
 import { BrowserPagination, BrowserRows, FolderLocation } from './Browser.tsx';
 import { BulkTags } from './BulkTags.tsx';
@@ -459,21 +459,24 @@ export function CharacterList(props: { ports: ListPorts }) {
                 </div>
             </div>
             <div class="characters-page-pagination">
-                <button
-                    type="button"
-                    class="menu_button fa-solid fa-table-cells-large"
-                    data-action="grid"
-                    title={t('Toggle character grid view')}
-                    aria-label={t('Toggle character grid view')}
-                    aria-pressed={isGrid() ? 'true' : 'false'}
-                    onClick={toggleGrid}
-                />
+                <div class="characters-page-pagination-main">
+                    <button
+                        type="button"
+                        class="menu_button fa-solid fa-table-cells-large"
+                        data-action="grid"
+                        title={t('Toggle character grid view')}
+                        aria-label={t('Toggle character grid view')}
+                        aria-pressed={isGrid() ? 'true' : 'false'}
+                        onClick={toggleGrid}
+                    />
+                    <SelectToggle actions={rowActions} idPrefix={idPrefix} />
+                    <div>
+                        <BrowserPagination browser={browser} ports={model.pages} idPrefix={idPrefix} />
+                    </div>
+                </div>
                 <span class="characters-page-bulk">
                     <BulkControls actions={rowActions} idPrefix={idPrefix} />
                 </span>
-                <div>
-                    <BrowserPagination browser={browser} ports={model.pages} idPrefix={idPrefix} />
-                </div>
             </div>
             <div
                 class={[
