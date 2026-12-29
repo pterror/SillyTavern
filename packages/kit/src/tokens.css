@@ -101,7 +101,7 @@
         --st-surface: var(--SmartThemeBlurTintColor);
         --st-raised: var(--SmartThemeBlurTintColor);
         --st-text: var(--SmartThemeBodyColor);
-        --st-muted: var(--SmartThemeEmColor);
+        --st-muted: color-mix(in oklab, var(--SmartThemeBodyColor) 65%, transparent);
         --st-accent: var(--SmartThemeQuoteColor);
         --st-danger: var(--danger-color);
         --st-warning: var(--golden);

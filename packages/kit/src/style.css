@@ -1482,9 +1482,8 @@
         font-style: italic;
     }
 
-    /* Fainter by opacity, not by a theme color: a theme's muted color may be as bright as its text, or brighter. */
     [data-kit='tabs'] > [data-part='tabs'] > [role='tablist'] > [role='tab']:not([aria-selected='true']) [data-empty] {
-        opacity: 0.5;
+        color: var(--st-muted);
     }
 
     [data-kit='tabs'] > [data-part='tabs'] > [role='tablist'] [data-part='pinned'] {

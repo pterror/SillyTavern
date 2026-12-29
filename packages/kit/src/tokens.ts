@@ -48,7 +48,9 @@ export const MUTED = token('muted', {
     initial: 'rgb(145 145 145)',
     label: text`Secondary text`,
     group: 'colors',
-    legacy: 'var(--SmartThemeEmColor)',
+    // The text color, fainter. The old theme has no color for this: its italics color is for emphasis in messages and
+    // may be brighter than the text.
+    legacy: 'color-mix(in oklab, var(--SmartThemeBodyColor) 65%, transparent)',
 });
 export const ACCENT = token('accent', {
     syntax: '<color>',
