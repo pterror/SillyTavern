@@ -1,4 +1,4 @@
-import { For, Show, onSettled } from 'solid-js';
+import { For, Show, createSignal, onSettled } from 'solid-js';
 import { useUi } from '@st/page/context';
 import { InlineTags } from '@st/page/tags';
 import { Name } from '@st/page/name';
@@ -127,6 +127,8 @@ function BrowserRow(props: { row: Row; actions: RowActions }) {
         else if (isCharacter()) toggle(shift);
     };
     const held = (event: MouseEvent | KeyboardEvent) => event.ctrlKey || event.altKey || event.metaKey;
+    // While the menu that is open is this row's: it is drawn as a row pointed at is.
+    const [hasMenu, setHasMenu] = createSignal(false);
     const openMenu = (event: MouseEvent) => {
         if (!isCharacter() || props.row.damaged) return;
         event.preventDefault();
@@ -135,10 +137,16 @@ function BrowserRow(props: { row: Row; actions: RowActions }) {
         // As in a file manager: on a row of what is selected the menu is about all of that, else about the row alone.
         // Opening it selects nothing.
         const { count, approximate } = state().view();
-        const character = props.row.entity;
-        if (!selected()) props.actions.menu(pointAt(event), { character, alone: true });
-        else if (count === 1 && !approximate) props.actions.menu(pointAt(event), { character, alone: false });
-        else props.actions.menu(pointAt(event));
+        if (selected() && (count !== 1 || approximate)) {
+            props.actions.menu(pointAt(event));
+            return;
+        }
+        setHasMenu(true);
+        props.actions.menu(pointAt(event), {
+            character: props.row.entity,
+            alone: !selected(),
+            closed: () => void setHasMenu(false),
+        });
     };
     return (
         <div
@@ -149,6 +157,7 @@ function BrowserRow(props: { row: Row; actions: RowActions }) {
                     bogus_folder_select: !isCharacter(),
                     is_fav: props.row.favorite,
                     character_selected: selected(),
+                    menu_open: hasMenu(),
                     disabled: choosing() && (!isCharacter() || props.row.damaged),
                 },
             ]}

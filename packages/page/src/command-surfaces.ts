@@ -165,6 +165,16 @@ export function commandSurfaces({ commands, focusActions, t, found = () => [] }:
         },
         strings,
     });
+    // What `openMenu` was given to call once the menu it opened has closed.
+    let whenClosed: (() => void) | null = null;
+    const tellClosed = () => {
+        const tell = whenClosed;
+        whenClosed = null;
+        tell?.();
+    };
+    const stopClosed = menu.open.watch(() => {
+        if (!menu.open.get()) tellClosed();
+    });
     const stopSurfaceKeys = [
         keybinds(commandPalette.keys, { target: commandPalette.field }),
         keybinds(menu.keys, { target: menuElement }),
@@ -241,10 +251,21 @@ export function commandSurfaces({ commands, focusActions, t, found = () => [] }:
          * placeholder names the key that opens the palette.
          */
         paletteField: commandPalette.field,
-        /** Opens below `anchor`; does nothing if `list` is empty */
-        openMenu: (anchor: Anchor, list: readonly Command[], starts: ReadonlySet<string> = new Set()) => {
+        /**
+         * Opens below `anchor`; does nothing if `list` is empty. `closed` is called once, when the menu has closed or
+         * didn't open.
+         */
+        openMenu: (
+            anchor: Anchor,
+            list: readonly Command[],
+            starts: ReadonlySet<string> = new Set(),
+            closed?: () => void,
+        ) => {
+            tellClosed();
             groupStarts = new Set(starts);
             menu.openAt(anchor, list);
+            if (menu.open.get()) whenClosed = closed ?? null;
+            else closed?.();
         },
         menuOpen: () => menu.open.get(),
         /** Opens menu `name` below `anchor` with its available commands (`Command.menus`) */
@@ -263,6 +284,7 @@ export function commandSurfaces({ commands, focusActions, t, found = () => [] }:
             for (const stopKeys of stopSurfaceKeys) stopKeys();
             stopCommands();
             stopHint();
+            stopClosed();
             stopClose();
             stopTrigger();
             stopSheet();

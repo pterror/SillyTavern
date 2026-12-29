@@ -43,8 +43,8 @@ export function createCharacterActions(view: () => ActionView) {
 
 export type CharacterActions = ReturnType<typeof createCharacterActions>;
 // Row the context menu opened on, by its character's id. `alone`: what the list does to what is selected, the menu
-// does to this one alone.
-export type MenuRow = { character: string; alone: boolean };
+// does to this one alone. `closed` is to be called once, when the menu has closed or didn't open.
+export type MenuRow = { character: string; alone: boolean; closed(): void };
 export type RowActions = { state: CharacterActions; ports: ActionPorts; menu(anchor: Anchor, row?: MenuRow): void };
 
 const BULK_ACTIONS: readonly { id: BulkAction; label: string }[] = [

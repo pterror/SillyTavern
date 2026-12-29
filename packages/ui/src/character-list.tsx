@@ -25,7 +25,13 @@ export function characterLists(options: {
     notices: AppNotices;
     t: (text: Text | string) => string;
     ask: <A>(draw: (answer: (value: A) => void) => View) => Promise<A>;
-    openMenu: (anchor: Anchor, commands: readonly Command[], separated: ReadonlySet<string>) => void;
+    /** `closed` is called once, when the menu has closed or didn't open. */
+    openMenu: (
+        anchor: Anchor,
+        commands: readonly Command[],
+        separated: ReadonlySet<string>,
+        closed?: () => void,
+    ) => void;
     animated: () => boolean;
     heldOpen: (event: Event | undefined) => boolean;
     // These two resolve to why it failed, or null.
@@ -123,6 +129,7 @@ export function characterLists(options: {
                             anchor,
                             [...(row ? rowCommands(row) : []), ...bulk],
                             new Set(first ? [first.id] : []),
+                            row?.closed,
                         );
                     },
                     create: (event) => void options.create({ permanent: heldOpen(event) }).then(failed),
