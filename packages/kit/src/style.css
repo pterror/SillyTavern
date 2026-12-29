@@ -1745,8 +1745,12 @@
         pointer-events: auto;
     }
 
-    [data-kit='edit'][data-open] > [data-part='row'] > [data-part='end'] {
+    [data-kit='edit'][data-open]:not([data-end-stays]) > [data-part='row'] > [data-part='end'] {
         visibility: hidden;
+    }
+
+    [data-kit='edit'][data-open][data-end-stays] > [data-part='row'] > [data-part='end'] {
+        pointer-events: auto;
     }
 
     /* The grid scrolls itself and draws only the rows in view, which interact places absolutely within it; its height

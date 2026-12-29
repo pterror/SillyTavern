@@ -735,6 +735,8 @@ export type EditProps = Children & {
     row?: Child;
     rowMore?: Child;
     rowEnd?: Child;
+    /** `rowEnd` is seen and used while the text is edited too: for a text that is only ever edited. */
+    rowEndStays?: boolean | undefined;
 };
 /**
  * Which undoable part holds focus, from `undoScopes()`: the part of the innermost `UndoScope` given it as `of` that

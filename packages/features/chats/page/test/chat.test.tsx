@@ -2,7 +2,7 @@ import { render } from '@solidjs/web';
 import { createSignal, flush } from 'solid-js';
 import { text } from '@st/protocol/text';
 import { toElement, viewOf } from '@st/kit/host';
-import { byRole, nameOf, press, reach, theOne } from '@st/kit/testing';
+import { byRole, nameOf, press, reach, theOne, type } from '@st/kit/testing';
 import type { ActionResult } from '@st/page/app';
 import type { Client } from '@st/page/client';
 import { TabProvider } from '@st/page/context';
@@ -10,9 +10,10 @@ import { data } from '@st/protocol/test-data';
 import { afterEach, expect, test, vi } from 'vite-plus/test';
 import { BOX_VIEW, CHANGES_VIEW, EDITS_VIEW } from '../../protocol.ts';
 import type { BoxView, Change, ChangesView, EditsView, KeptMessage, MessagesView } from '../../protocol.ts';
-import { CHAT_ACTIONS, Chat } from '../index.ts';
+import { CHAT_ACTIONS, Chat, runByKey } from '../index.ts';
 import type { ChatPage, ChatPorts, RunningReply } from '../index.ts';
 import { PLACED } from '../actions.ts';
+import { WRITING_FIRST } from '../written.ts';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -61,9 +62,11 @@ function mount(
         /** Whether what is edited still is a card's greeting. */
         isOfCard?: boolean;
         typed?: string;
+        /** What adding a version answers. */
+        added?: { message: string; same?: true };
     } = {},
 ) {
-    const [shown] = createSignal(line);
+    const [shown, setLine] = createSignal(line);
     const views: Record<string, () => unknown> = {
         [BOX_VIEW]: () =>
             ({
@@ -91,6 +94,7 @@ function mount(
         const others = options.others ?? 0;
         if (options.isOfCard === true && type === 'messages.finishEdit' && !('card' in (payload as object)))
             return { ok: true, outcome: { others: 0, done: false, greeting: true } };
+        if (type === 'messages.addSwipe') return { ok: true, outcome: options.added ?? { message: 'new' } };
         if (type === 'chats.deleteBookmark')
             return { ok: true, outcome: { message: 'b', name: 'The gate', follow: true } };
         if (others > 0 && !('how' in (payload as object))) return { ok: true, outcome: { others, done: false } };
@@ -166,7 +170,7 @@ function mount(
         host.remove();
     });
     const article = (at: number) => byRole(host, 'article').at(at)!;
-    return { host, did, article, page: () => page! };
+    return { host, did, article, setLine, page: () => page! };
 }
 
 const use = (root: ParentNode, button: string) => {
@@ -197,7 +201,7 @@ test('shows the messages in order, with what can be done at each', () => {
     expect(byRole(host, 'article')).toHaveLength(3);
     expect(article(0).textContent).toContain('Mira');
     expect(article(1).textContent).toContain('Ana');
-    expect(buttons(article(1))).toEqual(['Edit', 'Copy', 'Bookmark', 'Delete this message', 'More']);
+    expect(buttons(article(1))).toEqual(['Edit', 'Copy', 'Bookmark', 'Delete this message', 'More', 'Swipe right']);
     expect(buttons(article(2))).toEqual([
         'Edit',
         'Copy',
@@ -241,10 +245,111 @@ test('another version is shown by its button, and written after the last one', a
 });
 
 test('another version of an earlier reply is written at that reply, which is not regenerated or continued', async () => {
-    const { did, article } = mount(LINE);
-    expect(buttons(article(0))).toEqual(['Edit', 'Copy', 'Bookmark', 'Delete this message', 'More', 'Swipe right']);
+    const { did, article } = mount({
+        ...LINE,
+        at: 'd',
+        end: [...LINE.end, message('d', 'And then?', { role: 'user', speaker: 'nobody', name: data('Ana') })],
+        notes: { blocks: [], end: { tokens: [3, 4, null, 2] } },
+    });
+    expect(buttons(article(2))).toEqual([
+        'Edit',
+        'Copy',
+        'Bookmark',
+        'Delete this message',
+        'More',
+        'Swipe left',
+        '2 of 2',
+        'Swipe right',
+    ]);
+    use(article(2), 'Swipe right');
+    await vi.waitFor(() => expect(did).toContainEqual(['start', { type: 'swipe', history: '1', at: 'c' }]));
+});
+
+const written = (root: ParentNode) => theOne(root, 'textbox', 'New message');
+
+test('past the last version of a message of the user’s, the next one is written in its place', async () => {
+    const { host, did, article, page } = mount(LINE);
+    use(article(1), 'Swipe right');
+    expect(byRole(host, 'article')).toHaveLength(2);
+    expect(article(1).textContent).toContain('Ana');
+    expect(article(1).textContent).toContain('2 of 2');
+    expect(buttons(article(1))).toEqual(['Done', 'Cancel', 'Swipe left']);
+    expect(page().where()).toEqual({ history: '1', at: 'a' });
+    await expect(page().send()).rejects.toBe(WRITING_FIRST);
+    expect(did).toEqual([]);
+
+    type(written(article(1)), 'Instead.');
+    use(article(1), 'Done');
+    await vi.waitFor(() => expect(did.at(-1)).toEqual(['start', { type: 'normal', history: '1', at: 'new' }]));
+    expect(did[0]).toEqual([
+        'messages.addSwipe',
+        { history: '1', beside: { message: 'b' }, message: { as: 'user', text: 'Instead.' } },
+    ]);
+    expect(byRole(host, 'article')).toHaveLength(3);
+});
+
+test('a version being written is left by Done with nothing typed, Cancel, and Swipe left', async () => {
+    for (const leave of ['Done', 'Cancel', 'Swipe left']) {
+        const { host, did, article } = mount(LINE);
+        use(article(1), 'Swipe right');
+        expect(byRole(host, 'article'), leave).toHaveLength(2);
+        use(article(1), leave);
+        // oxlint-disable-next-line no-await-in-loop -- one page after another
+        await vi.waitFor(() => expect(byRole(host, 'article'), leave).toHaveLength(3));
+        expect(did, leave).toEqual([]);
+    }
+});
+
+test('the next version of the first message is written too, as its speaker’s, and gets no reply', async () => {
+    const { host, did, article } = mount(LINE);
     use(article(0), 'Swipe right');
-    await vi.waitFor(() => expect(did).toContainEqual(['start', { type: 'swipe', history: '1', at: 'a' }]));
+    expect(byRole(host, 'article')).toHaveLength(1);
+    expect(article(0).textContent).toContain('Mira');
+    type(written(article(0)), 'Good evening.');
+    use(article(0), 'Done');
+    await vi.waitFor(() => expect(byRole(host, 'article')).toHaveLength(3));
+    expect(did).toEqual([
+        [
+            'messages.addSwipe',
+            {
+                history: '1',
+                beside: { message: 'a' },
+                message: { as: 'character', text: 'Good evening.', speaker: '7' },
+            },
+        ],
+    ]);
+});
+
+test('a version written with the words of another is that one, shown with its line, and gets no reply', async () => {
+    const { did, article } = mount(LINE, { added: { message: 'other', same: true } });
+    use(article(1), 'Swipe right');
+    type(written(article(1)), 'What now?');
+    use(article(1), 'Done');
+    await vi.waitFor(() => expect(did.at(-1)).toEqual(['messages.show', { history: '1', to: { message: 'other' } }]));
+    expect(did.map(([did]) => did)).toEqual(['messages.addSwipe', 'messages.show']);
+});
+
+test('what was typed for a message that leaves the line goes to the text box', async () => {
+    const { host, did, article, setLine } = mount(LINE);
+    use(article(1), 'Swipe right');
+    type(written(article(1)), 'Kept.');
+    setLine({ ...LINE, at: 'a', end: LINE.end.slice(0, 1), notes: { blocks: [], end: { tokens: [3] } } });
+    flush();
+    await vi.waitFor(() => expect(did.map(([, sent]) => (sent as { text?: string }).text)).toContain('Kept.'));
+    expect(byRole(host, 'textbox', 'New message')).toHaveLength(0);
+    expect(byRole(host, 'article')).toHaveLength(1);
+    expect(host.textContent).toContain('What you typed is in the text box.');
+});
+
+test('a key held down goes through the versions and does not begin writing one', () => {
+    const { host, page } = mount({ ...LINE, at: 'b', end: LINE.end.slice(0, 2) });
+    const swipe = CHAT_ACTIONS.find(({ id }) => id === 'chat.swipeRight')!;
+    expect(runByKey(page(), swipe, 'page', true)).toBe(true);
+    flush();
+    expect(byRole(host, 'textbox', 'New message')).toHaveLength(0);
+    expect(runByKey(page(), swipe, 'page')).toBe(true);
+    flush();
+    expect(byRole(host, 'textbox', 'New message')).toHaveLength(1);
 });
 
 test('a message above the newest shows which of its versions it is, and hides its buttons until pointed at', () => {
@@ -316,7 +421,14 @@ test('a message’s row shows whether it has a bookmark, and sets or removes it,
     const icon = (at: number, name: string) =>
         theOne(article(at), 'button', name).querySelector('[data-icon]')?.getAttribute('data-icon');
     expect([icon(0, 'Bookmark'), icon(1, 'Remove Bookmark')]).toEqual(['bookmark-empty', 'bookmark']);
-    expect(buttons(article(1))).toEqual(['Edit', 'Copy', 'Remove Bookmark', 'Delete this message', 'More']);
+    expect(buttons(article(1))).toEqual([
+        'Edit',
+        'Copy',
+        'Remove Bookmark',
+        'Delete this message',
+        'More',
+        'Swipe right',
+    ]);
     expect(article(1).textContent).toContain('Bookmark: The gate');
 
     use(article(0), 'Bookmark');

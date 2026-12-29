@@ -261,6 +261,7 @@ export function Edit(props: EditProps): JSX.Element {
             data-line={props.line === true ? '' : undefined}
             data-row={hasRow ? '' : undefined}
             data-open={props.of.isOpen() ? '' : undefined}
+            data-end-stays={props.rowEndStays === true ? '' : undefined}
         >
             <div data-part="text" onFocusIn={() => props.of.begin()} onInput={uncover}>
                 {drawChild(props.children)}
@@ -275,7 +276,7 @@ export function Edit(props: EditProps): JSX.Element {
                             {drawChild(props.rowMore)}
                         </span>
                     </Show>
-                    <span data-part="end" inert={props.of.isOpen()}>
+                    <span data-part="end" inert={props.of.isOpen() && props.rowEndStays !== true}>
                         {drawChild(props.rowEnd)}
                     </span>
                 </div>

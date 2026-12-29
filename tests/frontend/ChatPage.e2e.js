@@ -92,6 +92,60 @@ test('a message is sent and answered; the reply is written again, swiped and con
     await expect(messages).toHaveCount(3);
 });
 
+test('past the last version of a message of the user’s or of the first message, the next one is written in its place', async ({ page }) => {
+    const { messages, last, box } = chatOf(page);
+    /** @param {Locator} message */
+    const written = message => message.getByRole('textbox', { name: 'New message', exact: true });
+    const asked = () => mock.log.filter(({ url }) => url.startsWith('/completion')).length;
+    await send(page, 'Hello.');
+    await expect(last).toContainText('Mock reply 1.');
+    const mine = messages.nth(1);
+
+    // Only the page has it: leaving it is back at the line as it was.
+    await use(mine, 'Swipe right');
+    await expect(written(mine)).toBeFocused();
+    await expect(messages).toHaveCount(2);
+    await expect(mine).toContainText('2 of 2');
+    await use(mine, 'Swipe left');
+    await expect(messages).toHaveCount(3);
+    await expect(mine).toContainText('Hello.');
+    await use(mine, 'Swipe right');
+    await use(mine, 'Done');
+    await expect(messages).toHaveCount(3);
+
+    // Nothing is sent from the text box under it.
+    await use(mine, 'Swipe right');
+    await page.keyboard.type('Good day.');
+    await send(page, 'Elsewhere.');
+    await expect(page.getByText('Press Done to send the new message, or cancel it, first.')).toBeVisible();
+    await expect(box).toHaveText('Elsewhere.');
+    await expect(messages).toHaveCount(2);
+    expect(asked()).toBe(1);
+
+    await use(mine, 'Done');
+    await expect(last).toContainText('Mock reply 2.');
+    await expect(messages).toHaveCount(3);
+    await expect(mine).toContainText('Good day.');
+    await expect(mine).toContainText('2 of 2');
+    await use(mine, 'Swipe left');
+    await expect(last).toContainText('Mock reply 1.');
+    await expect(mine).toContainText('Hello.');
+
+    // The first message gets no reply.
+    const greeting = messages.first();
+    await use(greeting, 'Swipe right');
+    await expect(messages).toHaveCount(1);
+    await page.keyboard.type('Mira is late.');
+    await use(greeting, 'Done');
+    await expect(written(greeting)).toBeHidden();
+    await expect(greeting).toContainText('Mira is late.');
+    await expect(greeting).toContainText('2 of 2');
+    await use(greeting, 'Swipe left');
+    await expect(messages).toHaveCount(3);
+    await expect(greeting).toContainText(GREETING);
+    expect(asked()).toBe(2);
+});
+
 test('a reply shows as it is written and can be stopped, keeping what there is', async ({ page }) => {
     const { last, stop, messages } = chatOf(page);
     next = LONG;

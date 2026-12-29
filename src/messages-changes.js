@@ -126,7 +126,7 @@ export async function addSwipe(chat, { beside, message }) {
     const [after] = of.parent === null ? [null] : await chats.externalIds([of.parent]);
     const content = storedForm(await contentOf(chat, message, of.parent));
     const added = await chats.appendMessages({ tree, after, contents: [content], actor: session.actor(), writer: await chat.writer(), passesOver: 'message' in beside ? [beside.message] : [] });
-    return added.ok ? { outcome: { message: added.node_ids[0] } } : refusedFor(added.reason);
+    return added.ok ? { outcome: { message: added.node_ids[0], ...(added.same?.length ? { same: true } : {}) } } : refusedFor(added.reason);
 }
 
 /**

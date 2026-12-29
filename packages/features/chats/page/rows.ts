@@ -11,7 +11,15 @@ export type Row = {
     readonly reply: RunningReply | null;
     /** A message of the user's that isn't stored yet. */
     readonly sending: Data | null;
+    /** The version the user writes here, with nothing else at the place. */
+    readonly writing: Written | null;
 };
+
+/**
+ * Another version of `beside` that the user writes in its place: it is stored, beside the others, once it is done.
+ * Until then only this page has it, and its line ends there.
+ */
+export type Written = { readonly beside: Message };
 
 /** A message of the user's that isn't stored yet. `isUnderReply`: it goes below the reply at the end, not above. */
 export type Unstored = { readonly text: Data; readonly isUnderReply: boolean };
@@ -23,6 +31,8 @@ export type Shown = {
     replies: readonly RunningReply[];
     /** The first sent first. */
     sending: readonly Unstored[];
+    /** At the end, under `messages`. */
+    writing?: Written | null;
 };
 
 /** Whether a row shows the reply's own text: it is being written, or was and couldn't be stored. */
@@ -101,15 +111,17 @@ function placesOf(
     const first = Math.min(end, ...at.keys());
     const start = Math.min(from(first), first);
     const places: Place[] = [];
-    for (let i = start; i < end; i++) places.push({ message: messages[i]!, reply: at.get(i) ?? null, sending: null });
+    const none = { reply: null, sending: null, writing: null };
+    for (let i = start; i < end; i++) places.push({ ...none, message: messages[i]!, reply: at.get(i) ?? null });
     const pushSending = (isUnderReply: boolean) => {
         for (const each of sending)
-            if (each.isUnderReply === isUnderReply) places.push({ message: null, reply: null, sending: each.text });
+            if (each.isUnderReply === isUnderReply) places.push({ ...none, message: null, sending: each.text });
     };
     pushSending(false);
-    if (replacing) places.push({ message: messages[replacing.above] ?? null, reply: replacing.reply, sending: null });
-    else for (const { reply, isUnder } of placed) if (isUnder) places.push({ message: null, reply, sending: null });
+    if (replacing) places.push({ ...none, message: messages[replacing.above] ?? null, reply: replacing.reply });
+    else for (const { reply, isUnder } of placed) if (isUnder) places.push({ ...none, message: null, reply });
     pushSending(true);
+    if (shown.writing != null) places.push({ ...none, message: null, writing: shown.writing });
     return { places, from: start, first };
 }
 
@@ -178,7 +190,11 @@ export function rowMaker(): (shown: Shown) => Row[] {
             if (id !== null && below !== undefined && !byAbove.has(id)) byAbove.set(id, below);
             above = id ?? unstored;
             const was = wereByKey.get(key);
-            const isSame = was?.message === place.message && was.reply === place.reply && was.sending === place.sending;
+            const isSame =
+                was?.message === place.message &&
+                was.reply === place.reply &&
+                was.sending === place.sending &&
+                was.writing === place.writing;
             const row = isSame ? was : { ...place, key };
             indexOfKey.set(key, next.length);
             next.push(row);

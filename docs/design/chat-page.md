@@ -36,6 +36,16 @@ loaded: old code for replies, groups and extensions works on it.
   where the line ended; the new message stays beside the old one, as a swipe of it.
 - What is typed is kept on the server until then, so it survives a reload: a message with such a draft shows its editor,
   on other devices too, and nothing speaks of drafts. A plain edit is in place.
+- Past the last version of a message of the user's, or of the line's first message that somebody says, Swipe right
+  begins the next one, which the user writes in its place (`written.ts`): an empty editor as the speaker of the message
+  it is beside, counted as one more than there are, and nothing under it. Only the page has it, and the tab's line
+  stays where it is: Cancel, Swipe left, Done with nothing typed, or going on elsewhere with nothing typed is back at
+  the line as it was, and a reload loses it. Done stores it beside the others (`messages.addSwipe`), where the line
+  then ends, and asks for the reply to it, unless it is the first message. The same words as another version are that
+  version, shown with its line, and nothing more is asked for. While it is open the line shown ends above it: nothing
+  is sent from the text box, which says so, and what is changed "from here" is changed there. It has no Save to New
+  Branch: there is nothing to branch from, and Done already puts it beside the others. A key held down goes through
+  the versions and doesn't begin one. A first message that nobody says (a narrator's, a comment) has no such version.
 - Any character can join or leave at any point; nothing is made for groups.
 - An open chat loads whole, newest messages first, and is kept on the device.
 - Several chats can be open in tabs. Selecting messages highlights the lorebook entries they brought up.
@@ -165,7 +175,7 @@ message and at the text box are lists of command ids, held in one place, so choo
 | `chat.send` | sends the unsent text and asks for a reply; without text, asks for a reply |
 | `chat.stop` | stops the replies in this line |
 | `chat.regenerate`, `chat.continue` | another reply in place of the last one; more of the last one |
-| `chat.swipeLeft`, `chat.swipeRight` | moves between the versions at that place; past the last one of a reply, asks for another, at any reply: the line then ends at the new one, and the old one keeps what follows it |
+| `chat.swipeLeft`, `chat.swipeRight` | moves between the versions at that place; past the last one of a reply, asks for another, at any reply: the line then ends at the new one, and the old one keeps what follows it; past the last one of a message of the user's or of the first message, the user writes the next (above) |
 | `message.edit`, `message.acceptEdit`, `message.dropEdit` | starts an edit; is done with it; cancels it |
 | `chat.undo` | does what the Undo shown offers |
 | `message.delete`, `message.deleteOne` | cuts one message out, with Undo; the first is its name at the end of the line, where nothing follows |

@@ -1011,3 +1011,39 @@ test('a greeting of the card is shown by the message that stands for it, with it
     await bobs.act('chats.start', only(bob));
     await assert.rejects(bobs.act('messages.useGreeting', { history: bobs.history, greeting }), /can’t show this greeting/, 'another character’s history');
 });
+
+test('a version written beside a message or a first message is the last of them, and is shown', async () => {
+    const wyn = await character('Wyn', ['Wyn here.', 'Wyn again.']);
+    const t = tab();
+    await t.act('chats.start', only(wyn));
+    const { history } = t;
+    const first = async () => {
+        const [{ message, greeting, text, index, count, speaker, role }] = (await t.line()).messages.slice(-1);
+        return { message, greeting, text, index, count, speaker, role };
+    };
+    const card = await first();
+    assert.deepEqual([card.text, card.index, card.count, card.message], ['Wyn here.', 0, 2, null]);
+
+    const written = { as: 'character', speaker: wyn, text: 'Wyn, written.' };
+    const added = await t.act('messages.addSwipe', { history, beside: { greeting: card.greeting }, message: written });
+    assert.equal(added.same, undefined);
+    const own = await first();
+    assert.deepEqual([own.text, own.index, own.count, own.message, own.speaker, own.role], ['Wyn, written.', 2, 3, added.message, wyn, 'assistant']);
+    assert.deepEqual(await t.texts(), ['Wyn, written.']);
+
+    await t.act('messages.show', { history, to: { message: added.message }, side: 'before' });
+    assert.deepEqual(await t.texts(), ['Wyn again.']);
+    const again = await t.act('messages.addSwipe', { history, beside: { greeting: (await first()).greeting }, message: written });
+    assert.deepEqual([again.message, again.same], [added.message, true]);
+    assert.deepEqual(await t.texts(), ['Wyn, written.']);
+
+    const { messages: [said, reply] } = await t.act('messages.add', { history, after: added.message, messages: [{ text: 'Hi.' }, { as: 'character', speaker: wyn, text: 'Well.' }] });
+    const other = await t.act('messages.addSwipe', { history, beside: { message: said }, message: { text: 'Hello.' } });
+    assert.equal(other.same, undefined);
+    assert.deepEqual(await t.texts(), ['Wyn, written.', 'Hello.']);
+    const [{ index, count, role }] = (await t.line()).messages;
+    assert.deepEqual([index, count, role], [1, 2, 'user']);
+    await t.act('messages.show', { history, to: { message: other.message }, side: 'before' });
+    assert.deepEqual(await t.texts(), ['Wyn, written.', 'Hi.', 'Well.']);
+    assert.equal(typeof reply, 'string');
+});

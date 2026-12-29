@@ -47,6 +47,8 @@ export type ChatAction = {
      * of them on every change.
      */
     readonly waits?: (page: ChatPage, row: Row | null) => boolean;
+    /** Whether its key, held down, doesn't do it again: for what the key before it in the same press led up to. */
+    readonly once?: (page: ChatPage, row: Row | null) => boolean;
     /** Rejects with a Text saying why it wasn't done. */
     readonly run: (page: ChatPage, row: Row | null) => PromiseLike<unknown> | void;
     /** In place of `run` where something comes after the command; without it, the command takes nothing. */
@@ -67,6 +69,18 @@ const show = (page: ChatPage, message: Message, side: 'before' | 'after') =>
 
 /** A reply that nothing is being written at, wherever it is in the line. */
 const isIdleReplyAnywhere = (row: Row | null) => row?.message?.role === 'assistant' && !isTextShown(row.reply);
+
+const isPastLast = ({ index, count }: Message) => index >= count - 1;
+
+/**
+ * Whether the next version of the row's message is the user's to write: past the last one of a message of theirs, or of
+ * the line's first message that somebody says. Of any other reply the model writes it.
+ */
+const isNextWritten = (page: ChatPage, row: Row | null) => {
+    const message = row?.message ?? null;
+    if (message === null || row!.reply !== null || !isPastLast(message)) return false;
+    return message.role === 'user' || (message.role === 'assistant' && page.isFirst(row!.key));
+};
 
 const isIdleReply = (page: ChatPage, row: Row | null) =>
     row !== null && page.isNewest(row.key) && isIdleReplyAnywhere(row);
@@ -308,8 +322,10 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         icon: 'previous',
         keys: ['ArrowLeft'],
         keysIn: isInEmptyBox,
-        applies: (_page, row) => row?.message != null && row.reply?.error !== null && row.message.count > 1,
-        run: (page, row) => show(page, row!.message!, 'before'),
+        applies: (_page, row) =>
+            row?.writing != null || (row?.message != null && row.reply?.error !== null && row.message.count > 1),
+        // From a version being written, back to the one it is beside, where the tab's line still is.
+        run: (page, row) => (row!.writing !== null ? page.written.cancel() : show(page, row!.message!, 'before')),
     },
     {
         id: 'chat.swipeRight',
@@ -319,17 +335,22 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         keys: ['ArrowRight'],
         keysIn: isInEmptyBox,
         commands: ['swipe'],
-        applies: (_page, row) =>
-            row?.message != null && (row.message.index < row.message.count - 1 || isIdleReplyAnywhere(row)),
-        // Past the last version it asks for another one.
-        waits: (page, row) => row?.message != null && row.message.index >= row.message.count - 1 && !page.canAskAgain(),
+        applies: (page, row) =>
+            row?.message != null && (!isPastLast(row.message) || isIdleReplyAnywhere(row) || isNextWritten(page, row)),
+        // Past the last version of a reply it asks for another one.
+        waits: (page, row) =>
+            row?.message != null && isPastLast(row.message) && !isNextWritten(page, row) && !page.canAskAgain(),
+        once: isNextWritten,
         run: (page, row) => {
             const message = row!.message!;
+            if (!isPastLast(message)) return show(page, message, 'after');
+            if (isNextWritten(page, row)) {
+                page.written.begin(message);
+                return;
+            }
             // Another version of an earlier reply stands beside it, and the line ends there; the old one keeps what
             // follows it.
-            return message.index < message.count - 1
-                ? show(page, message, 'after')
-                : done(page.ask({ type: 'swipe' }, message));
+            return done(page.ask({ type: 'swipe' }, message));
         },
     },
     {
@@ -732,11 +753,14 @@ export function runHere(page: ChatPage, action: ChatAction): void {
     page.attempt(row?.key ?? null, () => action.run(page, row));
 }
 
-/** Runs `action` for its key with the keyboard at `place`; false when the key isn't the action's there. */
-export function runByKey(page: ChatPage, action: ChatAction, place: Place): boolean {
+/**
+ * Runs `action` for its key with the keyboard at `place`; false when the key isn't the action's there. `isHeld`: the
+ * key is held down since an earlier press of it.
+ */
+export function runByKey(page: ChatPage, action: ChatAction, place: Place, isHeld = false): boolean {
     const isKeyed = action.keysIn?.(page, place) ?? place === 'page';
     if (!isKeyed || !appliesHere(page, action)) return false;
-    runHere(page, action);
+    if (!isHeld || action.once?.(page, rowFor(page, action)) !== true) runHere(page, action);
     return true;
 }
 

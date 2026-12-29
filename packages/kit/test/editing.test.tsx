@@ -373,6 +373,31 @@ test('an Edit with a row draws Done and Cancel in place of its controls while th
     expect(pressable()).toEqual(['Edit']);
 });
 
+test('an Edit whose row end stays keeps it in use while the text is edited', () => {
+    const m = mounted(() =>
+        toElement(
+            view(Edit, {
+                of: {
+                    isOpen: () => true,
+                    begin: () => undefined,
+                    cancel: () => undefined,
+                    done: () => undefined,
+                    left: () => undefined,
+                },
+                row: null,
+                rowEndStays: true,
+                get rowEnd() {
+                    return view(Button, { label: text`Before`, onPress: () => undefined });
+                },
+            }),
+        ),
+    );
+    const edit = m.host.querySelector('[data-kit=edit]')!;
+    const end = edit.querySelector(':scope > [data-part=row] > [data-part=end]')!;
+    expect([edit.hasAttribute('data-end-stays'), end.hasAttribute('inert')]).toEqual([true, false]);
+    expect([...m.host.querySelectorAll('button')].map(nameOf)).toEqual(['Done', 'Cancel', 'Before']);
+});
+
 test('Toolbar is one tab stop of named tools: a press runs an action, or asks a toggle for its other state', async () => {
     const [bold, setBold] = createSignal(false);
     const saving = deferred();

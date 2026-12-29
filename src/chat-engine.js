@@ -1446,7 +1446,8 @@ export class ChatEngine {
      * @param {(import('./message-authorship.js').MessageWriter | null | undefined)[]} [p.writers] per-message override of
      *   `writer`
      * @param {string[]} [p.passesOver] messages these stand in for, for `followersMoved`
-     * @returns {Promise<{ ok: boolean, reason?: string, node_ids: string[], already_stored?: string[] }>}
+     * @returns {Promise<{ ok: boolean, reason?: string, node_ids: string[], already_stored?: string[], same?: string[] }>}
+     *   `same`: those of `node_ids` that were there before, the same words at the same place, and not for their send key
      */
     appendMessages({ tree, after, contents, sendKeys = [], changes = [], author = AUTHOR.user, ref = null, insertAt = LAST, actor, draftSent = null, writer = null, writers = [], passesOver = [] }) {
         return this.serialized(tree, async () => {
@@ -1467,6 +1468,7 @@ export class ChatEngine {
             const sentBy = new Map(present.map((k, i) => [k.toString('utf8'), sent[i]]));
             const ids = [];
             const already = [];
+            const same = [];
             const now = this.now();
             /** @type {Map<string, string> | null} */
             let state = null;
@@ -1490,6 +1492,7 @@ export class ChatEngine {
                     () => this.newMessageRecords(records, tree, parent, content, { time, session, user, sendKey: key }));
                 if (!made) {
                     if (session !== null && i === contents.length - 1) records.push(...this.moveTo(session, user, cursor, id));
+                    same.push(id);
                     ids.push(id);
                     cursor = id;
                     state = null;
@@ -1522,6 +1525,7 @@ export class ChatEngine {
             const external = await this.externalIds(ids);
             const appendedIds = { ok: true, node_ids: external };
             if (already.length) appendedIds.already_stored = already.map(id => external[ids.indexOf(id)]);
+            if (same.length) appendedIds.same = same.map(id => external[ids.indexOf(id)]);
             return appendedIds;
         });
     }

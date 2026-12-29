@@ -91,7 +91,9 @@ export function ActionMenu(props: { page: ChatPage; ids: readonly string[]; row:
 export function messageCss(page: ChatPage, key: string): Readonly<Record<string, string>> {
     const row = page.row(key);
     if (row === undefined) return {};
-    const { message, reply } = row;
+    const { reply } = row;
+    // A version being written is of the one who says the message it is beside.
+    const message = row.message ?? row.writing?.beside ?? null;
     const speaker = message?.speaker ?? reply?.speaker?.id;
     const name = (speaker === undefined ? undefined : page.line.speaker(speaker)?.name) ?? message?.name;
     return {
@@ -105,14 +107,16 @@ export function messageCss(page: ChatPage, key: string): Readonly<Record<string,
 export function MessageTitle(props: { page: ChatPage; row: Row }): View {
     const message = () => props.row.message;
     // A reply in place of a message is its speaker's, who may be another.
+    // A version being written is of the one who says the message it is beside.
+    const said = () => message() ?? props.row.writing?.beside ?? null;
     const speaker = (): { id: string; picture: Thumbnail | null; name: string } | null => {
         const replying = isTextShown(props.row.reply) ? props.row.reply.speaker : null;
-        const id = replying?.id ?? message()?.speaker;
+        const id = replying?.id ?? said()?.speaker;
         const known = id === undefined ? undefined : props.page.line.speaker(id);
         if (id === undefined || (known === undefined && replying === null)) return null;
         return { id, picture: known?.picture ?? null, name: known?.name ?? replying!.name };
     };
-    const name = () => (speaker()?.name ?? message()?.name ?? '') as Data;
+    const name = () => (speaker()?.name ?? said()?.name ?? '') as Data;
     const isRunning = () => isTextShown(props.row.reply);
     const tokens = () => {
         const stored = message();
@@ -155,8 +159,71 @@ export function MessageTitle(props: { page: ChatPage; row: Row }): View {
     );
 }
 
+/**
+ * A version of a message that the user writes in its place: only ever its editor. It counts as one more than there
+ * are, the last, and going to the one before it leaves it.
+ */
+function WrittenBody(props: { page: ChatPage; row: Row; beside: Message }): View {
+    const page = untrack(() => props.page);
+    const row = () => props.row;
+    const { written } = page;
+    const editing: TextEdit = {
+        isOpen: () => true,
+        begin: () => undefined,
+        cancel({ byKey }) {
+            written.cancel();
+            if (byKey) page.boxFocus.focus();
+        },
+        async done({ byKey }) {
+            await written.finish();
+            if (byKey) page.boxFocus.focus();
+        },
+        left: () => written.left(),
+    };
+    return (
+        <Edit
+            of={editing}
+            row={null}
+            rowEndStays
+            rowEnd={
+                <>
+                    <Line>
+                        <ActionButtons page={page} ids={PLACED.versionBefore} row={row} iconOnly />
+                    </Line>
+                    <Badge of="version" text={text`${props.beside.count + 1} of ${props.beside.count + 1}`} />
+                </>
+            }
+        >
+            <UserTextEditor
+                document={written.document}
+                label={text`New message`}
+                voice={page.voices.message(props.beside, 'message')}
+                at={written.caret()}
+                find
+            />
+            <Show when={page.failure(row().key)}>
+                {(why) => (
+                    <Status
+                        tone="error"
+                        text={why()}
+                        action={{ label: text`Dismiss`, onPress: () => page.setFailure(row().key, null) }}
+                    />
+                )}
+            </Show>
+        </Edit>
+    );
+}
+
 /** What a row says and what can be done with it. */
 export function MessageBody(props: { page: ChatPage; row: Row }): View {
+    return (
+        <Show when={props.row.writing} fallback={<StoredBody page={props.page} row={props.row} />}>
+            {(writing) => <WrittenBody page={props.page} row={props.row} beside={writing().beside} />}
+        </Show>
+    );
+}
+
+function StoredBody(props: { page: ChatPage; row: Row }): View {
     // A row is drawn for one page.
     const page = untrack(() => props.page);
     const row = () => props.row;

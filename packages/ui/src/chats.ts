@@ -281,7 +281,7 @@ export function chatCommands(options: {
         if (place === null || isSuggesting()) return false;
         const isPlainEnter = event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.altKey;
         if (isPlainEnter && place === 'box' && !sendsOnEnter()) return false;
-        return runByKey(page, action, place);
+        return runByKey(page, action, place, event.repeat);
     };
     return CHAT_ACTIONS.map((action) => ({
         id: action.id,

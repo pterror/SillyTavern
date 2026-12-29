@@ -18,6 +18,7 @@ import { stateQuestions } from './questions.ts';
 import { placeOf, replyAtEnd, rowMaker } from './rows.ts';
 import type { Row, Unstored } from './rows.ts';
 import { chatVoices } from './voices.ts';
+import { WRITING_FIRST, writtenVersion } from './written.ts';
 
 // The most replies whose lorebook entries are looked through for the messages selected.
 const MOST_REPLIES = 50;
@@ -138,10 +139,10 @@ export function chatPage(options: {
     const endShown = () => {
         const { reply, above, hasText } =
             replyAtEnd({ at: line.at(), messages: line.messages(), replies: shownReplies() }) ?? {};
-        if (reply === undefined) return { where: where(), reply: null, isUnsaved: false };
+        if (reply === undefined) return { where: lineEnd(), reply: null, isUnsaved: false };
         const isInPlace = hasText !== true && (reply.type === 'swipe' || reply.type === 'regenerate');
         return {
-            where: isInPlace ? whereAt(line.messages()[above! - 1]) : where(),
+            where: isInPlace ? whereAt(line.messages()[above! - 1]) : lineEnd(),
             reply: { round: reply.id, turn: reply.turn, hadText: hasText! },
             isUnsaved: reply.unsaved,
         };
@@ -160,18 +161,31 @@ export function chatPage(options: {
         );
     };
     const idOf = ({ round, turn }: { round: string; turn: number }) => `${round}/${turn}`;
+    const written = writtenVersion({
+        client,
+        line,
+        done,
+        offerUndo,
+        reply: (message) => done(replies.start({ type: 'normal', history, at: message })),
+        keep(typed) {
+            setFailure(
+                null,
+                text`The message you were writing another version of is gone. What you typed is in the text box.`,
+            );
+            return box.add(typed);
+        },
+    });
     const makeRows = rowMaker();
     const rows = createMemo(
-        (): readonly Row[] =>
-            line.isLoaded()
-                ? makeRows({
-                      at: line.at(),
-                      messages: line.messages(),
-                      isWhole: line.isWhole(),
-                      replies: shownReplies(),
-                      sending: unstored(),
-                  })
-                : [],
+        (): readonly Row[] => {
+            if (!line.isLoaded()) return [];
+            const shown = { at: line.at(), isWhole: line.isWhole() };
+            // The line shown ends at a version being written: what is under that place in the tab's line isn't shown.
+            const cut = written.shown();
+            return cut === null
+                ? makeRows({ ...shown, messages: line.messages(), replies: shownReplies(), sending: unstored() })
+                : makeRows({ ...shown, ...cut, replies: [], sending: [] });
+        },
         { equals: isSameList },
     );
     const keys = createMemo(() => rows().map(({ key }) => key), { equals: isSameList });
@@ -318,11 +332,16 @@ export function chatPage(options: {
         const { message = null, greeting } = last ?? {};
         return { history, at: message, ...(message === null && greeting ? { greeting } : {}) };
     };
-    const where = () => whereAt(line.messages().at(-1));
+    const lineEnd = () => whereAt(line.messages().at(-1));
+    /** The end of the line shown: that of the tab's line, or above a version being written. */
+    const where = () => whereAt((written.shown()?.messages ?? line.messages()).at(-1));
     const [heldBack, setHeldBack] = createSignal<{ typed: string; why: Text } | null>(null);
     /** `of`: the message it is about, where that isn't the line's last. */
-    const ask = (asked: Pick<ReplyAsked, 'type' | 'speaker' | 'during'>, of?: Message) =>
-        replies.start({ ...asked, ...(of === undefined ? where() : whereAt(of)) });
+    const ask = async (asked: Pick<ReplyAsked, 'type' | 'speaker' | 'during'>, of?: Message) => {
+        // At the end it would be asked for under what isn't shown.
+        if (of === undefined && written.isOpen()) throw WRITING_FIRST;
+        return replies.start({ ...asked, ...(of === undefined ? lineEnd() : whereAt(of)) });
+    };
 
     const [opened, setOpened] = createSignal<Opened | null>(null);
     const isWriting = createMemo(() => replies.running().some((reply) => reply.error === null));
@@ -342,6 +361,9 @@ export function chatPage(options: {
         box,
         boxFocus,
         edits,
+        written,
+        /** Whether the row is the first message of the line. */
+        isFirst: (key: string): boolean => numbers(key) === 1,
         /** The row an action from a key or the palette is about: the one focus is in, else the newest. */
         inUse: (): Row | null => byKey(focused() ?? '') ?? rows().at(-1) ?? null,
         setFocused,
@@ -446,6 +468,7 @@ export function chatPage(options: {
         },
         /** Sends what the box holds, as it is, and asks for a reply. `speaker`: who replies. */
         async send({ speaker }: Pick<ReplyAsked, 'speaker'> = {}) {
+            if (written.isOpen()) throw WRITING_FIRST;
             const by = speaker === undefined ? {} : { speaker };
             const { reply: seen, isUnsaved } = endShown();
             setRevealed({ end: true });
