@@ -9,7 +9,7 @@ import { createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
 import { Popover, anchorOf } from './popover.tsx';
 import { TextView, useTextString, useKit } from './text.tsx';
-import { showTips } from './tooltip.ts';
+import { CUT, showTips } from './tooltip.ts';
 import { component, drawChild } from './view.ts';
 import type { MenuAction, TabItem, TabsProps } from './api.ts';
 
@@ -222,7 +222,7 @@ function TabLabel(props: { id: string; tab: TabItem; iconsOnly: boolean }): JSX.
         <span
             data-part="tab-label"
             data-item={props.id}
-            data-tip={props.iconsOnly ? '' : undefined}
+            data-tip={props.iconsOnly ? '' : CUT}
             data-tentative={props.tab.tentative === true ? '' : undefined}
             data-empty={props.tab.empty === true ? '' : undefined}
             data-pinned={props.tab.pinned === true ? '' : undefined}
