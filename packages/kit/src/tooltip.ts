@@ -1,9 +1,12 @@
-// The name of a control that shows only an icon or a picture, drawn beside it while it is pointed at or focused by a
-// key. One element serves the page, a popover, so that it is in the top layer: no scrolling part cuts it off, and what
-// treats popovers (the cut-out behind overlays) treats it. A control costs nothing until then: it only carries a mark.
+// The name of a control that shows only an icon or a picture, or whose name is drawn cut short, drawn beside it while it
+// is pointed at or focused by a key. One element serves the page, a popover, so that it is in the top layer: no
+// scrolling part cuts it off, and what treats popovers (the cut-out behind overlays) treats it. A control costs nothing
+// until then: it only carries a mark.
 
-/** On what draws the control's content; its value is nothing. The name shown is `nameOf`'s. */
+/** On what draws the control's content; its value is nothing, or `CUT`. The name shown is `nameOf`'s. */
 export const TIP = 'data-tip';
+/** The mark's value on a control that draws its name: the name is shown only while that is cut short. */
+export const CUT = 'cut';
 
 const MARKED = `[${TIP}]`;
 // What the pointer is on and the name is drawn beside: the mark may be on a part of it.
@@ -24,8 +27,12 @@ type Shown = { readonly marked: Element; readonly control: Element; by: 'pointer
 
 const installed = new WeakSet<Document>();
 
+// Empty: there is none to show.
 function nameOf({ marked, control }: Shown): string {
-    return (marked.querySelector(NAME)?.textContent ?? control.getAttribute('aria-label') ?? '').trim();
+    const drawn = marked.querySelector(NAME);
+    const isCut = drawn !== null && drawn.scrollWidth > drawn.clientWidth;
+    if (marked.getAttribute(TIP) === CUT && !isCut) return '';
+    return (drawn?.textContent ?? control.getAttribute('aria-label') ?? '').trim();
 }
 
 /** The marked control `target` is in or on, if any. */

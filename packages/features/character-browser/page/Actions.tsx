@@ -13,7 +13,8 @@ export type ActionPorts = {
     toggle(id: string, position: number, shift: boolean): void;
     // `permanent`: Ctrl, Alt, Cmd or middle button; opens a permanent tab instead of the preview tab.
     activate(type: Row['type'], id: string, permanent: boolean): Promise<void>;
-    bulk(action: BulkAction): Promise<void>;
+    /** `only`: to that character alone, in place of what is selected. */
+    bulk(action: BulkAction, only?: string): Promise<void>;
 };
 
 export function createCharacterActions(view: () => ActionView) {
@@ -41,8 +42,9 @@ export function createCharacterActions(view: () => ActionView) {
 }
 
 export type CharacterActions = ReturnType<typeof createCharacterActions>;
-// Row the context menu opened on, by its character's id; `leave` undoes the selection change made by opening it.
-export type MenuRow = { character: string; leave(): void };
+// Row the context menu opened on, by its character's id. `alone`: what the list does to what is selected, the menu
+// does to this one alone. `closed` is to be called once, when the menu has closed or didn't open.
+export type MenuRow = { character: string; alone: boolean; closed(): void };
 export type RowActions = { state: CharacterActions; ports: ActionPorts; menu(anchor: Anchor, row?: MenuRow): void };
 
 const BULK_ACTIONS: readonly { id: BulkAction; label: string }[] = [
@@ -54,40 +56,54 @@ const BULK_ACTIONS: readonly { id: BulkAction; label: string }[] = [
     { id: 'delete', label: 'Delete' },
 ];
 
-/** Each list registers the same command ids; `applies` tells whether this one is meant. */
+/**
+ * Each list registers the same command ids; `applies` tells whether this one is meant. `only`: they are done to that
+ * character alone, in place of what is selected.
+ */
 export function actionMenu(
     { state, ports }: Pick<RowActions, 'state' | 'ports'>,
     t: (text: string) => string,
     applies: () => boolean = () => true,
+    only?: string,
 ): Command[] {
+    const count = () => (only === undefined ? state.view().count : 1);
     return BULK_ACTIONS.map(({ id, label }) => ({
         id: `characters.bulk.${id}`,
         label: t(label),
         category: t('Characters'),
         ...(id === 'delete' ? { className: 'danger-button' } : {}),
         // With one, its row's own menu has it.
-        when: () => applies() && !state.busy() && state.view().count > (id === 'begin' ? 1 : 0),
+        when: () => applies() && !state.busy() && count() > (id === 'begin' ? 1 : 0),
         run: () => {
-            void state.run(() => ports.bulk(id));
+            void state.run(() => ports.bulk(id, only));
         },
     }));
 }
 
+/** Starts and ends selecting. */
+export function SelectToggle(props: { actions: RowActions; idPrefix: string }) {
+    const { t } = useUi();
+    const view = () => props.actions.state.view();
+    return (
+        <button
+            id={elementId(props.idPrefix, 'bulkEditButton')}
+            type="button"
+            class={['menu_button fa-solid fa-edit', { bulk_edit_overlay_active: view().selecting }]}
+            aria-label={t('Select characters')}
+            aria-pressed={view().selecting ? 'true' : 'false'}
+            disabled={props.actions.state.busy()}
+            onClick={() => props.actions.ports.mode(!view().selecting)}
+        />
+    );
+}
+
+/** What is there while selecting, and why what was done last failed. */
 export function BulkControls(props: { actions: RowActions; idPrefix: string }) {
     const { t } = useUi();
     const view = () => props.actions.state.view();
     const count = () => `${view().approximate ? '~' : ''}${view().count}`;
     return (
         <>
-            <button
-                id={elementId(props.idPrefix, 'bulkEditButton')}
-                type="button"
-                class={['menu_button fa-solid fa-edit', { bulk_edit_overlay_active: view().selecting }]}
-                aria-label={t('Select characters')}
-                aria-pressed={view().selecting ? 'true' : 'false'}
-                disabled={props.actions.state.busy()}
-                onClick={() => props.actions.ports.mode(!view().selecting)}
-            />
             <Show when={view().selecting}>
                 <span
                     id={elementId(props.idPrefix, 'bulkSelectedCount')}

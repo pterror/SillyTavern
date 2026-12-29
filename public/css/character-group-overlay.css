@@ -13,6 +13,12 @@
     background: none;
 }
 
+/* The row of the menu that is open, as style.css draws it when nothing is being selected; the rule above would hide
+   that, as it hides the look of a row pointed at. */
+.characters-page-rows.group_overlay_mode_select .character_select.menu_open {
+    background-color: var(--white30a);
+}
+
 .characters-page-rows.group_overlay_mode_select .character_select.character_selected {
     background-color: var(--SmartThemeQuoteColor);
 }

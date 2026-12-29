@@ -45,7 +45,8 @@ test.describe('Kit dialog', () => {
         await expect.poll(() => surfaceOf(list)).toEqual(surface);
         await page.keyboard.press('Escape');
         await expect(list).toBeHidden();
-        await page.locator('[data-tip]').filter({ visible: true }).first().hover();
+        // One that shows an icon alone: a tab's mark shows its name only while that is cut short.
+        await page.locator('[data-tip=""]').filter({ visible: true }).first().hover();
         await expect(page.locator('[data-kit="tooltip"]')).toBeVisible();
         expect(await surfaceOf(page.locator('[data-kit="tooltip"]'))).toEqual(surface);
         await personasPage(page).getByRole('button', { name: 'New persona', exact: true }).click();

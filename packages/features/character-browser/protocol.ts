@@ -500,12 +500,13 @@ export const actions = {
     'characterList.read': v.object({ key: v.string(), rows: v.pipe(v.array(v.string()), v.maxLength(1000)) }),
     // Those from the first one to the one at `position` weren't.
     'characterList.unread': v.object({ key: v.string(), position: whole }),
+    // In this and the three below, `only`: that character alone, in place of what is selected.
     // The outcome is `Selected`.
-    'characterList.selected': v.object({}),
+    'characterList.selected': v.object({ only: v.optional(id) }),
     // The next characters of the selection; the outcome is `SelectedIds`.
     'characterList.selectedIds': v.object({ after: v.nullable(v.string()) }),
     // The tags they all have; the outcome is `ListTag[]`.
-    'characterList.sharedTags': v.object({}),
+    'characterList.sharedTags': v.object({ only: v.optional(id) }),
     // Does it to all that is selected, one after another, while the page goes on. `swap`, for 'persona': whether those
     // whose description names {{char}} or {{user}} go in as a copy with the two swapped; if there are any and it is left
     // out, nothing is done. The outcome is `Ran`.
@@ -513,6 +514,7 @@ export const actions = {
         action: v.picklist(BULK_ACTIONS),
         tags: v.optional(v.pipe(v.array(tagId), v.maxLength(1000)), []),
         swap: v.optional(v.boolean()),
+        only: v.optional(id),
     }),
 } satisfies ActionSchemas;
 
@@ -522,7 +524,7 @@ export const SAMPLE_MAX = 30;
 // `page` null: it isn't in the list.
 export type Revealed = { page: number | null };
 export type Sample = { id: string; name: string; picture: Picture };
-// `gone`: how many of those chosen one by one aren't there any more.
+// `gone`: how many of those chosen one by one, or the one of `only`, aren't there any more.
 export type Selected = { count: number; gone: number; sample: Sample[] };
 // `gone`: as in `Selected`, told with the first of them.
 export type SelectedIds = { ids: string[]; after: string | null; gone: number };

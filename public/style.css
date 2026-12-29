@@ -1801,7 +1801,8 @@ input[type=search]:focus::-webkit-search-cancel-button {
 }
 
 .bogus_folder_select:hover,
-.character_select:hover {
+.character_select:hover,
+.character_select.menu_open {
     background-color: var(--white30a);
 }
 

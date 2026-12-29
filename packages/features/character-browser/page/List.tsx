@@ -9,7 +9,7 @@ import { text } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
 import { rowId } from '../protocol.ts';
 import type { ListTag } from '../protocol.ts';
-import { actionMenu, BulkControls, createCharacterActions } from './Actions.tsx';
+import { actionMenu, BulkControls, createCharacterActions, SelectToggle } from './Actions.tsx';
 import type { BulkAction, MenuRow, RowActions } from './Actions.tsx';
 import { BrowserPagination, BrowserRows, FolderLocation } from './Browser.tsx';
 import { BulkTags } from './BulkTags.tsx';
@@ -234,45 +234,47 @@ export function CharacterList(props: { ports: ListPorts }) {
 
     // ----- What is done with characters -----
 
-    const [tagging, setTagging] = createSignal<BulkTagView | null>(null);
+    // In all of these, `only`: that character alone, in place of what is selected.
+    const [tagging, setTagging] = createSignal<(BulkTagView & { only: string | undefined }) | null>(null);
     const withTags = (change: (tags: BulkTagView['tags']) => BulkTagView['tags']) =>
         void setTagging((now) => now && { ...now, tags: change(now.tags) });
     const removeTags = async (ids: string[]) => {
-        if (ids.length > 0) await selection.run({ action: 'tagRemove', tags: ids });
+        if (ids.length > 0) await selection.run({ action: 'tagRemove', tags: ids, only: tagging()?.only });
         withTags((tags) => tags.filter((tag) => !ids.includes(tag.id)));
     };
     const addTag = async (id: string) => {
-        const { tags } = await selection.run({ action: 'tagAdd', tags: [id] });
+        const { tags } = await selection.run({ action: 'tagAdd', tags: [id], only: tagging()?.only });
         withTags((now) => [
             ...now.filter((tag) => !tags.some((each) => each.id === tag.id)),
             ...tags.map((tag) => chipOf(tag, { removable: true })),
         ]);
     };
-    const openTagging = async () => {
-        const [{ count, sample }, shared] = await Promise.all([selection.summary(), selection.sharedTags()]);
+    const openTagging = async (only?: string) => {
+        const [{ count, sample }, shared] = await Promise.all([selection.summary(only), selection.sharedTags(only)]);
         if (count === 0) throw new Error(t('None of the selected characters exist anymore.'));
         setTagging({
+            only,
             count,
             samples: sample.map(({ name, picture }) => ({ name, image: imageOf(picture, props.ports.animated()) })),
             tags: shared.map((tag) => chipOf(tag, { removable: true })),
         });
     };
-    const putInPersonas = async () => {
-        const { asksSwap } = await selection.run({ action: 'persona' });
+    const putInPersonas = async (only?: string) => {
+        const { asksSwap } = await selection.run({ action: 'persona', only });
         if (asksSwap === null) return;
         const swap = await props.ports.askSwap(asksSwap);
-        if (swap !== null) await selection.run({ action: 'persona', swap });
+        if (swap !== null) await selection.run({ action: 'persona', swap, only });
     };
-    const bulk: Record<BulkAction, () => Promise<unknown>> = {
-        begin: async () => {
-            throwIf(await props.ports.begin(await selection.ids()));
+    const bulk: Record<BulkAction, (only?: string) => Promise<unknown>> = {
+        begin: async (only) => {
+            throwIf(await props.ports.begin(await selection.ids(only)));
         },
-        favorite: () => selection.run({ action: 'favorite' }),
+        favorite: (only) => selection.run({ action: 'favorite', only }),
         tag: openTagging,
-        duplicate: () => selection.run({ action: 'duplicate' }),
+        duplicate: (only) => selection.run({ action: 'duplicate', only }),
         persona: putInPersonas,
-        delete: async () => {
-            throwIf(await props.ports.delete(await selection.ids()));
+        delete: async (only) => {
+            throwIf(await props.ports.delete(await selection.ids(only)));
         },
     };
     const actions: Omit<RowActions, 'menu'> = {
@@ -285,15 +287,22 @@ export function CharacterList(props: { ports: ListPorts }) {
                 if (type === 'folder') model.openFolder(id);
                 else throwIf(await props.ports.open(id, permanent));
             },
-            async bulk(action) {
-                await bulk[action]();
-                // Tagging goes on with the selection until its dialog closes.
-                if (action !== 'tag') selection.mode(false);
+            async bulk(action, only) {
+                await bulk[action](only);
+                // Tagging goes on with the selection until its dialog closes. What is done to one alone leaves the
+                // selection as it is.
+                if (action !== 'tag' && only === undefined) selection.mode(false);
             },
         },
     };
     const menuCommands = actionMenu(actions, t);
-    const rowActions: RowActions = { ...actions, menu: (anchor, row) => props.ports.menu(anchor, menuCommands, row) };
+    const rowActions: RowActions = {
+        ...actions,
+        menu: (anchor, row) => {
+            const bulkOf = row?.alone === true ? actionMenu(actions, t, () => true, row.character) : menuCommands;
+            props.ports.menu(anchor, bulkOf, row);
+        },
+    };
     const openFavorite = (character: string, permanent: boolean) =>
         void actions.state.run(() => actions.ports.activate('character', character, permanent));
 
@@ -450,21 +459,24 @@ export function CharacterList(props: { ports: ListPorts }) {
                 </div>
             </div>
             <div class="characters-page-pagination">
-                <button
-                    type="button"
-                    class="menu_button fa-solid fa-table-cells-large"
-                    data-action="grid"
-                    title={t('Toggle character grid view')}
-                    aria-label={t('Toggle character grid view')}
-                    aria-pressed={isGrid() ? 'true' : 'false'}
-                    onClick={toggleGrid}
-                />
+                <div class="characters-page-pagination-main">
+                    <button
+                        type="button"
+                        class="menu_button fa-solid fa-table-cells-large"
+                        data-action="grid"
+                        title={t('Toggle character grid view')}
+                        aria-label={t('Toggle character grid view')}
+                        aria-pressed={isGrid() ? 'true' : 'false'}
+                        onClick={toggleGrid}
+                    />
+                    <SelectToggle actions={rowActions} idPrefix={idPrefix} />
+                    <div>
+                        <BrowserPagination browser={browser} ports={model.pages} idPrefix={idPrefix} />
+                    </div>
+                </div>
                 <span class="characters-page-bulk">
                     <BulkControls actions={rowActions} idPrefix={idPrefix} />
                 </span>
-                <div>
-                    <BrowserPagination browser={browser} ports={model.pages} idPrefix={idPrefix} />
-                </div>
             </div>
             <div
                 class={[
@@ -493,13 +505,13 @@ export function CharacterList(props: { ports: ListPorts }) {
                                 if (action === 'remove') await removeTags(id === undefined ? [] : [id]);
                                 else if (action === 'mutual') await removeTags(view().tags.map((tag) => tag.id));
                                 else {
-                                    await selection.run({ action: 'tagReset' });
+                                    await selection.run({ action: 'tagReset', only: view().only });
                                     withTags(() => []);
                                 }
                             },
                             close: () => {
+                                if (view().only === undefined) selection.mode(false);
                                 setTagging(null);
-                                selection.mode(false);
                             },
                         }}
                     />

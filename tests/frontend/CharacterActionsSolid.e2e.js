@@ -8,19 +8,41 @@ async function search(page, text) {
     await field.fill(text);
 }
 
-test('characters page: right-click selects a row; Favorite, bulk Tag and Enter act on it', async ({ page }) => {
+test('characters page: a right click selects nothing; Favorite, bulk Tag and Enter act on the row', async ({ page }) => {
     await testSetup.awaitST({ page });
-    const [character] = await createCharacters(page, ['Actions']);
+    const [character, other] = await createCharacters(page, ['Actions', 'Actions other']);
     await openCharactersPage(page);
     await search(page, 'Actions');
-    const row = page.locator(`.characters-page-rows .character_select[data-avatar="${character}"]`);
+    const rowOf = (/** @type {string} */ id) => page.locator(`.characters-page-rows .character_select[data-avatar="${id}"]`);
+    const row = rowOf(character);
     const editing = page.locator('.characters-page [id$=-bulkEditButton]');
+    const item = (/** @type {string} */ name) => page.getByRole('menuitem', { name, exact: true });
     await row.click({ button: 'right' });
-    await expect(row.locator('.bulk_select_checkbox')).toBeChecked();
-    await expect(row).toHaveClass(/character_selected/);
-    await page.getByRole('menuitem', { name: 'Favorite', exact: true }).click();
-    await expect(row.locator('.bulk_select_checkbox')).toHaveCount(0);
+    await expect(item('Edit')).toBeVisible();
+    await expect(editing).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('.characters-page-rows .bulk_select_checkbox')).toHaveCount(0);
+    await item('Favorite').click();
     await expect(row).toHaveClass(/is_fav/);
+    await expect(editing).toHaveAttribute('aria-pressed', 'false');
+    // While selecting: on a row that isn't selected the menu is that row's, and what is selected stays.
+    await editing.click();
+    await rowOf(other).locator('input[type=checkbox]').check();
+    await row.click({ button: 'right' });
+    await expect(item('Edit')).toBeVisible();
+    await item('Favorite').click();
+    await expect(row).not.toHaveClass(/is_fav/);
+    await expect(rowOf(other)).not.toHaveClass(/is_fav/);
+    await expect(rowOf(other).locator('.bulk_select_checkbox')).toBeChecked();
+    await expect(row.locator('.bulk_select_checkbox')).not.toBeChecked();
+    // On one of several selected rows it is about all of them.
+    await row.locator('input[type=checkbox]').check();
+    await row.click({ button: 'right' });
+    await expect(item('Start with these characters')).toBeVisible();
+    await expect(item('Edit')).toHaveCount(0);
+    await item('Favorite').click();
+    await expect(row).toHaveClass(/is_fav/);
+    await expect(rowOf(other)).toHaveClass(/is_fav/);
+    await expect(editing).toHaveAttribute('aria-pressed', 'false');
     await editing.click();
     await row.locator('input[type=checkbox]').check();
     await page.getByRole('button', { name: 'Actions for selected characters', exact: true }).click();

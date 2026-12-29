@@ -578,6 +578,13 @@ test('Tabs show icons only while the kit’s iconsOnly setting is on, each label
     const root = m.host.querySelector('[data-kit=tabs]')!;
     expect(root.hasAttribute('data-icons-only')).toBe(false);
     expect(tipOf(m.host.querySelector('[role=tab]')!)).toBeNull();
+    // Drawn cut short, the name is shown whole beside the tab.
+    const title = m.host.querySelector('[role=tab] [data-part=title]')!;
+    Object.defineProperty(title, 'scrollWidth', { configurable: true, value: 120 });
+    Object.defineProperty(title, 'clientWidth', { configurable: true, value: 80 });
+    expect(tipOf(m.host.querySelector('[role=tab]')!)).toBe('Description');
+    Object.defineProperty(title, 'scrollWidth', { configurable: true, value: 80 });
+    expect(tipOf(m.host.querySelector('[role=tab]')!)).toBeNull();
     setIconsOnly(true);
     await vi.waitFor(() => expect(root.hasAttribute('data-icons-only')).toBe(true));
     expect(tipOf(m.host.querySelector('[role=tab]')!)).toBe('Description');

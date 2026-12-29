@@ -7,6 +7,7 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow: hidden;
+    container: characters-page / inline-size;
 }
 
 .characters-page-favs {
@@ -88,15 +89,49 @@
     background: none;
 }
 
+/* The grid button, the select button and the pager are in the middle, and what is there while selecting is in the side
+   after them, as wide as the side before them: starting and ending it moves none of the three. */
 .characters-page-pagination {
-    display: flex;
+    display: grid;
     flex: none;
-    flex-direction: row;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     gap: 5px;
-    justify-content: center;
     align-items: center;
-    flex-wrap: wrap;
     padding: 1px;
+}
+
+.characters-page-pagination-main {
+    display: flex;
+    grid-column: 2;
+    gap: 5px;
+    align-items: center;
+}
+
+/* contain: its button with words is half a pixel taller than the pager, and would make the row that much taller. */
+.characters-page-bulk {
+    display: flex;
+    grid-column: 3;
+    align-self: stretch;
+    gap: 5px;
+    align-items: center;
+    align-content: center;
+    flex-wrap: wrap;
+    contain: size;
+}
+
+/* Too narrow for that side to hold them: all are one centered row that wraps. 40em: the three (17.3em) and twice
+   what is there while selecting (9.3em in English), with room for a longer count and longer words. */
+@container characters-page (inline-size < 40em) {
+    .characters-page-pagination {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+    }
+
+    .characters-page-pagination-main,
+    .characters-page-bulk {
+        display: contents;
+    }
 }
 
 .characters-page-pagination .menu_button {

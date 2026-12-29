@@ -457,7 +457,9 @@ export function createListModel(options: {
                 const selected = !isSelected(now, character, position);
                 void act({ what: 'select', character, position, range, selected });
             },
-            async ids(): Promise<string[]> {
+            // In these, `only`: that character alone, in place of what is selected.
+            async ids(only?: string): Promise<string[]> {
+                if (only !== undefined) return [only];
                 await settled;
                 const ids: string[] = [];
                 let after: string | null = null;
@@ -472,14 +474,20 @@ export function createListModel(options: {
                 if (ids.length === 0) throw new Error('None of the selected characters exist any more.');
                 return ids;
             },
-            async summary(): Promise<Selected> {
+            async summary(only?: string): Promise<Selected> {
                 await settled;
-                const found = (await done(client.send('characterList.selected', {}))) as Selected;
+                const found = (await done(client.send('characterList.selected', { only }))) as Selected;
                 tellGone(found.gone);
                 return found;
             },
-            sharedTags: async () => (await done(client.send('characterList.sharedTags', {}))) as ListTag[],
-            async run(asked: { action: BulkAction; tags?: string[]; swap?: boolean }): Promise<Ran> {
+            sharedTags: async (only?: string) =>
+                (await done(client.send('characterList.sharedTags', { only }))) as ListTag[],
+            async run(asked: {
+                action: BulkAction;
+                tags?: string[];
+                swap?: boolean;
+                only?: string | undefined;
+            }): Promise<Ran> {
                 await settled;
                 const ran = (await done(client.send('characterList.run', asked))) as Ran;
                 if (ran.asksSwap === null) tellGone(ran.gone);
