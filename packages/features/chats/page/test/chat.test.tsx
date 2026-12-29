@@ -338,7 +338,7 @@ test('what was typed for a message that leaves the line goes to the text box', a
     await vi.waitFor(() => expect(did.map(([, sent]) => (sent as { text?: string }).text)).toContain('Kept.'));
     expect(byRole(host, 'textbox', 'New message')).toHaveLength(0);
     expect(byRole(host, 'article')).toHaveLength(1);
-    expect(host.textContent).toContain('What you typed is in the text box.');
+    expect(host.textContent).toContain('was moved to the text box.');
 });
 
 test('a key held down goes through the versions and does not begin writing one', () => {

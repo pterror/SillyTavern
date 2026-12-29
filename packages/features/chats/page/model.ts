@@ -170,7 +170,7 @@ export function chatPage(options: {
         keep(typed) {
             setFailure(
                 null,
-                text`The message you were writing another version of is gone. What you typed is in the text box.`,
+                text`Your new swipe’s text was moved to the text box.`,
             );
             return box.add(typed);
         },
