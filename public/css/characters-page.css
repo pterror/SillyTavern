@@ -111,3 +111,8 @@
 .characters-page-rows {
     min-height: 0;
 }
+
+/* Its controls are the row's own items: a box of its own would stack them, as each button is a block of its own. */
+.characters-page-bulk {
+    display: contents;
+}
