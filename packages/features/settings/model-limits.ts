@@ -94,11 +94,12 @@ const OPENAI_CONTEXT = [
 ] as const;
 
 const GEMINI_CONTEXT = [
-    [/^gemini-4-argon(?:$|-)/, MAX['1mil']],
     [/gemini-2\.5-flash-image/, MAX['32k']],
     [/gemini-3\.1-flash-image/, MAX['128k']],
     [/gemini-3-pro-image/, MAX['64k']],
     [/gemini-(?:3[.\d]*|2\.(?:5|0))-(pro|flash)/, MAX['1mil']],
+    // Those not named here are newer ones.
+    [/^gemini-(?![12][.-])(?!.*(?:image|banana))/, MAX['1mil']],
     [/(gemini-exp|learnlm-2\.0-flash|gemini-robotics)/, MAX['1mil']],
     [/gemma-3-27b-it/, MAX['128k']],
     [/gemma-3n-e4b-it/, MAX['8k']],

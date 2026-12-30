@@ -43,12 +43,12 @@ describe('Google AI Studio model pagination', () => {
         expect(models).toEqual([
             {
                 id: 'gemini-2.5-flash',
-                name: 'models/gemini-2.5-flash',
+                name: 'gemini-2.5-flash',
                 supportedGenerationMethods: ['generateContent', 'countTokens'],
             },
             {
                 id: 'gemini-2.5-pro',
-                name: 'models/gemini-2.5-pro',
+                name: 'gemini-2.5-pro',
                 supportedGenerationMethods: ['generateContent'],
             },
         ]);

@@ -139,6 +139,10 @@ describe('calculateGoogleBudgetTokens', () => {
 
     test.each([
         ['gemini-4-argon', LEVELS],
+        ['gemini-4-carbon', LEVELS],
+        ['gemini-helium', LEVELS],
+        ['gemini-flash-latest', LEVELS],
+        ['gemini-7-unheard-of', LEVELS],
         ['gemini-3.8-flash', LEVELS],
         ['gemini-3.7-flash', LEVELS],
         ['gemini-3.6-flash', WITH_MINIMAL],

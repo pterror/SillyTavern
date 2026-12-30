@@ -136,6 +136,10 @@ test('google: off is a zero budget where the model allows it, else the lowest', 
     assert.equal((await google('gemini-2.5-pro', 'off')).thinkingBudget, 128, '2.5 Pro can\'t stop: lowest budget');
     assert.equal((await google('gemini-2.5-flash', 'min')).thinkingBudget, 0);
     assert.equal((await google('gemini-2.5-flash', 'auto')).thinkingBudget, -1);
+    for (const newer of ['gemini-4-carbon', 'gemini-7-unheard-of']) {
+        assert.deepEqual(await google(newer, 'off'), { includeThoughts: true, thinkingLevel: 'low' });
+        assert.deepEqual(await google(newer, 'auto'), { includeThoughts: true });
+    }
 });
 
 test('deepseek: off disables thinking', async () => {

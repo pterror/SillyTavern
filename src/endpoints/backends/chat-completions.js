@@ -87,6 +87,7 @@ import {
 } from '../tokenizers.js';
 import { getVertexAIAuth, getProjectIdFromServiceAccount } from '../../vertex-ai-auth.js';
 import { getCookieSecret } from '../../users.js';
+import { isGemini36OrLater, isGemini3OrLater, isGeminiImageModel, isGeminiThinkingModel } from '../../gemini-models.js';
 import { fetchGoogleModels, GoogleModelsHttpError } from './google-models.js';
 import { encodeContent, encodeIndexFrame, encodeReasoningFrame, encodeReplyFrame, encodeToolCallDeltaFrame, encodeControlFrame, createGenerationRecord, createResumableWriter, detachFromResponse, writeStoredMessagesFrame } from './llamacpp-compact-stream.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
@@ -564,14 +565,7 @@ async function sendMakerSuiteRequest(request, response, persist, warnings = null
             'gemini-2.0-flash-preview-image-generation',
             'gemini-2.5-flash-image-preview',
             'gemini-2.5-flash-image',
-            'gemini-3-pro-image',
-            'gemini-3.1-flash-image',
         ];
-
-        const isThinkingConfigModel = m => (/^gemini-2.5-(flash|pro)/.test(m) && !/-image(-preview)?$/.test(m)) || (/^gemini-3[.\d]*-(flash|pro)/.test(m)) || /^gemini-4-argon(?:$|-)/.test(m);
-        const isImageSizeModel = m => /^gemini-3/.test(m);
-        // https://ai.google.dev/gemini-api/docs/latest-model#api-changes-and-parameter-updates
-        const noSamplingModel = /gemini-3\.[678]-flash|gemini-3\.5-flash-lite|^gemini-4-argon(?:$|-)/.test(model);
 
         const noSearchModels = [
             'gemini-2.0-flash-lite',
@@ -585,20 +579,20 @@ async function sendMakerSuiteRequest(request, response, persist, warnings = null
             delete generationConfig.stopSequences;
         }
 
-        if (noSamplingModel) {
+        if (isGemini36OrLater(model)) {
             delete generationConfig.temperature;
             delete generationConfig.topP;
             delete generationConfig.topK;
             delete generationConfig.candidateCount;
         }
 
-        const enableImageModality = requestImages && imageGenerationModels.includes(model);
+        const enableImageModality = requestImages && (isGeminiImageModel(model) || imageGenerationModels.includes(model));
         const enableImageConfig = enableImageModality && (aspectRatio || imageSize);
         if (enableImageModality) {
             generationConfig.responseModalities = ['text', 'image'];
             if (enableImageConfig) {
                 generationConfig.imageConfig = {};
-                if (imageSize && isImageSizeModel(model)) {
+                if (imageSize && isGemini3OrLater(model)) {
                     generationConfig.imageConfig.imageSize = imageSize;
                 }
                 if (aspectRatio) {
@@ -645,7 +639,7 @@ async function sendMakerSuiteRequest(request, response, persist, warnings = null
             }
         }
 
-        if (isThinkingConfigModel(model)) {
+        if (isGeminiThinkingModel(model)) {
             const thinkingConfig = { includeThoughts: includeReasoning };
 
             const thinkingBudget = calculateGoogleBudgetTokens(generationConfig.maxOutputTokens, reasoningEffort, model);

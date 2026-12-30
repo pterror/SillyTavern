@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { isGemini36OrLater, isGemini3OrLater, isGeminiImageModel } from './gemini-models.js';
 import { getConfigValue, tryParse } from './util.js';
 
 const PROMPT_PLACEHOLDER = getConfigValue('promptPlaceholder', 'Let\'s get started.');
@@ -454,7 +455,7 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
     const toolNameMap = {};
 
     // https://ai.google.dev/gemini-api/docs/latest-model#prefilled-model-turn-validation
-    const noPrefillModel = /gemini-3\.[678]-flash|gemini-3\.5-flash-lite/.test(model);
+    const noPrefillModel = isGemini36OrLater(model);
 
     const contents = [];
     messages.forEach((message, index) => {
@@ -526,7 +527,7 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
                     };
 
                     // https://ai.google.dev/gemini-api/docs/gemini-3#media_resolution
-                    if (/gemini-3/.test(model) && mediaResolution) {
+                    if (isGemini3OrLater(model) && mediaResolution) {
                         part.mediaResolution = {
                             level: mediaResolution,
                         };
@@ -574,14 +575,14 @@ export function convertGooglePrompt(messages, model, useSysPrompt, names) {
 
         // https://ai.google.dev/gemini-api/docs/gemini-3#migrating_from_other_models
         // Inject stored thought signatures, or fall back to bypass magic for Gemini 3
-        if (/gemini-3/.test(model) || /gemini-2\.5/.test(model)) {
+        if (isGemini3OrLater(model) || /gemini-2\.5/.test(model)) {
             const skipSignatureMagic = 'skip_thought_signature_validator';
             const textSignature = message.signature;
 
             parts.forEach((part) => {
                 if (enableThoughtSignatures && textSignature && typeof part.text === 'string') {
                     part.thoughtSignature = textSignature;
-                } else if (/gemini-3/.test(model)) {
+                } else if (isGemini3OrLater(model)) {
                     // Gemini 3: Fall back to bypass magic for function calls (mandatory) and images
                     if (part.functionCall && !part.thoughtSignature) {
                         part.thoughtSignature = skipSignatureMagic;
@@ -1313,7 +1314,9 @@ export function calculateGoogleBudgetTokens(maxTokens, reasoningEffort, model) {
         return null;
     }
 
-    if (/^gemini-4-argon(?:$|-)/.test(model)) {
+    // The levels that all of these take; a level the model lacks is refused. Image models have no common one.
+    if (isGemini3OrLater(model) && !/^gemini-3[.\d]*-(pro|flash)/.test(model)) {
+        if (isGeminiImageModel(model)) return null;
         switch (reasoningEffort) {
             case REASONING_EFFORT.min:
             case REASONING_EFFORT.low:
