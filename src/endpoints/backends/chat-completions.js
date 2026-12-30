@@ -88,7 +88,7 @@ import {
 import { getVertexAIAuth, getProjectIdFromServiceAccount } from '../../vertex-ai-auth.js';
 import { getCookieSecret } from '../../users.js';
 import { isGemini36OrLater, isGemini3OrLater, isGeminiImageModel, isGeminiThinkingModel } from '../../gemini-models.js';
-import { replyLog } from '../../reply-log.js';
+import { fetchReply } from '../../model-answer.js';
 import { fetchGoogleModels, GoogleModelsHttpError } from './google-models.js';
 import { encodeContent, encodeIndexFrame, encodeReasoningFrame, encodeReplyFrame, encodeToolCallDeltaFrame, encodeControlFrame, createGenerationRecord, createResumableWriter, detachFromResponse, writeStoredMessagesFrame } from './llamacpp-compact-stream.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
@@ -437,7 +437,7 @@ async function sendClaudeRequest(request, response, persist, warnings = null, on
         }
 
 
-        const generateResponse = await fetchOutgoing(apiUrl + '/messages', {
+        const generateResponse = await fetchReply(apiUrl + '/messages', {
             method: 'POST',
             signal: controller.signal,
             body: JSON.stringify(requestBody),
@@ -706,7 +706,6 @@ async function sendMakerSuiteRequest(request, response, persist, warnings = null
     }
 
     const body = getGeminiBody();
-    const log = replyLog(apiName, model);
 
     try {
         const controller = stoppableController(response);
@@ -770,7 +769,7 @@ async function sendMakerSuiteRequest(request, response, persist, warnings = null
             url = `${apiUrl.toString().replace(/\/$/, '')}/${apiVersion}/models/${model}:${responseType}?key=${apiKey}${stream ? '&alt=sse' : ''}`;
         }
 
-        const generateResponse = await fetchOutgoing(url, {
+        const generateResponse = await fetchReply(url, {
             body: JSON.stringify(body),
             method: 'POST',
             headers: headers,
@@ -783,7 +782,7 @@ async function sendMakerSuiteRequest(request, response, persist, warnings = null
                 await forwardAndPersistCompactStream(generateResponse, response, persist, json => {
                     const parts = json?.candidates?.[0]?.content?.parts;
                     return Array.isArray(parts) ? parts.filter(part => !part.thought).map(part => part.text ?? '').join('') : undefined;
-                }, json => json?.candidates?.[0]?.content?.parts?.filter(part => part.thought).map(part => part.text ?? '').join('') || undefined, warnings, log);
+                }, json => json?.candidates?.[0]?.content?.parts?.filter(part => part.thought).map(part => part.text ?? '').join('') || undefined, warnings);
             } catch (error) {
                 console.error('Error forwarding streaming response:', error);
                 if (!response.headersSent) {
@@ -800,17 +799,11 @@ async function sendMakerSuiteRequest(request, response, persist, warnings = null
 
             /** @type {any} */
             const generateResponseJson = await generateResponse.json();
-            log.saw(generateResponseJson);
-            log.end();
 
             const candidates = generateResponseJson?.candidates;
             if (!candidates || candidates.length === 0) {
-                let message = `${apiName} API returned no candidate`;
-                console.warn(message, generateResponseJson);
-                if (generateResponseJson?.promptFeedback?.blockReason) {
-                    message += `\nPrompt was blocked due to : ${generateResponseJson.promptFeedback.blockReason}`;
-                }
-                return response.send({ error: { message } });
+                const reason = generateResponseJson?.promptFeedback?.blockReason;
+                return response.send({ error: { message: reason ? `${apiName} blocked the prompt: ${reason}` : 'The model gave no reply.' } });
             }
 
             const responseContent = candidates[0].content ?? candidates[0].output;
@@ -819,9 +812,7 @@ async function sendMakerSuiteRequest(request, response, persist, warnings = null
 
             const responseText = typeof responseContent === 'string' ? responseContent : responseContent?.parts?.filter(part => !part.thought)?.map(part => part.text)?.join('\n\n');
             if (!responseText && !functionCall && !inlineData) {
-                let message = `${apiName} Candidate text empty`;
-                console.warn(message, generateResponseJson);
-                return response.send({ error: { message } });
+                return response.send({ error: { message: 'The model gave no reply.' } });
             }
 
             // Wrap it back to OAI format (responseContent includes thought signatures in parts array)
@@ -905,7 +896,7 @@ async function sendAI21Request(request, response, persist, warnings = null, onDi
 
 
     try {
-        const generateResponse = await fetchOutgoing(API_AI21 + '/chat/completions', options);
+        const generateResponse = await fetchReply(API_AI21 + '/chat/completions', options);
         onDispatched?.();
         if (request.body.stream) {
             await forwardAndPersistCompactStream(generateResponse, response, persist, json => json?.choices?.[0]?.delta?.content, null, warnings);
@@ -1006,7 +997,7 @@ async function sendMistralAIRequest(request, response, persist, warnings = null,
         };
 
 
-        const generateResponse = await fetchOutgoing(apiUrl + '/chat/completions', config);
+        const generateResponse = await fetchReply(apiUrl + '/chat/completions', config);
         onDispatched?.();
         if (request.body.stream) {
             await forwardAndPersistCompactStream(generateResponse, response, persist, json => json?.choices?.[0]?.delta?.content,
@@ -1119,14 +1110,14 @@ async function sendCohereRequest(request, response, persist, warnings = null, on
         const apiUrl = API_COHERE_V2 + '/chat';
 
         if (request.body.stream) {
-            const stream = await fetchOutgoing(apiUrl, config);
+            const stream = await fetchReply(apiUrl, config);
             onDispatched?.();
             await forwardAndPersistCompactStream(stream, response, persist, json =>
                 (typeof json?.delta === 'object' && typeof json?.delta?.message === 'object' && ['content-delta', 'tool-plan-delta'].includes(json?.type))
                     ? (json.delta.message.content?.text ?? '')
                     : undefined, null, warnings);
         } else {
-            const generateResponse = await fetchOutgoing(apiUrl, config);
+            const generateResponse = await fetchReply(apiUrl, config);
             onDispatched?.();
             if (!generateResponse.ok) {
                 const errorText = await generateResponse.text();
@@ -1251,7 +1242,7 @@ async function sendDeepSeekRequest(request, response, persist, warnings = null, 
         };
 
 
-        const generateResponse = await fetchOutgoing(apiUrl + '/chat/completions', config);
+        const generateResponse = await fetchReply(apiUrl + '/chat/completions', config);
         onDispatched?.();
 
         if (request.body.stream) {
@@ -1370,7 +1361,7 @@ async function sendXaiRequest(request, response, persist, warnings = null, onDis
         };
 
 
-        const generateResponse = await fetchOutgoing(apiUrl + '/chat/completions', config);
+        const generateResponse = await fetchReply(apiUrl + '/chat/completions', config);
         onDispatched?.();
 
         if (request.body.stream) {
@@ -1488,7 +1479,7 @@ async function sendAimlapiRequest(request, response, persist, warnings = null, o
         };
 
 
-        const generateResponse = await fetchOutgoing(apiUrl + '/chat/completions', config);
+        const generateResponse = await fetchReply(apiUrl + '/chat/completions', config);
         onDispatched?.();
 
         if (request.body.stream) {
@@ -1612,7 +1603,7 @@ async function sendElectronHubRequest(request, response, persist, warnings = nul
         };
 
 
-        const generateResponse = await fetchOutgoing(apiUrl + '/chat/completions', config);
+        const generateResponse = await fetchReply(apiUrl + '/chat/completions', config);
         onDispatched?.();
 
         if (request.body.stream) {
@@ -1725,7 +1716,7 @@ async function sendChutesRequest(request, response, persist, warnings = null, on
         };
 
 
-        const generateResponse = await fetchOutgoing(apiUrl + '/chat/completions', config);
+        const generateResponse = await fetchReply(apiUrl + '/chat/completions', config);
         onDispatched?.();
 
         if (request.body.stream) {
@@ -1818,7 +1809,7 @@ async function sendMinimaxRequest(request, response, persist, warnings = null, o
         };
 
 
-        const generateResponse = await fetchOutgoing(apiUrl + '/chat/completions', config);
+        const generateResponse = await fetchReply(apiUrl + '/chat/completions', config);
         onDispatched?.();
 
         if (request.body.stream) {
@@ -1922,7 +1913,7 @@ async function sendAzureOpenAIRequest(request, response, persist, warnings = nul
     };
 
     try {
-        const fetchResponse = await fetchOutgoing(endpointUrl, config);
+        const fetchResponse = await fetchReply(endpointUrl, config);
         onDispatched?.();
 
         if (request.body.stream) {
@@ -2560,7 +2551,7 @@ function extractGenericReasoning(json) {
  * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings]
  * @returns {Promise<void>}
  */
-async function forwardAndPersistCompactStream(fetchResponse, response, persist, extractText, extractReasoning = null, warnings = null, log = null) {
+async function forwardAndPersistCompactStream(fetchResponse, response, persist, extractText, extractReasoning = null, warnings = null) {
     if (!fetchResponse.ok || !fetchResponse.body) {
         return forwardFetchResponse(fetchResponse, response);
     }
@@ -2630,7 +2621,6 @@ async function forwardAndPersistCompactStream(fetchResponse, response, persist, 
     }
 
     function handleJson(json) {
-        log?.saw(json);
         const index = typeof json?.choices?.[0]?.index === 'number' ? json.choices[0].index : 0;
         if (index !== lastIndex) {
             flushContentBuffer();
@@ -2678,7 +2668,6 @@ async function forwardAndPersistCompactStream(fetchResponse, response, persist, 
     });
 
     flushContentBuffer();
-    log?.end();
 
     if (persist && choices.text) {
         const persisted = await persistAssistantReply(persist, choices.text, { alternatives: choices.alternatives() });
@@ -2738,7 +2727,7 @@ function applyToolCallDelta(target, delta) {
  * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings]
  * @returns {Promise<void>}
  */
-async function forwardAndPersistCompactStreamWithToolCalls(fetchResponse, response, persist, toolHandOff, warnings = null, log = null) {
+async function forwardAndPersistCompactStreamWithToolCalls(fetchResponse, response, persist, toolHandOff, warnings = null) {
     if (!fetchResponse.ok || !fetchResponse.body) {
         return forwardFetchResponse(fetchResponse, response);
     }
@@ -2780,7 +2769,6 @@ async function forwardAndPersistCompactStreamWithToolCalls(fetchResponse, respon
                 continue;
             }
 
-            log?.saw(json);
             const index = typeof json?.choices?.[0]?.index === 'number' ? json.choices[0].index : 0;
             if (index !== lastIndex) {
                 writer.write(encodeIndexFrame(index));
@@ -2814,7 +2802,6 @@ async function forwardAndPersistCompactStreamWithToolCalls(fetchResponse, respon
         }
     });
 
-    log?.end();
     const toolCalls = toolCallsByIndex.filter(Boolean);
     if (toolCalls.length === 0 || isGenerationStopped(response)) {
         if (choices.text) {
@@ -3529,26 +3516,23 @@ export const generateChatCompletion = withGenerationStop(async function (request
         };
 
 
-        const log = replyLog(request.body.chat_completion_source, request.body.model);
-        const fetchResponse = await fetchOutgoing(endpointUrl, config);
+        const fetchResponse = await fetchReply(endpointUrl, config);
         storeTokenCountRows();
 
         if (request.body.stream) {
             if (toolHandOff) {
-                return await forwardAndPersistCompactStreamWithToolCalls(fetchResponse, response, pendingAssistantPersist, toolHandOff, warnings, log);
+                return await forwardAndPersistCompactStreamWithToolCalls(fetchResponse, response, pendingAssistantPersist, toolHandOff, warnings);
             }
 
             const streamedText = usesCompletionsEndpoint
                 ? json => json?.choices?.[0]?.text
                 : json => json?.choices?.[0]?.delta?.content;
-            return await forwardAndPersistCompactStream(fetchResponse, response, pendingAssistantPersist, streamedText, extractGenericReasoning, warnings, log);
+            return await forwardAndPersistCompactStream(fetchResponse, response, pendingAssistantPersist, streamedText, extractGenericReasoning, warnings);
         }
 
         if (fetchResponse.ok) {
             /** @type {any} */
             const json = await fetchResponse.json();
-            log.saw(json);
-            log.end();
 
             const toolCalls = json?.choices?.[0]?.message?.tool_calls;
             if (toolHandOff && Array.isArray(toolCalls) && toolCalls.length > 0) {

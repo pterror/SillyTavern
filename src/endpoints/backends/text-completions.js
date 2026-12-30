@@ -35,6 +35,7 @@ import { anchorOf, isChatTurn, openReplyTurn, pendingReplyOf, textCompletionQuie
 import { askAfresh, askServer, logBackendFailure } from '../../backend-asks.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStop, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
+import { fetchReply } from '../../model-answer.js';
 import { learnChatTemplate, rememberChatTemplate, rememberServedModel } from '../../model-templates.js';
 import { statusReply } from '../../status-reply.js';
 
@@ -693,11 +694,11 @@ export const generateTextCompletion = withGenerationStop(async function (request
         }
 
         if (request.body.api_type === TEXTGEN_TYPES.OLLAMA && request.body.stream) {
-            const stream = await fetchOutgoing(url, args);
+            const stream = await fetchReply(url, args);
             storeTokenCountRows();
             await parseOllamaStream(stream, request, response, pendingAssistantPersist, warnings);
         } else if (request.body.stream) {
-            const completionsStream = await fetchOutgoing(url, args);
+            const completionsStream = await fetchReply(url, args);
             storeTokenCountRows();
             if (request.body.api_type === TEXTGEN_TYPES.LLAMACPP) {
                 await pipeLlamaCppCompactStream(completionsStream, response, pendingAssistantPersist, warnings, Math.max(1, Number(request.body.n) || 1));
@@ -707,7 +708,7 @@ export const generateTextCompletion = withGenerationStop(async function (request
                 await forwardAndPersistCompactStream(completionsStream, response, pendingAssistantPersist, json => json?.choices?.[0]?.text, null, warnings);
             }
         } else {
-            const completionsReply = await fetchOutgoing(url, args);
+            const completionsReply = await fetchReply(url, args);
             storeTokenCountRows();
 
             if (completionsReply.ok) {

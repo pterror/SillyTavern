@@ -470,6 +470,13 @@ const changesOf = ({ chat, effectChanges = [] }) => [...effectChanges, ...chat.r
 const roundOf = ({ round }) => (round ? { gen_id: round.id } : {});
 
 /**
+ * @param {any} pending
+ * @param {number} choice
+ * @returns {string | null} why the model's reply isn't whole, `ModelAnswer.cutOff`; null too where the user stopped it
+ */
+const cutOffOf = ({ round, generationStop }, choice) => (generationStop?.stopped ? null : round?.answer?.cutOff(choice) ?? null);
+
+/**
  * Who stores the reply, whose tab goes to it, unless the tab has gone to another chat since.
  * @param {import('./chat-request.js').ChatContext} chat
  * @returns {Promise<import('./chat-engine.js').Actor>}
@@ -565,6 +572,8 @@ async function finishedReply(pending, generatedText, { isWhole = true } = {}) {
     Object.assign(extra, await generatedBy(pending), pending.isContinue ? {} : roundOf(pending));
     const activations = activationsOf(pending);
     if (activations) /** @type {Record<string, unknown>} */ (extra).activations = activations;
+    // Undefined too, so that one that goes on loses what it was cut off by before.
+    if (isWhole && (pending.isContinue || cutOffOf(pending, 0))) /** @type {Record<string, unknown>} */ (extra).cut_off = cutOffOf(pending, 0) ?? undefined;
     if (isWhole) await storeReplyImages(pending, /** @type {Record<string, unknown>} */ (extra));
     return { mes, extra, times, title: typeof pending.title === 'string' ? pending.title : '' };
 }
@@ -658,7 +667,8 @@ async function storeAlternatives(pending, nodeId, { title, times, changes, write
             ? { reasoning: alternative.reasoning, reasoningEndedAt: null, signature: null, parseOff: false, suffixFrom: 0 }
             : null;
         const finished = finishReply({ ...pending, isContinue: false, replyStream }, alternative.text, alternative.completion ?? {});
-        Object.assign(finished.extra, by, roundOf(pending));
+        const cutOff = cutOffOf(pending, given.indexOf(alternative) + 1);
+        Object.assign(finished.extra, by, roundOf(pending), cutOff === null ? {} : { cut_off: cutOff });
         if (activations) /** @type {Record<string, unknown>} */ (finished.extra).activations = activations;
         const content = { ...spokenBy(pending), is_user: false, mes: finished.mes, title, extra: { ...finished.extra }, send_date: Date.now(), ...times };
         const added = await store.chats.appendMessages({ tree, after, contents: [content], changes: [changes], actor: { user: session.actor().user }, writer });

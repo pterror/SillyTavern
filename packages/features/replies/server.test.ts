@@ -36,6 +36,9 @@ function feature() {
     const ports: Ports = {
         running: async ({ chat }) => (chat?.tree === '7' ? [round('r1', 'a')] : []),
         start: async (_context, { history }) => (history === '7' ? { round: 'r2', isStored: true } : null),
+        failed: async () => [],
+        deleteFailed: async () => {},
+        failedAnswer: () => Promise.reject(new Error('not asked')),
         dismiss: (_user, id) => id === 'r1',
         save: async () => null,
         stop: async (_user, id) => {

@@ -22,11 +22,12 @@ import type { TextEdit, View } from '@st/kit';
 import type { Thumbnail } from '@st/protocol';
 import { NAME_STYLE_SCOPE_CLASS } from '@st/protocol/name-styles';
 import { text } from '@st/protocol/text';
-import type { Data } from '@st/protocol/text';
+import type { Data, Text } from '@st/protocol/text';
 import { sameValue } from '@st/protocol/voice';
 import type { Message } from '../protocol.ts';
 import { Attachments } from './Attachments.tsx';
 import { Changes } from './Changes.tsx';
+import { Failures } from './Failures.tsx';
 import { Question } from './Question.tsx';
 import { PLACED, chatAction } from './actions.ts';
 import { attachedTo } from './attachments.ts';
@@ -261,6 +262,11 @@ function StoredBody(props: { page: ChatPage; row: Row }): View {
         const stored = message()?.extra['reasoning'];
         return (reply === null ? (typeof stored === 'string' ? stored : '') : reply.reasoning) as Data;
     };
+    const cutOff = (): Text | null => {
+        const why = running() === null ? message()?.extra['cut_off'] : undefined;
+        if (typeof why !== 'string') return null;
+        return why === 'length' ? text`hit the length limit` : text`${why as Data}`;
+    };
     const voiceOf = (reads: 'message' | 'reasoning') =>
         createMemo(
             () => {
@@ -316,6 +322,10 @@ function StoredBody(props: { page: ChatPage; row: Row }): View {
             <Show when={page.numberOf(row().key) === 1}>
                 <Question page={page} at={null} />
                 <Changes page={page} at={null} />
+                {/* Of a greeting that no message stands for yet, they are under it. */}
+                <Show when={isStored()}>
+                    <Failures page={page} at={null} isPast />
+                </Show>
             </Show>
             <Show when={reasoning() !== ''}>
                 <Section title={text`Reasoning`} collapsible>
@@ -410,6 +420,10 @@ function StoredBody(props: { page: ChatPage; row: Row }): View {
                 </Show>
                 <Show when={message()?.damaged}>
                     <Status tone="warning" text={text`Part of this message can’t be read.`} />
+                </Show>
+                <Show when={cutOff()}>{(why) => <Note text={text`Cut off: ${why()}`} />}</Show>
+                <Show when={isStored() || (message() !== null && page.numberOf(row().key) === 1)}>
+                    <Failures page={page} at={message()!.message} isPast={!page.isNewest(row().key)} />
                 </Show>
                 <Show when={row().reply?.error}>
                     {(error) => (

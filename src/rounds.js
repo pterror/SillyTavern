@@ -10,7 +10,9 @@ import { inLastRound } from './reply-round.js';
 import { chatContext, chatSettings, pointOfReply } from './chat-request.js';
 import { storeUnsaved } from './assistant-reply-persist.js';
 import { promptFailure } from './damaged.js';
+import { keepFailed } from './failed-replies.js';
 import { closeGenerationStop, dropGeneration, openGenerationStop, stopGenerationById } from './generation-stop.js';
+import { ModelAnswer, answering } from './model-answer.js';
 import { greetingShown } from './pending-first-message.js';
 import { CHOOSING, NotInLibrary, REPLY_RULE_SETTINGS, presentAt, presentIds, replyRulesOf } from './present.js';
 import { nextSpeakers, SpeakerUnknown } from './next-speakers.js';
@@ -61,6 +63,7 @@ export const roundEvents = new EventEmitter();
  * @property {(() => Promise<void>) | null} finishKept `finishKeptReply`
  * @property {(() => string) | null} unstored the text so far of a reply that isn't stored; null until its prompt is built
  * @property {string | null} into the message the reply is stored as already, because something was said under it
+ * @property {ModelAnswer} answer what the model's server answered
  * @property {import('express').Request} request
  * @property {TurnResponse} response
  * @property {import('./generation-stop.js').StopEntry} entry
@@ -163,6 +166,8 @@ export class Round extends EventEmitter {
         this.regenerated = null;
         /** Why there is no reply, for the user, until they dismiss it. @type {string | null} */
         this.error = null;
+        /** Whether why there is no reply is kept with the message instead (failed-replies.js). */
+        this.isKept = false;
         /** Why nobody replies, where that needs an explanation. @type {string | null} */
         this.nobody = null;
         /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -225,12 +230,14 @@ export class Round extends EventEmitter {
             finishKept: null,
             unstored: null,
             into: null,
+            answer: new ModelAnswer(),
             request,
             response,
             entry,
         };
         response.locals.round = {
             id: this.mark,
+            answer: turn.answer,
             regenerated: () => this.regenerated,
             began: (/** @type {Pick<Turn, 'after' | 'before' | 'keep' | 'finishKept'>} */ at) => {
                 Object.assign(turn, at);
@@ -281,10 +288,33 @@ export class Round extends EventEmitter {
         } finally {
             closeGenerationStop(this.current.entry);
             this.error = this.#errorOf(this.current);
+            if (this.error !== null) await this.#keepFailed(this.current, this.error);
             this.over = true;
             this.emit('turn');
             this.#changed();
             this.#forgetLater();
+        }
+    }
+
+    /**
+     * Keeps a request that gave no reply with the message it was for, in place of `error`.
+     * @param {Turn} turn
+     * @param {string} error
+     */
+    async #keepFailed({ type, answer, into, after, entry }, error) {
+        if (!answer.isAsked || UNSTORED.has(type) || this.isForUser || this.dropped || entry.unsaved || this.tree === null) return;
+        const why = answer.why();
+        try {
+            await keepFailed(await requestStore(this.asked), this.tree, into ?? after, {
+                service: answer.service,
+                model: await answer.model || null,
+                status: answer.status,
+                why: why.is === 'empty' && this.failed ? { is: 'other', said: error } : why,
+            }, answer.text);
+            this.error = null;
+            this.isKept = true;
+        } catch (problem) {
+            console.error('Could not keep a failed reply:', problem);
         }
     }
 
@@ -332,7 +362,7 @@ export class Round extends EventEmitter {
      * @param {Turn} turn the round's last
      * @returns {string | null} null when it has a reply, or needs none
      */
-    #errorOf({ type, response, entry }) {
+    #errorOf({ type, response, entry, answer }) {
         if (entry.unsaved) return `The reply couldn't be saved (${entry.unsaved.reason}).`;
         if (this.isLost) return 'The messages it was for are gone.';
         if (this.stopped || entry.discarded || (UNSTORED.has(type) && !this.isForUser && !this.isAwaited)) return null;
@@ -343,7 +373,7 @@ export class Round extends EventEmitter {
         if (!this.failed) return this.began && !entry.persisted && !this.asked.body.client_tools?.length ? 'The model gave no reply.' : null;
         try {
             const { error } = JSON.parse(Buffer.concat(response.chunks).toString());
-            if (typeof error?.message === 'string' && error.message !== '') return error.message;
+            if (typeof error?.message === 'string' && error.message !== '') return answer.clean(error.message);
         } catch { /* Not every backend's error is JSON. */ }
         return 'The reply couldn\'t be generated.';
     }
@@ -600,7 +630,7 @@ export class Round extends EventEmitter {
     async #generate(turn, generate) {
         const { request, response, entry } = turn;
         try {
-            await generate(request, /** @type {any} */ (response));
+            await answering.run(turn.answer, () => generate(request, /** @type {any} */ (response)));
             if (!response.writableFinished) await new Promise(resolve => response.once('finish', resolve));
             await Promise.allSettled([...entry.persists]);
             await turn.finishKept?.();

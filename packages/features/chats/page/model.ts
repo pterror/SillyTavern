@@ -13,7 +13,7 @@ import { lineChanges } from './changes.ts';
 import { messageEdits } from './edits.ts';
 import { isSameList, keyed } from './keyed.ts';
 import { chatLine } from './line.ts';
-import type { ChatPorts, PromptShown, ReplyAsked, Where } from './ports.ts';
+import type { ChatPorts, FailedReply, PromptShown, ReplyAsked, Where } from './ports.ts';
 import { stateQuestions } from './questions.ts';
 import { placeOf, replyAtEnd, rowMaker } from './rows.ts';
 import type { Row, Unstored } from './rows.ts';
@@ -50,12 +50,16 @@ export type Opened =
     | { readonly is: 'choosing' }
     /** The lorebook entries a reply used, against `anchor`. */
     | { readonly is: 'entries'; readonly message: string; readonly anchor?: Anchor | undefined }
+    /** The requests at the message `at`, or the start, that gave no reply. */
+    | { readonly is: 'failed'; readonly at: string | null }
     | { readonly is: 'prompt'; readonly title: Text; readonly load: () => Promise<PromptShown> };
 
 /** `history`: the one the tab is in once it was done. */
 type UndoOffer = { readonly about: Text; readonly history: string; readonly run: () => Promise<void> };
 /** What a tab can take back, kept while a change at a start takes it to another. */
 export const undoOffer = () => createSignal<UndoOffer | null>(null);
+
+const NONE: readonly FailedReply[] = [];
 
 /** The chat one tab shows, and what can be done there. Every part of the page and every action is given this. */
 export function chatPage(options: {
@@ -81,6 +85,16 @@ export function chatPage(options: {
             },
             { equals: isSameList },
         ),
+    };
+    const failedByMessage = createMemo(() => {
+        const found = new Map<string | null, FailedReply[]>();
+        for (const each of all.failed()) found.set(each.message, [...(found.get(each.message) ?? []), each]);
+        return found;
+    });
+    const failed = {
+        at: (message: string | null): readonly FailedReply[] => failedByMessage().get(message) ?? NONE,
+        remove: (ids: readonly string[]) => done(all.deleteFailed(history, ids)),
+        answer: (id: string) => all.failedAnswer(history, id),
     };
     const [offer, setUndo] = options.undo;
     const undo = () => (offer()?.history === history ? offer() : null);
@@ -170,10 +184,7 @@ export function chatPage(options: {
         offerUndo,
         reply: (message) => done(replies.start({ type: 'normal', history, at: message })),
         keep(typed) {
-            setFailure(
-                null,
-                text`Your new swipe’s text was moved to the text box.`,
-            );
+            setFailure(null, text`Your new swipe’s text was moved to the text box.`);
             return box.add(typed);
         },
     });
@@ -495,6 +506,7 @@ export function chatPage(options: {
         },
         dismiss: (reply: string) => done(replies.dismiss(reply)),
         saveReply: (reply: string) => done(replies.save(reply)),
+        failed,
         isAutomatic: () => replies.automatic(),
         setAutomatic: (on: boolean) => done(replies.setAutomatic(on)),
     };

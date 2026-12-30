@@ -1,11 +1,14 @@
-import { actions, queries, RUNNING_VIEW } from './protocol.ts';
-import type { Itemization, Queries, RunningRound, RunningView, Start } from './protocol.ts';
+import { actions, FAILED_VIEW, queries, RUNNING_VIEW } from './protocol.ts';
+import type { Failed, Itemization, Queries, RunningRound, RunningView, Start } from './protocol.ts';
 import { defineFeature, entity } from '@st/server-ui';
 import type { ActionContext, QueryContext, User, ViewContext } from '@st/server-ui';
 
 export type Ports = {
     // Those for the line the tab is on, in the order they started, with those that failed.
     running(context: ViewContext): Promise<(Omit<RunningRound, 'here'> & { session: string | null })[]>;
+    // Those of the line the tab is on.
+    failed(context: ViewContext): Promise<Failed[]>;
+    deleteFailed(user: User, history: string, ids: readonly string[]): Promise<void>;
     // Resolves once the user's message is stored, or can't be; null without such a history. Failures that show in the
     // chat are dismissed, after storing replies that weren't. `refused`: one still couldn't be, so nothing was started.
     start(
@@ -22,6 +25,7 @@ export type Ports = {
     prompt(context: QueryContext, asked: Queries['replies.prompt']): Promise<Itemization>;
     promptOf(context: QueryContext, asked: Queries['replies.promptOf']): Promise<Itemization>;
     quiet(context: QueryContext, asked: Queries['replies.quiet']): Promise<string>;
+    failedAnswer(context: QueryContext, asked: Queries['replies.failedAnswer']): Promise<string>;
     automatic: {
         // For the line the tab is on.
         in(context: ViewContext): Promise<boolean>;
@@ -49,14 +53,18 @@ export function repliesFeature(ports: Ports, ownViews: string[] = []) {
 
     return defineFeature({
         schemas: actions,
-        views: { [RUNNING_VIEW]: running },
-        followChat: [RUNNING_VIEW],
+        views: {
+            [RUNNING_VIEW]: running,
+            [FAILED_VIEW]: async (context) => (context.chat ? ports.failed(context) : []),
+        },
+        followChat: [RUNNING_VIEW, FAILED_VIEW],
         sessionClosed: (session) => ports.automatic.stop(session),
         querySchemas: queries,
         queries: {
             'replies.prompt': ports.prompt,
             'replies.promptOf': ports.promptOf,
             'replies.quiet': ports.quiet,
+            'replies.failedAnswer': ports.failedAnswer,
         },
         saves: { 'replies.start': 'steps', 'replies.save': 'steps' },
         actions: {
@@ -70,6 +78,10 @@ export function repliesFeature(ports: Ports, ownViews: string[] = []) {
                 ports.dismiss(context.user, round)
                     ? { changed: [RUNNING_VIEW] }
                     : { rejected: 'This message is gone already.', changed: [RUNNING_VIEW] },
+            'replies.deleteFailed': async (context, { history, ids }) => {
+                await ports.deleteFailed(context.user, history, ids);
+                return { changed: [FAILED_VIEW], own: [FAILED_VIEW] };
+            },
             'replies.save': async (context, { round }) => {
                 const saved = await ports.save(context.user, round);
                 const shown = { changed: [RUNNING_VIEW], own: [...ownViews, RUNNING_VIEW] };

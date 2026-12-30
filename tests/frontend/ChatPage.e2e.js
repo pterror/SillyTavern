@@ -166,7 +166,8 @@ test('a reply that fails says so and the message stays', async ({ page }) => {
     await send(page, 'Hello.');
     await expect(last).toContainText('No reply:');
     await expect(messages.nth(1)).toContainText('Hello.');
-    await use(last, 'Dismiss');
+    await use(last, 'Delete Failure');
+    await expect(last).not.toContainText('No reply:');
     await expect(last).toContainText('Hello.');
 });
 

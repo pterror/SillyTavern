@@ -97,6 +97,12 @@ is, because it is nobody's, or from a name. A narrator's or unknown speaker's me
 
 `{{char}}` is the speaker. With no speaker it is everyone present, as `{{group}}` is.
 
+A request that gave no reply is no message and no state: it is kept beside the message it was for, or the start, until the
+user deletes it, and never reaches a prompt. A copy of the message doesn't take it along. It is erased with the message or
+the history, so what comes back from the recycle bin still has it. Per history the store's meta values hold a list of them
+(`failed_replies:<history>`), and each answer by itself (`failed_reply:<id>`), up to 48 KB of it: its first 32 and last 16.
+Why a reply was cut off is in its `extra.cut_off`, and doesn't count when two messages are compared.
+
 ### Sending while a reply is written
 
 The user agreed to these for now. (user)

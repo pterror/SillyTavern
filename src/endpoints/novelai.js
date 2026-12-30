@@ -15,6 +15,7 @@ import { anchorOf, isChatTurn, openReplyTurn, pendingReplyOf, textCompletionQuie
 import { withGenerationStop } from '../generation-stop.js';
 import { forwardAndPersistCompactStream } from './backends/text-completions.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
+import { fetchReply } from '../model-answer.js';
 import { statusReply } from '../status-reply.js';
 
 const API_NOVELAI = 'https://api.novelai.net';
@@ -391,7 +392,7 @@ export const generateNovel = withGenerationStop(async function (req, res) {
     try {
         const baseURL = (req.body.model.includes('kayra') || req.body.model.includes('erato')) ? TEXT_NOVELAI : API_NOVELAI;
         const url = req.body.streaming ? `${baseURL}/ai/generate-stream` : `${baseURL}/ai/generate`;
-        const response = await fetchOutgoing(url, { method: 'POST', ...args });
+        const response = await fetchReply(url, { method: 'POST', ...args });
         if (tokenCountRows) {
             const rows = tokenCountRows;
             Promise.resolve(pendingAssistantPersist?.itemization).catch(() => {})

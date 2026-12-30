@@ -1,6 +1,7 @@
 import { chatContext, pointOfReply } from './chat-request.js';
 import { finishKeptReply, keepReply, unstoredReply, unstoredText } from './assistant-reply-persist.js';
 import { storedForm } from './chat-engine.js';
+import { connectionFor } from './connection.js';
 import { timedEffectChanges, timedEffectsAt } from './chat-timed-effects.js';
 import { authoredContent } from './message-authorship.js';
 import { NoSuchSpeaker, userMessage } from './messages-as.js';
@@ -241,6 +242,10 @@ export async function pendingReplyOf(request, response, turn, built, generatedBy
         countText: built.countText,
         finish: readReplyFinishSettings(directories, { ...generatedBy, settingsContext: prompt.settingsContext, name1: built.name1, name2: built.name2 }),
     };
+    if (round?.answer) {
+        const { type, koboldCpp, model } = connectionFor(directories, prompt.settingsContext);
+        Object.assign(round.answer, { service: koboldCpp ? 'koboldcpp' : type ?? '', model: generatedBy.model ?? (model || null) });
+    }
     round?.began({
         after: anchorNodeId, before: prompt.isContinue ? String(built.anchorContent?.mes ?? '') : '',
         keep: () => keepReply(pending), finishKept: () => finishKeptReply(pending),

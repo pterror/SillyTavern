@@ -12,6 +12,7 @@ import { ENTRY_TITLE_FIELD, FIELD, TYPE } from './library-codes.js';
 import { linkedTo } from './linked-to-characters.js';
 import { presentIds } from './present.js';
 import { CROP_FIELDS } from './thumbnail-urls.js';
+import { failedErasedWith } from './failed-replies.js';
 import { filesLeftBy, removeUnusedFiles } from './unused-files.js';
 import { uuidv7 } from './util.js';
 
@@ -446,6 +447,7 @@ async function erase(store, item) {
     const { items, histories, messages } = await withEarlierLines(store, item);
     await lib.store.commit([
         ...await filesLeftBy(lib, { histories, messages }),
+        ...await failedErasedWith(store, { histories, messages }),
         ...items.map(each => ({ kind: 'binEmptied', ...each, time: chats.now() })),
         { kind: 'metaValue', key: ERASED_META, json: JSON.stringify(crypto.randomUUID()) },
     ]);

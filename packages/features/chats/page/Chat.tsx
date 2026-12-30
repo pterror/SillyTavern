@@ -8,6 +8,7 @@ import { Attachments } from './Attachments.tsx';
 import { Adding, Applying, Changes, Choosing } from './Changes.tsx';
 import { ActionButtons, ActionMenu, MessageBody, MessageTitle, messageCss } from './Message.tsx';
 import { Prompt } from './Prompt.tsx';
+import { Failures, FailuresDialog } from './Failures.tsx';
 import { Question } from './Question.tsx';
 import { PLACED, remove } from './actions.ts';
 import { shownHistory } from './line.ts';
@@ -75,6 +76,7 @@ function History(props: {
                 <Note text={text`Nothing here yet.`} />
                 <Question page={page} at={null} />
                 <Changes page={page} at={null} />
+                <Failures page={page} at={null} isPast={false} />
             </Show>
             <Show when={isAnySelected()}>
                 <Row>
@@ -177,6 +179,8 @@ function OpenedDialog(props: { page: ChatPage; opened: Opened }): View {
                 // Its close is told of only after a press outside it, which may have opened another.
                 onClose: () => page.closeThat(opened),
             });
+        case 'failed':
+            return <FailuresDialog page={page} at={opened.at} onClose={page.close} />;
         case 'prompt':
             return <Prompt page={page} title={opened.title} load={opened.load} onClose={page.close} />;
         case 'versions':

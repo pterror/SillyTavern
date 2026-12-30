@@ -16,6 +16,7 @@ import { withGenerationStop } from '../../generation-stop.js';
 import { forwardAndPersistCompactStream } from './text-completions.js';
 import { askAfresh, isFailing } from '../../backend-asks.js';
 import { fetchOutgoing } from '../../outgoing-fetch.js';
+import { fetchReply } from '../../model-answer.js';
 import { statusReply } from '../../status-reply.js';
 
 /**
@@ -236,7 +237,7 @@ export const generateKobold = withGenerationStop(async function (request, respon
     for (let i = 0; i < MAX_RETRIES; i++) {
         try {
             const url = request.body.streaming ? `${request.body.api_server}/extra/generate/stream` : `${request.body.api_server}/v1/generate`;
-            const response = await fetchOutgoing(url, { method: 'POST', ...args });
+            const response = await fetchReply(url, { method: 'POST', ...args });
             storeTokenCountRows();
 
             if (request.body.streaming) {

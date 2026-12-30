@@ -271,7 +271,8 @@
         gap: var(--st-space-2);
     }
 
-    [data-kit='note'] {
+    [data-kit='note'],
+    [data-kit='note'] + [data-kit='date-time'] {
         margin: 0;
         color: var(--st-muted);
         font-size: 0.875em;

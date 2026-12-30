@@ -5,12 +5,30 @@ import { draftChange } from '@st/protocol/documents';
 import type { Data } from '@st/protocol/text';
 
 export const RUNNING_VIEW = 'replies.running';
+// The requests that gave no reply, on the line the tab is on, oldest first (`Failed[]`). They stay until deleted.
+export const FAILED_VIEW = 'replies.failed';
+
+// `message`: the one it was to reply to, or to stand in place of; null for the start. `service`: a `connection/type`.
+// `status`: of the HTTP answer; null if none came. `why`: as `Why` in src/model-answer.js.
+export type Failed = {
+    id: string;
+    message: string | null;
+    time: number;
+    service: string;
+    model: string | null;
+    status: number | null;
+    why: {
+        is: 'error' | 'unreachable' | 'broken' | 'blocked' | 'length' | 'ended' | 'empty' | 'other';
+        said: string | null;
+    };
+};
 
 // Replies being generated one after another for the line the tab is on. `asked`: the generation id the page asked with;
 // no page has it if none asked. `after`: the message the current reply goes under (`type` `normal`) or in place of, null
 // for the start. `into`: the message it is stored as already, because something was said under it. `speaker` and `waiting`: ids of who speaks and of those who speak next, in order. `here`: whether this tab's session asked.
 // `text` and `reasoning`: all of the current reply so far, for a continuation with what it is added to; null before the
-// model wrote anything. `error`: it ended without a reply, and why; it stays until dismissed or another is started.
+// model wrote anything. `error`: why it ended without a reply, if that isn't in
+// `FAILED_VIEW`; it stays until dismissed or another is started.
 // `unsaved`: the reply is written but couldn't be stored; that is tried again before another is started.
 export type RunningRound = {
     id: string;
@@ -84,6 +102,8 @@ export const queries = {
     'replies.prompt': v.object({ ...where, text: v.optional(v.string()) }),
     // The prompt a stored reply was written with: an `Itemization`.
     'replies.promptOf': v.object({ message: messageId }),
+    // What the model's server answered, without the key: text.
+    'replies.failedAnswer': v.object({ history: entityId, id: v.pipe(v.string(), v.uuid()) }),
     // What the model answers there to `prompt`. Nothing of it is stored, and it is stopped if the page goes.
     'replies.quiet': v.object({ ...where, prompt: v.string() }),
 } satisfies ActionSchemas;
@@ -96,6 +116,10 @@ export const actions = {
     'replies.stop': v.object({ round }),
     // An `unsaved` reply is thrown away.
     'replies.dismiss': v.object({ round }),
+    'replies.deleteFailed': v.object({
+        history: entityId,
+        ids: v.pipe(v.array(v.pipe(v.string(), v.uuid())), v.minLength(1)),
+    }),
     // Tries again to store the `unsaved` reply.
     'replies.save': v.object({ round }),
     'replies.automatic': v.object({ on: v.boolean() }),

@@ -2,7 +2,7 @@ import * as v from 'valibot';
 import type { ActionSchemas, PageSpec } from '@st/protocol';
 import { textString } from '@st/protocol/text';
 import type { Data } from '@st/protocol/text';
-import { DRAWER_FIELDS, PAGE_PATHS, PAGE_TAGS, PLACES, SETTINGS, TAGS } from './settings-index.js';
+import { BACKENDS, DRAWER_FIELDS, PAGE_PATHS, PAGE_TAGS, PLACES, SETTINGS, TAGS } from './settings-index.js';
 import type { LayoutPlace } from './prompt-layout.ts';
 
 import type {
@@ -197,6 +197,10 @@ export function pageFieldOf(setting: string): Field | undefined {
     }
     return onPage.get(setting) ?? undefined;
 }
+
+/** What a `connection/type` is called; null for one there isn't. */
+export const labelOfBackend = (type: string): Text | null =>
+    Object.hasOwn(BACKENDS, type) ? BACKENDS[type as Backend] : null;
 
 /** What the setting is called; null for a name that is none. */
 export const labelOfSetting = (setting: string): Text | null =>

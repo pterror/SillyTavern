@@ -30,7 +30,7 @@ import { swipesFeature } from '@st/swipes/server';
 import { swipesPorts } from './swipes-ports.js';
 import { activationsFeature } from '@st/activations/server';
 import { repliesFeature } from '@st/replies/server';
-import { RUNNING_VIEW } from '@st/replies/protocol';
+import { FAILED_VIEW, RUNNING_VIEW } from '@st/replies/protocol';
 import { worldbuildingFeature } from '@st/worldbuilding/server';
 import { nameStylesFeature } from '@st/name-styles/server';
 import { storedImageUrl } from '@st/name-styles/name-style';
@@ -108,6 +108,7 @@ import { damageMessage } from './damaged.js';
 import { openReading, outsideReadings, reading } from '../engine/reads.js';
 import { actionsOf, duringAction } from './action-memory.js';
 import { isAutomatic, startAutomatic, stopAutomatic } from './automatic-replies.js';
+import { answerOfFailed, deleteFailed, failedOn } from './failed-replies.js';
 import { failedRounds, roundEvents, roundOf, runningRounds, stopRound } from './rounds.js';
 import { promptRequest, quietReply, startReply } from './reply-start.js';
 import { apiOf, chatSourceOf, connectionFor, connectionOf, connectionOfUpstream, limitedConnectionOf } from './connection.js';
@@ -502,6 +503,19 @@ const repliesPorts = {
                 };
             },
         ),
+    async failed({ user, actsFor }) {
+        const store = await userStore(directoriesOf(user), user.handle);
+        const point = await pointOfSession(store.chats, actsFor);
+        return point === null ? [] : failedOn(store, point);
+    },
+    async deleteFailed(user, history, ids) {
+        await deleteFailed(await userStore(directoriesOf(user), user.handle), BigInt(history), ids);
+    },
+    async failedAnswer({ user }, { history, id }) {
+        const answer = await answerOfFailed(await userStore(directoriesOf(user), user.handle), BigInt(history), id);
+        if (answer === null) throw new Refused('This was deleted already.');
+        return answer;
+    },
     async start(context, payload) {
         const chat = await tabChat(context, payload.history);
         if (!chat) return null;
@@ -558,7 +572,7 @@ const repliesPorts = {
 
 for (const [event, view] of [['changed', RUNNING_VIEW], ['typed', BOX_VIEW]])
     roundEvents.on(event, (/** @type {import('./rounds.js').Round} */ round) => {
-        ui.changed({ handle: round.handle, directories: round.asked.user.directories }, [view]);
+        ui.changed({ handle: round.handle, directories: round.asked.user.directories }, view === RUNNING_VIEW && round.isKept ? [view, FAILED_VIEW] : [view]);
     });
 
 /** @type {import('@st/activations/server').Ports} */
@@ -1054,7 +1068,7 @@ export const ui = createUi([backgrounds, settings, personas.feature, presetsFeat
     },
     acting: act => reading(act),
     // A reply being written stands where its message will.
-    together: [[MESSAGES_VIEW, RUNNING_VIEW]],
+    together: [[MESSAGES_VIEW, RUNNING_VIEW, FAILED_VIEW]],
     // One reading (`engine/reads.js`) per view read, spanning all its parts.
     reading() {
         const one = openReading();

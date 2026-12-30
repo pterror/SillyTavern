@@ -12,8 +12,8 @@ import type { Command } from '@st/page/commands';
 import { isText, text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import type { Upload } from '@st/protocol/upload';
-import { RUNNING_VIEW } from '@st/replies/protocol';
-import type { Itemization, RunningView } from '@st/replies/protocol';
+import { FAILED_VIEW, RUNNING_VIEW } from '@st/replies/protocol';
+import type { Failed, Itemization, RunningView } from '@st/replies/protocol';
 import { labelOfSetting } from '@st/settings/protocol';
 import { Swipes } from '@st/swipes/page';
 import type { OldPage as SwipesOldPage, SeenLists } from '@st/swipes/page';
@@ -21,6 +21,7 @@ import { characterFinder } from '@st/recent-history/page';
 import type { TabsCompat } from '@st/tabs/page';
 import type { OpenedHow } from './character-actions.ts';
 import { copyText } from './copy.ts';
+import { failedShown } from './failed-replies.ts';
 import { attachable } from './file-text.ts';
 
 // What the chat page gets from the other features, and its actions as the window's commands.
@@ -180,6 +181,7 @@ export function chatPorts(options: {
         }),
         replies(client) {
             const view = client.view<RunningView>(RUNNING_VIEW);
+            const failed = client.view<Failed[]>(FAILED_VIEW);
             return {
                 running: () => view()?.rounds ?? [],
                 async start(asked, again = false) {
@@ -190,6 +192,10 @@ export function chatPorts(options: {
                 stop: (round) => client.send('replies.stop', { round }),
                 dismiss: (round) => client.send('replies.dismiss', { round }),
                 save: (round) => client.send('replies.save', { round }),
+                failed: () => (failed() ?? []).map(failedShown),
+                deleteFailed: (history, ids) => client.send('replies.deleteFailed', { history, ids }),
+                failedAnswer: async (history, id) =>
+                    answered<string>(client.send('replies.failedAnswer', { history, id })),
                 automatic: () => view()?.automatic ?? false,
                 setAutomatic: (on) => client.send('replies.automatic', { on }),
             };

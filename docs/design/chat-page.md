@@ -128,6 +128,14 @@ Easy to change.
   and one action shows all of them from a state on (`outsideMedia` held there). The old setting that allows media of
   other sites still allows it in texts.
 - An error shows on the message it concerns.
+- A request that reached for the model's server and gave no reply is kept with the message it was for, or that it was to
+  stand in place of, or with the start: when, why, the service, the model, the status and what the server answered, never
+  the key. It stays through other replies, reloads and restarts until the user deletes it. Each message shows one line,
+  the last failure, as an error on the newest message and as a note on those before; `All 3` opens the rest. An answer is
+  fetched when it is opened. What failed before anything was sent shows until it is dismissed.
+- A reply the service ended early says so under it: `Cut off: hit the length limit`, else the service's own word
+  (`Cut off: PROHIBITED_CONTENT`). It is kept with that swipe, and a continuation that ends well takes it away. Normal
+  ends, tool calls and the user's own stop show nothing.
 - A reply goes on when its tab closes. A tab opened later shows it.
 - Not in this version: auto-swipe and its blacklist, the list and gallery switch, "expand message actions", settings
   for click-to-edit, delete confirmation and auto-saving edits, token probabilities (the server doesn't keep them), tool calls.
@@ -150,7 +158,8 @@ what draws.
 | `chats.box` | the unsent text at the point, and the files waiting with it |
 | `chats.edits` | the unfinished edits of messages on the line |
 | `chats.changes` | what the states of the line change, for the kinds the page shows |
-| `replies.running` | the replies being written or failed, with their text |
+| `replies.running` | the replies being written, with their text, and those that failed and aren't kept |
+| `replies.failed` | the requests on the line that gave no reply, without what was answered |
 
 - **Each message is sent once.** A message is an entity of its own, also when several lines or chats share it. Its token
   count, its links to lorebook entries and its speaker's name change without it, so they stand beside it.
@@ -285,7 +294,9 @@ the page did.
 
 - `chats.messages` sends the whole line, newest messages first, and `chats.box` the unsent text.
 - `replies.start` starts a reply over the connection: send, regenerate, swipe or continue, in one trip with the text
-  sent. `replies.running` carries the text so far, and a failed reply with its error until it is dismissed or another
-  is asked for there. `replies.save` tries again to store one that couldn't be.
+  sent. `replies.running` carries the text so far, and a reply that failed before anything was sent, with its error,
+  until it is dismissed or another is asked for there. `replies.save` tries again to store one that couldn't be.
+- `replies.failed` lists the requests that gave no reply, `replies.failedAnswer` reads what the server answered to one, and
+  `replies.deleteFailed` deletes them.
 - `chats.edits` with actions to write, finish and drop an edit's draft.
 - A window can have any number of chat tabs.

@@ -26,6 +26,19 @@ export type RunningReply = {
     readonly unsaved: boolean;
 };
 
+/** A request for a reply that gave none. */
+export type FailedReply = {
+    readonly id: string;
+    /** The message it was to reply to, or to stand in place of; null for the start. */
+    readonly message: string | null;
+    /** Epoch ms. */
+    readonly time: number;
+    /** Goes on from "No reply:". */
+    readonly why: Text;
+    /** What was asked, and how it was answered. */
+    readonly facts: readonly { readonly label: Text; readonly value: Text }[];
+};
+
 export type ReplyAsked = {
     history: string;
     /** `impersonate`: the user's next message, which goes with what they typed. */
@@ -90,6 +103,11 @@ export type Replies = {
     readonly dismiss: (reply: string) => Promise<ActionResult>;
     /** Tries again to store an `unsaved` reply. */
     readonly save: (reply: string) => Promise<ActionResult>;
+    /** On the line the tab is on, oldest first. */
+    readonly failed: () => readonly FailedReply[];
+    readonly deleteFailed: (history: string, ids: readonly string[]) => Promise<ActionResult>;
+    /** What the model's server answered. Rejects with a Text. */
+    readonly failedAnswer: (history: string, id: string) => Promise<string>;
     /** Whether replies go on by themselves on the line the tab is on. */
     readonly automatic: () => boolean;
     readonly setAutomatic: (on: boolean) => Promise<ActionResult>;

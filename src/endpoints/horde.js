@@ -21,6 +21,7 @@ import {
     writeStoredMessagesFrame,
 } from './backends/llamacpp-compact-stream.js';
 import { fetchOutgoing } from '../outgoing-fetch.js';
+import { fetchReply } from '../model-answer.js';
 import { statusReply } from '../status-reply.js';
 
 const ANONYMOUS_KEY = '0000000000';
@@ -208,7 +209,7 @@ export function hordeJobOf(prompt, koboldParams, connection) {
  * @returns {Promise<any>}
  */
 async function fetchHordeJobStatus(jobId, agent) {
-    const fetchResult = await fetchOutgoing(`https://aihorde.net/api/v2/generate/text/status/${jobId}`, {
+    const fetchResult = await fetchReply(`https://aihorde.net/api/v2/generate/text/status/${jobId}`, {
         headers: { 'Client-Agent': agent },
     });
     if (!fetchResult.ok) {
@@ -350,7 +351,7 @@ export const generateHorde = withGenerationStop(async (request, response) => {
 
     let submitData;
     try {
-        const result = await fetchOutgoing(url, {
+        const result = await fetchReply(url, {
             method: 'POST',
             body: JSON.stringify(request.body),
             headers: {
