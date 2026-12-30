@@ -227,12 +227,30 @@ export function paletteAt<C extends PaletteCommand>(options: PaletteOptions<C>) 
     field.addEventListener('blur', blurred);
     field.addEventListener('input', typed);
 
+    // Where the app's styles lay the open field over the page (`position: fixed`), it is in the top layer as the list is,
+    // so what is done for overlays is done for it too (`cutBehind`).
+    const lift = () => {
+        if (getComputedStyle(field).position !== 'fixed') return;
+        field.popover = 'manual';
+        field.showPopover();
+    };
+    // Without the attribute it is no popover, which would be hidden while closed.
+    const lower = () => {
+        if (field.popover === null) return;
+        field.hidePopover();
+        field.popover = null;
+    };
     const stops = [
         handle.stop,
         open.watch(() => {
             field.setAttribute('aria-expanded', String(open.get()));
-            if (open.get()) opened();
-            else closed();
+            if (open.get()) {
+                lift();
+                opened();
+            } else {
+                closed();
+                lower();
+            }
         }),
         popover({ anchor: field, element, open, side: 'below' }),
         dismiss({ elements: [element, field], setOpen: open.set }),

@@ -74,8 +74,7 @@
 
     .commandPaletteField.text_pole[aria-expanded='true'] {
         position: fixed;
-        top: calc(var(--drawerBarTop) + 4px);
-        left: 4px;
+        inset: calc(var(--drawerBarTop) + 4px) auto auto 4px;
         width: calc(100dvw - 8px);
         z-index: 3007;
         background-color: var(--SmartThemeBlurTintColor);
