@@ -126,6 +126,8 @@ function newOpenList(target: Target, tokenizer: TokenizerState | null): OpenList
         target,
         tokenizer,
         query: '',
+        isListed: false,
+        searched: null,
         items: [],
         current: null,
         cards: new Set(),
@@ -154,6 +156,10 @@ type OpenList = {
     target: Target;
     tokenizer: TokenizerState | null;
     query: string;
+    /** Whether the page was sent the whole list since it opened it. */
+    isListed: boolean;
+    /** The query whose matches the page was sent, all of them. */
+    searched: string | null;
     items: Item[];
     current: number | null;
     /** Cards the list's greeting ops may change. */
@@ -319,11 +325,13 @@ export function swipesFeature(ports: Ports) {
             addsTo: listed.addsTo,
             chatOpen: listed.firstMessageSwipes !== null,
         };
-        for (let size = FIRST_PART; size < items.length; size *= GROWTH) {
+        // Once the page has the whole list, a part of it would take away rows it shows, one being edited among them.
+        for (let size = FIRST_PART; !openList.isListed && size < items.length; size *= GROWTH) {
             const from = Math.max(0, Math.min(items.length - size, (listed.current ?? 0) - size / 2));
             yield { ...view, items: items.slice(from, from + size), complete: false };
             await turn();
         }
+        openList.isListed = true;
         yield view;
     }
 
@@ -427,10 +435,16 @@ export function swipesFeature(ports: Ports) {
             });
             return { matches, checked: Math.min(items.length, from + SEARCH_STEP) };
         };
-        yield { query, total: items.length, ...step(0) };
+        const first = { query, total: items.length, ...step(0) };
+        // As with the list: the page has all matches of this query already, so it gets them all at once.
+        const isKnown = openList.searched === query;
+        if (!isKnown) yield first;
         for (let from = SEARCH_STEP; from < items.length;) {
             await turn();
-            if (openListOf(context) !== openList || openList.query !== query) return;
+            if (openListOf(context) !== openList || openList.query !== query) {
+                if (isKnown) yield first;
+                return;
+            }
             const found: Record<string, number[]> = {};
             let checked = from;
             const until = performance.now() + SEARCH_PART_MS;
@@ -440,8 +454,13 @@ export function swipesFeature(ports: Ports) {
                 checked = next.checked;
                 from += SEARCH_STEP;
             } while (from < items.length && performance.now() < until);
-            yield patch({ matches: found, checked });
+            if (isKnown) {
+                Object.assign(first.matches, found);
+                first.checked = checked;
+            } else yield patch({ matches: found, checked });
         }
+        openList.searched = query;
+        if (isKnown) yield first;
     }
 
     const all: ActionResult = { changed: [...VIEWS] };
@@ -475,7 +494,10 @@ export function swipesFeature(ports: Ports) {
                     sameTarget(before.target, target) &&
                     JSON.stringify(before.tokenizer) === JSON.stringify(tokenizer);
                 openLists.delete(context.session);
-                openLists.set(context.session, keep ? { ...before, query: '' } : newOpenList(target, tokenizer));
+                openLists.set(
+                    context.session,
+                    keep ? { ...before, query: '', isListed: false, searched: null } : newOpenList(target, tokenizer),
+                );
                 for (const session of openLists.keys()) {
                     if (openLists.size <= MAX_OPEN_LISTS) break;
                     openLists.delete(session);

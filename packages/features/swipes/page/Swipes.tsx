@@ -196,14 +196,14 @@ function List(props: {
         const all = matches();
         return all === null ? 0 : Object.keys(all).length;
     };
-    // While searching, only the matches are drawn.
+    // While searching, only the matches are drawn, and the greeting being edited, which may stop matching as it is typed.
     const shown = createMemo(() => {
         const all = matches();
-        return all === null ? items() : items().filter((item) => item.id in all);
+        return all === null ? items() : items().filter((item) => item.id in all || isEditing(item));
     });
     const isShown = (item: Item) => {
         const all = matches();
-        return all === null || item.id in all;
+        return all === null || item.id in all || isEditing(item);
     };
 
     const [reveal, setReveal] = createSignal<{ id: string } | null>(null);
