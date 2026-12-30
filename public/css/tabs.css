@@ -36,7 +36,7 @@
 .strip-corner {
     display: flex;
     flex: 0 1 16em;
-    min-width: 0;
+    min-width: 10em;
     margin-inline-start: auto;
     padding-inline: 4px;
     font-size: var(--mainFontSize);
@@ -48,8 +48,13 @@
     pointer-events: auto;
 }
 
-.commandPaletteField.text_pole {
+.layout-corner > .commandPaletteField.text_pole {
     width: 16em;
+}
+
+/* In the strip as wide as its place, which shrinks before the tabs have no room. */
+.commandPaletteField.text_pole {
+    width: 100%;
     max-width: 100%;
     margin: 0;
     padding-block: 2px;
@@ -59,6 +64,7 @@
 @media screen and (max-width: 1000px) {
     .strip-corner {
         flex: none;
+        min-width: 0;
         padding: 0;
     }
 
@@ -229,6 +235,13 @@
     align-items: center;
     gap: inherit;
     margin-block-start: auto;
+}
+
+/* The palette's button: only where its field isn't in sight (`.commandPaletteField`, at the same width). */
+@media screen and (min-width: 1000.02px) {
+    .rail-end {
+        display: none;
+    }
 }
 
 .rail-entry {

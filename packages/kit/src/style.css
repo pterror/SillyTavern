@@ -1555,7 +1555,13 @@
         clip-path: inset(50%);
     }
 
-    /* A window's tabs: compact, one row that scrolls, over a body that fills what is left. */
+    /* A window's tabs: compact, one row that scrolls, over a body that fills what is left. What is after the tabs keeps
+       its place: they scroll before it is pushed out. Its column's least width is `auto`, not `min-content`, for which
+       the body under both columns would count too. */
+    [data-kit='tabs'][data-body] {
+        grid-template-columns: minmax(0, max-content) 1fr;
+    }
+
     [data-kit='tabs'][data-body] > [data-part='tabs'] > [role='tablist'] {
         flex-wrap: nowrap;
         gap: 2px;
