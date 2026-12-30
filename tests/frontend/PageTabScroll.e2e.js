@@ -7,7 +7,7 @@ import { testSetup } from './frontent-test-utils.js';
  * @param {string} label
  */
 async function openInNewTab(page, label) {
-    await page.getByRole('navigation', { name: 'Pages' }).getByRole('button', { name: 'Command palette' }).click();
+    await page.locator('.commandPaletteField').click();
     const palette = page.locator('.commandPalette');
     await expect(palette).toBeVisible();
     await page.keyboard.type(label);
