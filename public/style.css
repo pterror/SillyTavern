@@ -132,7 +132,7 @@
 
     /* Space reserved for the rail (@st/tabs/page Rail): left edge, or bottom edge at narrow widths (tabs.css). The
        drawer bar on that edge is offset by it. */
-    --railWidth: var(--topBarBlockSize);
+    --railWidth: calc(var(--topBarBlockSize) + var(--mainFontSize) * 8);
     --railHeight: 0px;
     /* Space taken by the rail and drawer bar at each edge */
     --drawerBarTop: 0px;

@@ -109,6 +109,9 @@ export const CONNECTION_PROXY_PASSWORD = setting('connection/proxy_password', {
     default: '',
     connection: 'option',
 });
+// By connection type, the values of the settings in SERVICE_OWN (packages/features/settings/server.ts) when another type
+// was last chosen over it; choosing the type again brings them back.
+export const CONNECTION_LAST_USED = setting('connection/last_used', { default: {} });
 // Empty means the type's default model, given per page path in PAGE_DEFAULTS (packages/features/settings/upstream-paths.js).
 // `backends`: the types `modelPathOf` (src/connection-settings.js) has a path for in some mode.
 export const CONNECTION_MODEL = setting('connection/model', {

@@ -202,6 +202,11 @@
     visibility: hidden;
 }
 
+/* Pages other than the chat, which has its own, and those of tiles are a column as wide as the chat's. */
+.page-tab:not([data-page='chat'], [data-page='characters'], [data-page='worldbuilding'], [data-page='backgrounds']) {
+    padding: 10px max(10px, (100% - var(--st-chat-width, 100%)) / 2);
+}
+
 /* Rail (@st/tabs/page Rail): left edge, below a top drawer bar or full height without one; bottom edge at narrow
    widths. It reserves --railWidth and --railHeight (style.css); the drawer bars and everything inside them are offset
    by those. */
@@ -228,6 +233,16 @@
     gap: 2px;
 }
 
+.rail-pages {
+    display: flex;
+    flex-direction: column;
+    gap: inherit;
+    width: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+}
+
 .rail-end {
     display: flex;
     flex-direction: inherit;
@@ -244,16 +259,31 @@
 }
 
 .rail-entry {
-    width: var(--topBarIconSize);
-    height: var(--topBarIconSize);
-    padding: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    min-height: var(--topBarIconSize);
+    padding: 0 6px;
     border: none;
     border-radius: 6px;
     background: none;
     color: var(--SmartThemeBodyColor);
-    font-size: calc(var(--topBarIconSize) * 0.6);
+    font-size: var(--mainFontSize);
     cursor: pointer;
-    opacity: 0.6;
+    opacity: 0.8;
+}
+
+.rail-icon {
+    flex: none;
+    font-size: calc(var(--topBarIconSize) * 0.6);
+}
+
+.rail-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .rail-entry:hover,
@@ -276,10 +306,29 @@
     }
 
     .rail {
+        min-width: 0;
         flex-direction: row;
         justify-content: space-around;
         padding-block: 0;
         padding-inline: 4px;
+    }
+
+    .rail-pages {
+        flex-direction: row;
+        flex: 1;
+        width: auto;
+        min-width: 0;
+        overflow: auto hidden;
+    }
+
+    .rail-entry {
+        flex-direction: column;
+        justify-content: center;
+        gap: 2px;
+    }
+
+    .rail-label {
+        font-size: calc(var(--mainFontSize) * 0.75);
     }
 
     .rail-end {

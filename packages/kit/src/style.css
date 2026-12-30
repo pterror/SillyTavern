@@ -898,6 +898,7 @@
     [data-kit='collection'] [data-part='item'] {
         display: flex;
         flex: 1;
+        min-inline-size: 0;
         align-self: stretch;
         align-items: center;
         gap: var(--st-space-2);

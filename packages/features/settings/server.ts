@@ -27,6 +27,7 @@ import type {
     LevelRange,
     LiveView,
     PageTag,
+    PickList,
     PickOption,
     Predicate,
     PresentLevel,
@@ -53,6 +54,13 @@ import {
     serverContextOf,
 } from './model-limits.ts';
 import type { LimitedConnection, ModelLists, ModelRecord } from './model-limits.ts';
+
+const TYPE = 'connection/type';
+const LAST_USED = 'connection/last_used';
+const SECRET = 'connection/secret';
+// What belongs to one connection type: another's address, key or model means nothing to it, and its key isn't to be sent
+// there.
+const SERVICE_OWN = ['connection/mode', 'connection/url', SECRET, 'connection/proxy_password', 'connection/model'];
 
 const USER_RANGE: LevelRange = { from: 'default', to: 'user' };
 const APPLIED: readonly string[] = Object.keys(SETTINGS).filter(isApplied);
@@ -483,6 +491,31 @@ export function settingsFeature(
             },
         };
     };
+    // What choosing connection type `type` writes besides it, where `values` are the settings before: the type's own
+    // settings as they were when it was last in use, else its defaults with its key, if one is saved.
+    const serviceEntries = async (
+        context: ViewContext,
+        character: LiveContext['character'],
+        values: Record<string, unknown>,
+        type: string,
+    ): Promise<[string, unknown][]> => {
+        const defaults = ports.defaults();
+        const all: Record<string, unknown> = { ...defaults, ...values };
+        const before = all[TYPE];
+        if (before === type) return [];
+        const lastUsed = { ...(all[LAST_USED] as Record<string, Record<string, unknown>>) };
+        if (typeof before === 'string' && before !== '')
+            lastUsed[before] = Object.fromEntries(SERVICE_OWN.map((name) => [name, all[name]]));
+        const own = lastUsed[type] ?? {};
+        const next = Object.fromEntries(SERVICE_OWN.map((name) => [name, own[name] ?? defaults[name]]));
+        const field = pageFieldOf(SECRET);
+        if (own[SECRET] === undefined && field !== undefined && sources.secrets !== undefined) {
+            const at = { context, character, values: { ...all, ...next, [TYPE]: type }, force: false };
+            const saved = await sources.secrets.options(at, field);
+            if (saved.length === 1) next[SECRET] = saved[0]!.value;
+        }
+        return [...Object.entries(next), [LAST_USED, lastUsed]];
+    };
     // Shown picks whose source the app has, by setting name.
     const picksOf = (api: SettingsView['api']): { name: string; from: Source; source: PickSource; field: Field }[] =>
         Object.keys(SETTINGS).flatMap((name) => {
@@ -523,8 +556,8 @@ export function settingsFeature(
                 key,
                 run: () =>
                     source.options(at, field).then(
-                        (value) => ({ value, failed: false }),
-                        () => ({ value: [], failed: true }),
+                        (options) => ({ value: { options }, failed: false }),
+                        (error: unknown) => ({ value: { options: [], failed: failure(error) }, failed: true }),
                     ),
             });
             return { name, source, key };
@@ -534,7 +567,8 @@ export function settingsFeature(
                 picks.map(({ name, source, key }) => [
                     name,
                     {
-                        options: (resultOf(key) as readonly PickOption[] | undefined) ?? null,
+                        options: null,
+                        ...(resultOf(key) as Pick<PickList, 'options' | 'failed'> | undefined),
                         edits: source.create !== undefined,
                         secret: source.secret === true,
                     },
@@ -641,6 +675,8 @@ export function settingsFeature(
                     return { rejected: 'Mirostat mode 1 isn’t available on this backend.' };
                 const entries: [string, unknown][] = [[setting, value]];
                 if (field?.excludes !== undefined && value !== 0) entries.push([field.excludes, 0]);
+                if (setting === TYPE)
+                    entries.push(...(await serviceEntries(context, character, settingsView.values, String(value))));
                 return writtenAt(
                     level,
                     entries.map(([name]) => name),
@@ -651,8 +687,18 @@ export function settingsFeature(
                 if (level === 'default') return { rejected: 'Defaults can’t be removed.' };
                 const range = await rangeTo(context, level);
                 if (typeof range === 'string') return { rejected: range };
-                return writtenAt(level, [setting])(
-                    await ports.write(context, await ports.characterOf(context), range, [[setting, undefined]]),
+                // Without its type, a level's address, key and model would go to whatever service a broader level names.
+                const names = setting === TYPE ? [TYPE, ...SERVICE_OWN] : [setting];
+                return writtenAt(
+                    level,
+                    names,
+                )(
+                    await ports.write(
+                        context,
+                        await ports.characterOf(context),
+                        range,
+                        names.map((name) => [name, undefined]),
+                    ),
                 );
             },
             'settings.reset': async (context, { setting, level }) => {

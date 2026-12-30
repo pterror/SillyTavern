@@ -250,9 +250,9 @@ export function tokenOf(schema: SettingData, value: unknown): { property: `--${s
 // `group`: the heading the option is listed under, in the order given.
 export type PickOption = { value: string; label: Data; group?: Data };
 
-// `options`: none until fetched. `edits`: the source saves a typed value as a new option, and renames and removes
+// `options`: none until fetched. `failed`: why there are none, where they couldn't be had. `edits`: the source saves a typed value as a new option, and renames and removes
 // options (`settings.pick.*`). `secret`: a typed value is a secret, never drawn or matched against options.
-export type PickList = { options: readonly PickOption[] | null; edits: boolean; secret: boolean };
+export type PickList = { options: readonly PickOption[] | null; failed?: Data; edits: boolean; secret: boolean };
 
 // `ok`: `notes` are warnings to show with it; `balance` what the service says is left on the account, where it says;
 // `answer` the service's status route answer (`checkConnection` in src/connection-check.js), which drawer code reads

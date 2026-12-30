@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { DECLARATIONS, connectionOf } from './connection.js';
-import { checkConnection } from './connection-check.js';
+import { NO_LIST, checkConnection } from './connection-check.js';
 import { SecretManager, connectionSecret } from './endpoints/secrets.js';
 import { hordeTextModels } from './endpoints/horde.js';
 import { openRouterCredits, openRouterModelProviders } from './endpoints/openrouter.js';
@@ -188,10 +188,11 @@ export function modelsSource(checked) {
         async options(at) {
             const choices = MODEL_CHOICES[typeAt(at)];
             if (choices !== undefined) return choices;
-            if (bypassed(at)) return [];
+            if (bypassed(at)) throw new Error('Models aren’t listed while “Bypass status check” is on.');
             const check = await connectionCheckAt(at);
             if (!check.ok) throw new Error(check.error ?? 'The status check failed.');
             checked?.(at, check);
+            if (check.models.length === 0) throw new Error(check.notes[0] ?? NO_LIST);
             const fields = MODEL_LIST_FIELDS[typeAt(at)];
             if (fields !== undefined) return listedModels(check.models, fields, at.values);
             return check.models.map(record => ({ value: record.id, label: typeof record.name === 'string' && record.name !== '' ? record.name : record.id }));

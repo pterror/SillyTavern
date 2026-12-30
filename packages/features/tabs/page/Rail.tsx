@@ -4,7 +4,7 @@ import { whereOf } from '@st/kit/host';
 import type { Command, Commands } from '@st/page/commands';
 import type { TabsModel } from './model.ts';
 
-// Icon strip on the window's left edge; a bottom bar at narrow widths (`tabs.css`). `ids`: commands to show; ones not
+// Named icons on the window's left edge; a bottom bar at narrow widths (`tabs.css`). `ids`: commands to show; ones not
 // registered or not available now are skipped. A page's "open" entry is lit while the page is visible, and opens where
 // the press asks (`whereOf`: a new tab on middle click or with Ctrl, Cmd or Shift). `end`: commands pinned to the far
 // end.
@@ -37,21 +37,25 @@ export function Rail(props: {
         return (
             <button
                 type="button"
-                class={['rail-entry fa-solid fa-fw', entry.command.icon ?? 'fa-circle', { active: lit() }]}
+                class={['rail-entry', { active: lit() }]}
                 title={entry.command.label}
-                aria-label={entry.command.label}
                 aria-pressed={page() === null ? undefined : lit() ? 'true' : 'false'}
                 data-command={entry.command.id}
                 onClick={(event) => open(entry.command, whereOf(event), event)}
                 onAuxClick={(event) => {
                     if (event.button === 1) open(entry.command, 'newTab', event);
                 }}
-            />
+            >
+                <span class={['rail-icon fa-solid fa-fw', entry.command.icon ?? 'fa-circle']} aria-hidden="true" />
+                <span class="rail-label">{entry.command.label}</span>
+            </button>
         );
     };
     return (
         <nav class="rail" aria-label={props.label}>
-            <For each={available(props.ids)}>{(command) => <Entry command={command} />}</For>
+            <div class="rail-pages">
+                <For each={available(props.ids)}>{(command) => <Entry command={command} />}</For>
+            </div>
             <Show when={available(props.end).length > 0}>
                 <div class="rail-end">
                     <For each={available(props.end)}>{(command) => <Entry command={command} />}</For>

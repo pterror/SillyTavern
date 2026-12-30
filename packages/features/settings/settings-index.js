@@ -37,6 +37,7 @@ export const { SETTINGS, PLACES } = collect([
     src_settings_model_settings.CONNECTION_URL,
     src_settings_model_settings.CONNECTION_SECRET,
     src_settings_model_settings.CONNECTION_PROXY_PASSWORD,
+    src_settings_model_settings.CONNECTION_LAST_USED,
     src_settings_model_settings.CONNECTION_MODEL,
     src_settings_model_settings.CONNECTION_BYPASS_STATUS_CHECK,
     src_settings_model_settings.CONNECTION_PROMPT_POST_PROCESSING,

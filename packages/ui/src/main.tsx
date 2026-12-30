@@ -6,7 +6,7 @@ import { parkTabDialogs } from '@st/page/dialog';
 import { PagePresets, PresetList } from '@st/presets/page';
 import { localStorageOrNull, recentStore } from './recent-presets.ts';
 import { KitProvider, anchorOf, iconClass, toElement, viewOf } from '@st/kit/host';
-import type { View } from '@st/kit';
+import type { IconName, View } from '@st/kit';
 import { KitRoot, editorOf, kitOf } from './kit-root.tsx';
 import { settingFinder } from './setting-finder.ts';
 import { upstreamWords } from './upstream-words.ts';
@@ -120,11 +120,25 @@ const RAIL_PAGES = [
     PERSONAS_PAGE.id,
     BACKGROUNDS_PAGE.id,
     RECENT_HISTORY_PAGE.id,
+    pageIdOf('connection'),
+    PRESETS_PAGE.id,
+    pageIdOf('response'),
+    pageIdOf('prompts'),
+    pageIdOf('formatting'),
+    pageIdOf('appearance'),
     USAGE_STATS_PAGE.id,
     NAME_STYLES_PAGE.id,
     BIN_PAGE.id,
     HELP_PAGE.id,
 ];
+
+const SETTINGS_ICONS: Partial<Record<(typeof PAGE_TAGS)[number], IconName>> = {
+    connection: 'connection',
+    response: 'response',
+    prompts: 'prompts',
+    formatting: 'formatting',
+    appearance: 'look',
+};
 
 type VideoConverter = (input: { buffer: Uint8Array; name: string }) => Promise<ArrayBuffer | Uint8Array>;
 
@@ -445,7 +459,7 @@ export function start({ session, device, notices, translation, placeNotices }: C
     for (const tag of PAGE_TAGS)
         pages[pageIdOf(tag)] = {
             label: t(TAGS[tag]),
-            icon: 'settings',
+            icon: SETTINGS_ICONS[tag] ?? 'settings',
             body: () => {
                 const { session } = useTab();
                 return toElement(

@@ -529,7 +529,8 @@ async function sendMakerSuiteRequest(request, response, persist, warnings = null
         authType = 'api_key';
     }
 
-    const model = String(request.body.model);
+    // Google's own name for a model starts with `models/`, which its address here already has.
+    const model = String(request.body.model).replace(/^models\//, '');
     const stream = Boolean(request.body.stream);
     const enableWebSearch = Boolean(request.body.enable_web_search);
     const requestImages = Boolean(request.body.request_images);
@@ -2112,8 +2113,8 @@ export async function chatCompletionStatus(directories, connection, namesOf) {
                 return statusResponse.send({ data: models }).reply;
             } catch (error) {
                 if (error instanceof GoogleModelsHttpError) {
-                    console.warn('Google AI Studio models endpoint failed:', error.status, error.statusText);
-                    return statusResponse.send({ error: true, bypass: true, data: { data: [] } }).reply;
+                    console.warn('Google AI Studio models endpoint failed:', error.status, error.statusText, error.reason ?? '');
+                    return statusResponse.send({ error: true, bypass: true, message: error.reason ?? undefined, data: { data: [] } }).reply;
                 }
 
                 console.error('Error fetching Google AI Studio models:', error);

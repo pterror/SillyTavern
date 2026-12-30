@@ -38,7 +38,7 @@
     /* Narrow screens: the rail is a bar along the bottom edge (tabs.css), under the bottom drawer bar. */
     html:root {
         --railWidth: 0px;
-        --railHeight: var(--topBarBlockSize);
+        --railHeight: calc(var(--topBarBlockSize) + var(--mainFontSize));
     }
 }
 

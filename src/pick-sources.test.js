@@ -103,7 +103,7 @@ test('the status and the model list come from one status check, which a skipped 
 
         const skipped = { ...values, 'connection/bypass_status_check': true };
         assert.deepEqual(await connectionStatus().run(at(skipped, 'w')), { state: 'skipped' });
-        assert.deepEqual(await models.options(at(skipped, 'w')), []);
+        await assert.rejects(models.options(at(skipped, 'w')), /Bypass status check/);
         assert.equal(requests, checking);
     } finally {
         await new Promise(resolve => server.close(resolve));

@@ -157,6 +157,12 @@ export function Picker(props: PickerProps): JSX.Element {
         const until = remove(last);
         if (until !== undefined) control.settle(until);
     };
+    // Entering the field selects the chosen option's name, so typing searches in its place instead of adding to it. A
+    // press puts the caret after focus has moved, so it selects again on the click that entered the field.
+    let entered = false;
+    const selectChosen = (event: Event) => {
+        if (props.multiple !== true && event.target instanceof HTMLInputElement) event.target.select();
+    };
     const Label = (p: { id: string }) => (
         <Show when={optionOf(p.id).look} fallback={<TextView text={labelOf(p.id)} />}>
             {(thing) => (
@@ -190,7 +196,16 @@ export function Picker(props: PickerProps): JSX.Element {
                     )}
                 />
             </Show>
-            <span data-part="entry" onKeyDown={removeLast}>
+            <span
+                data-part="entry"
+                onKeyDown={removeLast}
+                onPointerDown={(event) => (entered = event.target !== document.activeElement)}
+                onFocusIn={selectChosen}
+                onClick={(event) => {
+                    if (entered) selectChosen(event);
+                    entered = false;
+                }}
+            >
                 <Combobox
                     bindings={BINDINGS}
                     {...{

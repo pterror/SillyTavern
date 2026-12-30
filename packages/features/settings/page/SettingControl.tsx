@@ -12,6 +12,7 @@ import {
     RangeField,
     Select,
     Show,
+    Status,
     Switch,
     TextEditor,
     TextField,
@@ -168,6 +169,7 @@ function controlOf(
             );
             return [
                 picker,
+                <Show when={state.pick()?.failed}>{(why) => <Status tone="error" text={text`${why()}`} />}</Show>,
                 <Show when={secret() && state.pick()?.edits === true}>
                     <TextField
                         kind="secret"

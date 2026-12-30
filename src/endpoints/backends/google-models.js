@@ -6,12 +6,14 @@ export class GoogleModelsHttpError extends Error {
     /**
      * @param {number} status HTTP status code
      * @param {string} statusText HTTP status text
+     * @param {string | null} [reason] what Google says is wrong
      */
-    constructor(status, statusText) {
+    constructor(status, statusText, reason = null) {
         super(`Google AI Studio models endpoint returned ${status} ${statusText}`.trim());
         this.name = 'GoogleModelsHttpError';
         this.status = status;
         this.statusText = statusText;
+        this.reason = reason;
     }
 }
 
@@ -52,7 +54,8 @@ export async function fetchGoogleModels(modelsUrl, fetchImpl = fetchOutgoing) {
         }
 
         if (!response.ok) {
-            throw new GoogleModelsHttpError(response.status, response.statusText);
+            const reason = await response.json().then(body => body?.error?.message, () => null);
+            throw new GoogleModelsHttpError(response.status, response.statusText, typeof reason === 'string' ? reason : null);
         }
 
         let data;
@@ -91,9 +94,7 @@ export async function fetchGoogleModels(modelsUrl, fetchImpl = fetchOutgoing) {
                 throw new GoogleModelsResponseError(`Google AI Studio model at index ${index} has an invalid name.`);
             }
 
-            return {
-                ...model,
-                id: model.name.replace('models/', ''),
-            };
+            const id = model.name.replace('models/', '');
+            return { ...model, id, name: id };
         });
 }

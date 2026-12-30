@@ -26,7 +26,7 @@ const NO_ANSWER = 'The service didn’t answer the status check.';
 /** NovelAI's Kayra context limit by subscription `tier` (1 Tablet, 2 Scroll, 3 Opus), as upstream's page had it. */
 const KAYRA_TIER_CONTEXT = Object.freeze(/** @type {Record<number, number>} */ ({ 1: 4096, 2: 8192, 3: 8192 }));
 const UNCHECKED = 'This service has no status check: the key is saved, but only a test message shows that it works.';
-const NO_LIST = 'The service didn’t send its model list.';
+export const NO_LIST = 'The service didn’t send its model list.';
 const PROXIED = 'Requests go through the reverse proxy. A proxy you don’t run yourself can read your messages.';
 
 /**
@@ -105,7 +105,7 @@ async function serviceCheck(directories, connection, namesOf) {
             const reply = await chatCompletionStatus(directories, connection, namesOf);
             const { status, body } = reply;
             // `bypass`: the service answers, but its model list couldn't be had.
-            if (status < 400 && body?.bypass === true) return passed(selected, [], reply, [NO_LIST]);
+            if (status < 400 && body?.bypass === true) return passed(selected, [], reply, [typeof body.message === 'string' ? `${NO_LIST} It answered: ${body.message}` : NO_LIST]);
             if (status >= 400 || body === undefined || body?.error) return failed(reply);
             return passed(selected, Array.isArray(body) ? body : Array.isArray(body.data) ? body.data : body.models, reply);
         }

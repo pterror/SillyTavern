@@ -44,7 +44,7 @@ export const PAGE_WORDS: Words = {
     'settings-lorebooks': [text`World Info`, text`Lorebooks`],
     'settings-chat': [text`Chat`],
     'settings-connection': [text`API Connections`, '/api'],
-    'settings-response': [text`AI Response Configuration`],
+    'settings-response': [text`AI Response Configuration`, text`Parameters`, text`Samplers`],
     'settings-prompts': [text`Prompt Manager`],
     'settings-formatting': [text`AI Response Formatting`, text`Advanced Formatting`],
     'settings-appearance': [text`User Settings`, text`UI Theme`],
