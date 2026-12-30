@@ -23,7 +23,8 @@ export type Place = 'box' | 'edit' | 'page';
  */
 export type ChatAction = {
     readonly id: string;
-    readonly about: 'chat' | 'message';
+    /** From a key or the palette, `message` is the one in use (`ChatPage.inUse`) and `newest` always the line's last. */
+    readonly about: 'chat' | 'message' | 'newest';
     /** On its control, beside what it is about. */
     readonly label: Text;
     /** In lists away from there, if `label` says too little. */
@@ -317,7 +318,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     },
     {
         id: 'chat.swipeLeft',
-        about: 'message',
+        about: 'newest',
         label: text`Swipe left`,
         icon: 'previous',
         keys: ['ArrowLeft'],
@@ -329,7 +330,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     },
     {
         id: 'chat.swipeRight',
-        about: 'message',
+        about: 'newest',
         label: text`Swipe right`,
         icon: 'next',
         keys: ['ArrowRight'],
@@ -746,7 +747,8 @@ export const chatAction = (id: string): ChatAction => {
     return found;
 };
 
-const rowFor = (page: ChatPage, { about }: ChatAction): Row | null => (about === 'chat' ? null : page.inUse());
+const rowFor = (page: ChatPage, { about }: ChatAction): Row | null =>
+    about === 'chat' ? null : about === 'newest' ? (page.rows().at(-1) ?? null) : page.inUse();
 
 /** Whether `action` can be done now by a key or the palette: on the message in use, or on the chat. */
 export const appliesHere = (page: ChatPage, action: ChatAction): boolean => {
