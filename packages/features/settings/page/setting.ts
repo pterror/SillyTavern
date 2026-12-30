@@ -55,20 +55,20 @@ export function useSetting(name: string, data: ShownSetting, at?: () => StatedAt
             if (level === 'default') return null;
             const stated = at?.();
             const value = stated === undefined ? view()?.values[name] : stated.value;
-            const own = stated !== undefined || level === 'user' || view()?.sources[name] === level;
+            const own = stated !== undefined || view()?.sources[name] === level;
             if (!own || value === undefined) return () => send('settings.unset', { level });
             // The view's value changes in place.
             const kept: unknown = JSON.parse(JSON.stringify(value));
             return () => send('settings.set', { level, value: kept });
         },
-        // The stop the value comes from; `unset` when the range starts above the defaults and states nothing.
+        // The level or preset the value comes from; `unset` when the range starts above the defaults and states nothing.
         level: (): Level | 'unset' | undefined => {
             if (at?.() !== undefined) return undefined;
             const current = view();
             const source = current?.sources[name];
             if (current === undefined) return undefined;
             if (source === undefined) return current.range.from === 'default' ? undefined : 'unset';
-            return shownSourceOf(source, current.switches).level;
+            return source;
         },
         source: (): Text | undefined => {
             if (at?.() !== undefined) return undefined;
@@ -78,12 +78,12 @@ export function useSetting(name: string, data: ShownSetting, at?: () => StatedAt
             const names = (level: Level) => current.levels.find((present) => present.level === level)?.name ?? null;
             return sourceText(shownSourceOf(source, current.switches), names);
         },
-        // Stated at the top of the range by a level other than `user`, so removing it shows what's broader; or stated
-        // by the level `at` names, which removing it takes out of.
+        // Stated at the top of the range, so removing it shows what's broader; or stated by the level `at` names, which
+        // removing it takes out of.
         unsettable: (): boolean => {
             if (at?.() !== undefined) return true;
             const current = view();
-            return current !== undefined && current.range.to !== 'user' && current.sources[name] === current.range.to;
+            return current !== undefined && current.sources[name] === current.range.to;
         },
         range: (fallback: { min: number; max: number; step: number }) => {
             const range = view()?.ranges[name];

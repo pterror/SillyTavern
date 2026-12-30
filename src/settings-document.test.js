@@ -71,6 +71,8 @@ function seedUser(handle, settings = SHIPPED) {
     return directories;
 }
 
+const ending = (/** @type {string} */ to) => ({ range: { from: 'default', to }, applyRange: { from: 'default', to } });
+
 /**
  * Tab scope as the presets feature passes it to its ports.
  * @param {{ handle: string, directories: any }} user
@@ -79,7 +81,7 @@ function seedUser(handle, settings = SHIPPED) {
  */
 const tabScope = (user, character = null) => ({
     user, session: 's', actsFor: 's', device: null, chat: null,
-    ...(character === null ? { range: { from: 'default', to: 'user' } } : { character: String(character), range: { from: 'default', to: 'character' } }),
+    ...(character === null ? ending('user') : { character: String(character), ...ending('character') }),
 });
 
 /**

@@ -43,11 +43,11 @@ export function useField(id: string) {
             const settingsView = view();
             return !!settingsView && isVisible(field, settingsView.api, samplerSelectOf(settingsView));
         },
-        // The slider stop the value comes from; a preset's value comes from the stop switching the preset on.
+        // The level or preset the value comes from.
         level: (): Level | 'unset' | undefined => {
             const settingsView = view();
             if (!settingsView) return undefined;
-            return shown()?.level ?? (settingsView.range.from === 'default' ? undefined : 'unset');
+            return settingsView.sources[field.setting] ?? (settingsView.range.from === 'default' ? undefined : 'unset');
         },
         source: (t: (text: string) => string): string | undefined => {
             const at = shown();
@@ -58,14 +58,10 @@ export function useField(id: string) {
         range,
         offered: () => offeredOptions(field, view()?.api.backend ?? '', value()),
         disabled: () => (view()?.range.to ?? 'default') === 'default',
-        // True when the value comes from `range.to` and that level isn't `user`.
+        // True when the value comes from `range.to`.
         unsettable: () => {
             const settingsView = view();
-            return (
-                !!settingsView &&
-                settingsView.range.to !== 'user' &&
-                settingsView.sources[field.setting] === settingsView.range.to
-            );
+            return !!settingsView && settingsView.sources[field.setting] === settingsView.range.to;
         },
         error,
         set: async (next: unknown, showStored: () => void) => {

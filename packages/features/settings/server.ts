@@ -41,7 +41,7 @@ import type { Source } from './settings-index.js';
 import { isApplied } from './applied.ts';
 import { rangeOnStops } from './sources.ts';
 import { layoutProblem, missingPlaces } from './prompt-layout.ts';
-import { levelName } from '@st/protocol/levels';
+import { applyingLevelOf, levelName } from '@st/protocol/levels';
 import { defineFeature } from '@st/server-ui';
 import type { ActionResult, ChatRef, User, ViewContext } from '@st/server-ui';
 import {
@@ -355,8 +355,15 @@ export function settingsFeature(
         }
         return switches;
     };
-    // Stored range, clamped to levels the tab has, its narrow end off presets.
+    // Stored range, clamped to levels the tab has, its narrow end off presets that aren't applied.
     const tabRange = async (context: ViewContext): Promise<LevelRange> => (await presentRange(context)).range;
+    // The tab's range ending at the level presets are applied at.
+    const applyRange = async (context: ViewContext): Promise<LevelRange> => {
+        const { range, levels } = await presentRange(context);
+        if (!isPresetLevel(range.to)) return range;
+        const switches = await switchesOf(context, await ports.characterOf(context), levels);
+        return { ...range, to: applyingLevelOf(range.to, switches) as Level };
+    };
     // The tab's range narrowed or widened to end at `level`; a rejection reason if the tab lacks `level`.
     const rangeTo = async (context: ViewContext, level: Level): Promise<LevelRange | string> => {
         const { range, levels } = await presentRange(context);
@@ -754,7 +761,7 @@ export function settingsFeature(
                 );
             },
             'settings.switch': async (context, { level, on }) => {
-                const range = await tabRange(context);
+                const range = await applyRange(context);
                 if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
                 const refused = await ports.switchPreset(
                     context,
@@ -814,5 +821,5 @@ export function settingsFeature(
             },
         },
     });
-    return Object.assign(feature, { tabRange });
+    return Object.assign(feature, { tabRange, applyRange });
 }

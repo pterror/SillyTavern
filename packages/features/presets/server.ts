@@ -5,7 +5,12 @@ import type { AnyPreset, BuiltIn, ImportKind, PresetsView, UpstreamKind } from '
 
 // The character whose settings the tab reads (its id) and the tab's range of settings levels, as the settings feature resolves them, so a preset applies at the level
 // the tab's settings are written to.
-export type Scope = ViewContext & { character: string | null; range: { from: string; to: string } };
+// `applyRange`: the range ending at the level presets are applied at, which is never a preset.
+export type Scope = ViewContext & {
+    character: string | null;
+    range: { from: string; to: string };
+    applyRange: { from: string; to: string };
+};
 
 // Writes resolve to a refusal message, or null on success.
 export type Ports = {
@@ -18,8 +23,8 @@ export type Ports = {
     removePreset(user: User, name: string): Promise<string | null>;
     // Replaces preset `name`'s statements with `settings`.
     putPreset(user: User, name: string, settings: Record<string, unknown>): Promise<string | null>;
-    // Switches the preset on first at the top of the range. `show` also removes that level's statements of the
-    // preset's settings, so the preset's values take effect.
+    // Switches the preset on first at the top of `applyRange`. `show` also removes that level's statements of the
+    // settings of the preset and of those it switches on, so their values take effect.
     applyPreset(scope: Scope, name: string, show: boolean): Promise<string | null>;
     // Writes `file`'s values into preset `name`. `warnings`: parts that couldn't be imported.
     importUpstream(

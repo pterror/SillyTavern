@@ -22,7 +22,7 @@ import {
 } from '@st/kit';
 import type { Child, ItemProps, PickerOption, View } from '@st/kit';
 import { createMemo, createSignal } from 'solid-js';
-import { switchingLevelOf } from '@st/protocol/levels';
+import { applyingLevelOf, switchingLevelOf } from '@st/protocol/levels';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import { useTab } from '@st/page/app';
@@ -90,7 +90,7 @@ export function PresetList(props: {
         const key = selected();
         return key === null ? undefined : byKey().get(key);
     };
-    const top = () => settings()?.range.to ?? 'default';
+    const top = () => applyingLevelOf(settings()?.range.to ?? 'default', settings()?.switches ?? {});
     const at = (preset: AnyPreset) => switchingLevelOf(levelOf(preset), settings()?.switches ?? {});
     const listed = createMemo(() => listedByGroup(recent(), all(), query().trim()));
     const groupOf = createMemo(() => new Map(listed().map((entry) => [entry.preset.key, entry.group])));

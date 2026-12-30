@@ -38,3 +38,8 @@ export function switchingLevelOf(level: string, switches: Readonly<Record<string
     }
     return at ?? null;
 }
+
+// The level presets are applied at while changes go to `level`: a preset's is the one applying it, so choosing another
+// there replaces it.
+export const applyingLevelOf = (level: string, switches: Readonly<Record<string, string | undefined>>): string =>
+    level.startsWith('preset:') ? (switchingLevelOf(level, switches) ?? 'user') : level;

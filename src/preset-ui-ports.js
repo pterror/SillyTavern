@@ -148,7 +148,7 @@ export const presetPorts = {
         const document = documentOf(scope.user);
         const preset = document.presets().find(p => p.name === name);
         if (!preset) return 'The preset no longer exists.';
-        return document.switchAt(writeContextOf(scope), scope.range, preset.key, true, { show });
+        return document.switchAt(writeContextOf(scope), scope.applyRange, preset.key, true, { show });
     },
     async importUpstream(user, kind, name, file) {
         if (sanitize(name) !== name) return { refused: 'The name has characters that aren’t allowed in file names.' };

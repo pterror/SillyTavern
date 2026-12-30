@@ -730,7 +730,10 @@ async function open(directories, handle) {
             if (level.level === MODEL_LEVEL) return MODEL_REFUSAL;
             // The new switch is put first, so this preset reads before presets the level enabled earlier.
             const itself = level.level === PRESET_LEVEL && level.id === key;
-            const change = { put: [switchStatement(key, on)], delete: show && !itself ? Object.keys(singlesOf({ statements: catalog().preset?.(key) ?? [] })) : [] };
+            // The preset and those it switches on.
+            const applied = () => readAlong([{ level: 'user', statements: [switchStatement(key)] }], ANY_SETTING, catalog()).order.presets;
+            const given = show && !itself ? applied().flatMap(each => Object.keys(singlesOf({ statements: catalog().preset?.(each) ?? [] }))) : [];
+            const change = { put: [switchStatement(key, on)], delete: [...new Set(given)] };
             if (level.level === PRESET_LEVEL && !catalog().preset?.(/** @type {string} */ (level.id))) return 'The preset no longer exists.';
             await document.statePlace(level, change, { actor: context.actor ?? null, point });
             return null;

@@ -151,7 +151,7 @@ test.describe('on a phone', () => {
         await openPage(page, 'Prompts');
         const { names, row } = promptsOf(page);
         await row('System Prompt').scrollIntoViewIfNeeded();
-        const from = { ...await pointOf(row('Scenario')), x: 10 };
+        const from = { ...await pointOf(row('Scenario')), x: await row('Scenario').evaluate(element => element.getBoundingClientRect().x + 10) };
         const to = await pointOf(row('System Prompt'));
         const cdp = await page.context().newCDPSession(page);
         const touch = (/** @type {'touchStart' | 'touchMove'} */ type, /** @type {number} */ y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x: from.x, y }] });

@@ -73,7 +73,7 @@ export function LevelRange(props: LevelRangeProps): JSX.Element {
             />
             <ol data-part="stops" aria-hidden="true">
                 {props.stops.map((stop) => (
-                    <li data-stop={stop.id}>
+                    <li data-stop={stop.id} title={string(stop.label)}>
                         <TextView text={stop.label} />
                     </li>
                 ))}

@@ -247,6 +247,7 @@ export function SettingControl(props: {
             <Field
                 setting={props.setting}
                 reveal={props.reveal}
+                of={state.level()}
                 label={props.data.label}
                 unit={props.data.unit}
                 help={props.data.help}

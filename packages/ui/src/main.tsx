@@ -411,7 +411,10 @@ export function start({ session, device, notices, translation, placeNotices }: C
                 viewOf(Backgrounds, {
                     quietPrompt: quietReply(useTab().client),
                     prepare: videoAsImage,
-                    levels: [viewOf(ChatTarget, { home: pageWindow.home }), viewOf(PageLevels, {})],
+                    levels: [
+                        viewOf(ChatTarget, { home: pageWindow.home }),
+                        viewOf(PageLevels, { place: 'backgrounds' }),
+                    ],
                     thumbnailSize: viewOf(NamedSetting, { setting: 'theme/thumbnail_size' }),
                 }),
             ),
@@ -432,7 +435,8 @@ export function start({ session, device, notices, translation, placeNotices }: C
         body: () =>
             toElement(
                 viewOf(PresetList, {
-                    levels: [viewOf(ChatTarget, { home: pageWindow.home }), viewOf(PageLevels, {})],
+                    // Its list has every preset, so none needs a stop.
+                    levels: [viewOf(ChatTarget, { home: pageWindow.home }), viewOf(PageLevels, { place: null })],
                     settings: (level, values) => viewOf(LevelSettings, { level, values }),
                     recent: recentPresets,
                 }),
@@ -569,7 +573,7 @@ export function start({ session, device, notices, translation, placeNotices }: C
                         edit: (character) => void openCharacterEditor(character),
                     },
                     sortOrder: viewOf(NamedSetting, { setting: 'persona/sort_order' }),
-                    levels: [viewOf(ChatTarget, { home: pageWindow.home }), viewOf(PageLevels, {})],
+                    levels: [viewOf(ChatTarget, { home: pageWindow.home }), viewOf(PageLevels, { place: 'personas' })],
                     thumbnailSize: viewOf(NamedSetting, { setting: 'theme/thumbnail_size' }),
                     worlds: lorebooks,
                     openWorld: (world) => void worldbuilding.openLorebook(world),

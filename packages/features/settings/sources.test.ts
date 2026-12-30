@@ -13,8 +13,18 @@ const levels: PresentLevel[] = [
     { level: 'here', name: null },
 ];
 
-test('makes a stop of each level but presets, each standing for the presets just broader than it', () => {
-    const stops = stopsOf(levels);
+const NONE = () => false;
+
+test('makes a stop of each level and applied preset, each standing for the presets without one just broader than it', () => {
+    expect(stopsOf(levels).map((stop) => stop.segment)).toEqual([
+        ['default'],
+        ['preset:off', 'preset:gemma'],
+        ['user'],
+        ['preset:placed'],
+        ['device'],
+        ['here'],
+    ]);
+    const stops = stopsOf(levels, NONE);
     expect(stops.map((stop) => stop.segment)).toEqual([
         ['default'],
         ['preset:off', 'preset:gemma', 'user'],
@@ -22,21 +32,23 @@ test('makes a stop of each level but presets, each standing for the presets just
         ['here'],
     ]);
     expect(stopIndexOf(stops, 'preset:placed')).toBe(2);
-    expect(stopsOf([...levels, { level: 'preset:last', name: null, on: true }]).at(-1)?.segment).toEqual([
+    expect(stopsOf([...levels, { level: 'preset:last', name: null, on: true }], NONE).at(-1)?.segment).toEqual([
         'here',
         'preset:last',
     ]);
 });
 
-test("selects from a stop's broadest level to a stop's own level, either order", () => {
-    const stops = stopsOf(levels);
-    expect(rangeOfStops(stops, 0, 1)).toEqual({ from: 'default', to: 'user' });
-    expect(rangeOfStops(stops, 3, 1)).toEqual({ from: 'preset:off', to: 'here' });
-    expect(rangeOfStops(stops, 0, 9)).toBeNull();
+test("selects from a stop's broadest applied level to a stop's own level, either order", () => {
+    const stops = stopsOf(levels, NONE);
+    expect(rangeOfStops(stops, levels, 0, 1)).toEqual({ from: 'default', to: 'user' });
+    expect(rangeOfStops(stops, levels, 3, 1)).toEqual({ from: 'preset:gemma', to: 'here' });
+    expect(rangeOfStops(stops, levels, 0, 9)).toBeNull();
 });
 
-test('moves a narrow end on a preset to the stop standing for it', () => {
-    expect(rangeOnStops({ from: 'default', to: 'preset:placed' }, levels)).toEqual({ from: 'default', to: 'device' });
+test("moves a narrow end on a preset that isn't applied to the next level", () => {
+    expect(rangeOnStops({ from: 'default', to: 'preset:off' }, levels)).toEqual({ from: 'default', to: 'user' });
+    const placed = { from: 'default', to: 'preset:placed' } as const;
+    expect(rangeOnStops(placed, levels)).toEqual(placed);
     expect(rangeOnStops({ from: 'preset:gemma', to: 'user' }, levels)).toEqual({ from: 'preset:gemma', to: 'user' });
 });
 

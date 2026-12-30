@@ -189,7 +189,7 @@ export function SettingsPage(props: {
         >
             <Stack>
                 {props.chat}
-                <PageLevels />
+                <PageLevels place={placeOfPage(props.tag)} />
                 {props.presets}
                 <For each={groupsOf(settings())}>
                     {(group) => (

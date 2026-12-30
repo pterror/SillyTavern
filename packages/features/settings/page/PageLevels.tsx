@@ -4,18 +4,26 @@ import type { View } from '@st/kit';
 import { text } from '@st/protocol/text';
 import { useTab } from '@st/page/app';
 import { VIEW } from '../protocol.ts';
-import type { SettingsView } from '../protocol.ts';
+import type { PresetLevel, SettingsView } from '../protocol.ts';
 import { levelLabel, rangeOfStops, stopIndexOf, stopsOf } from '../sources.ts';
 import { sent } from './setting.ts';
 
 /**
- * The levels the page reads and writes: one stop per level that isn't a preset (a preset counts at the stop of the level
- * switching it on). Writes go to the narrower end.
+ * The levels the page reads and writes: a stop per level and per applied preset. Writes go to the narrower end.
+ * The presets with a stop are those about the settings of `place` (an id in PLACES; null: none), and any the range ends on.
  */
-export function PageLevels(): View {
+export function PageLevels(props: { place: string | null }): View {
     const { client } = useTab();
     const view = client.view<SettingsView>(VIEW);
-    const stops = () => stopsOf(view()?.levels ?? []);
+    const isShown = (preset: PresetLevel) => {
+        const current = view();
+        return (
+            (props.place !== null && current?.touches[preset]?.includes(props.place) === true) ||
+            preset === current?.range.from ||
+            preset === current?.range.to
+        );
+    };
+    const stops = () => stopsOf(view()?.levels ?? [], isShown);
     const index = (level: string | undefined, fallback: number) => {
         const at = level === undefined ? -1 : stops().findIndex((stop) => stop.present.level === level);
         return at === -1 ? fallback : at;
@@ -37,7 +45,7 @@ export function PageLevels(): View {
             }))}
             value={value()}
             onChange={([from, to]) => {
-                const range = rangeOfStops(stops(), index(from, 0), index(to, 0));
+                const range = rangeOfStops(stops(), view()?.levels ?? [], index(from, 0), index(to, 0));
                 return range === null ? undefined : sent(client.send('settings.range', range));
             }}
         />

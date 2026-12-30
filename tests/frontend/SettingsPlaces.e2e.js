@@ -26,12 +26,11 @@ const shownSettings = page => page.evaluate(() => {
 test.describe('settings places', () => {
     test.beforeEach(testSetup.awaitST);
 
-    test('a preset touches the places of the settings its statements set; the level range stops only at levels', async ({ page }) => {
+    test('a preset touches the places of the settings its statements set; the level range stops at it only once applied', async ({ page }) => {
         expect((await act(page, 'presets.all.import', { name: 'Room', settings: {}, overwrite: false })).ok).toBe(true);
         await act(page, 'view.open', { key: 'settings' });
         await expect.poll(async () => (await shownSettings(page))?.levels.map(({ name }) => name)).toContain('Room');
         const room = (await shownSettings(page)).levels.find(({ name }) => name === 'Room').level;
-        // A preset's statements are edited by naming its level: the range's top never rests on a preset.
         const statement = { set: { key: 'name', equals: 'background/name' }, aspect: 'value', value: 'tavern.jpg' };
         expect(await act(page, 'settings.statements.add', { statement, level: room })).toMatchObject({ ok: true });
         await expect.poll(async () => (await shownSettings(page))?.touches[room]).toEqual(['backgrounds', 'page/backgrounds']);
@@ -39,9 +38,12 @@ test.describe('settings places', () => {
         const backgrounds = page.locator('.page-tab[data-page="backgrounds"]:not([hidden])');
         await expect(backgrounds.getByRole('slider', { name: 'Narrowest level', exact: true })).toBeVisible();
         await expect(backgrounds.locator('[data-kit="level-range"] [data-stop="tab"]')).toBeAttached();
-        const stops = await backgrounds.locator('[data-kit="level-range"] [data-stop]').evaluateAll(stops => stops.map(stop => stop.getAttribute('data-stop')));
-        expect(stops).toEqual(expect.arrayContaining(['default', 'user', 'tab']));
-        expect(stops.some(level => level?.startsWith('preset:'))).toBe(false);
+        const stops = () => backgrounds.locator('[data-kit="level-range"] [data-stop]').evaluateAll(stops => stops.map(stop => stop.getAttribute('data-stop')));
+        const unapplied = await stops();
+        expect(unapplied).toEqual(expect.arrayContaining(['default', 'user', 'tab']));
+        expect(unapplied.some(level => level?.startsWith('preset:'))).toBe(false);
+        expect(await act(page, 'settings.switch', { level: room, on: true })).toMatchObject({ ok: true });
+        await expect.poll(async () => (await stops()).filter(level => level?.startsWith('preset:'))).toEqual([room]);
     });
 
     test('lists cyclic order statements in cycles', async ({ page }) => {

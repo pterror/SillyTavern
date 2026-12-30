@@ -1,4 +1,4 @@
-/* Settings level colors, from the Okabe–Ito palette. Preset, user, character and chat are settled; group reuses
+/* Settings level colors, from the Okabe–Ito palette. Preset, user, character and history (`here`) are settled; group reuses
    character's position and color; device, world, bookmarks and tab are provisional. Model is provisional and outside
    the palette, which has no color left. The default level has no color. */
 :root {
@@ -9,47 +9,51 @@
     --settings-level-world: #f0e442;
     --settings-level-character: #e69f00;
     --settings-level-bookmarks: #999999;
-    --settings-level-chat: #cc79a7;
+    --settings-level-here: #cc79a7;
     --settings-level-tab: #d55e00;
 }
 
-:is([data-level], [data-settings-level]) {
+:is([data-settings-level], [data-of], [data-stop]) {
     --settings-level-color: transparent;
 }
 
-:is([data-level^="preset:"], [data-settings-level^="preset:"]) {
+:is([data-settings-level^="preset:"], [data-of^="preset:"], [data-stop^="preset:"]) {
     --settings-level-color: var(--settings-level-preset);
 }
 
-:is([data-level="model"], [data-settings-level="model"]) {
+:is([data-settings-level="model"], [data-of="model"], [data-stop="model"]) {
     --settings-level-color: var(--settings-level-model);
 }
 
-:is([data-level="user"], [data-settings-level="user"]) {
+:is([data-settings-level="user"], [data-of="user"], [data-stop="user"]) {
     --settings-level-color: var(--settings-level-user);
 }
 
-:is([data-level="device"], [data-settings-level="device"]) {
+:is([data-settings-level="device"], [data-of="device"], [data-stop="device"]) {
     --settings-level-color: var(--settings-level-device);
 }
 
-:is([data-level="world"], [data-settings-level="world"]) {
+:is([data-settings-level="world"], [data-of="world"], [data-stop="world"]) {
     --settings-level-color: var(--settings-level-world);
 }
 
-:is([data-level="group"], [data-settings-level="group"], [data-level="character"], [data-settings-level="character"]) {
+:is([data-settings-level="group"], [data-of="group"], [data-stop="group"]) {
     --settings-level-color: var(--settings-level-character);
 }
 
-:is([data-level="bookmarks"], [data-settings-level="bookmarks"]) {
+:is([data-settings-level="character"], [data-of="character"], [data-stop="character"]) {
+    --settings-level-color: var(--settings-level-character);
+}
+
+:is([data-settings-level="bookmarks"], [data-of="bookmarks"], [data-stop="bookmarks"]) {
     --settings-level-color: var(--settings-level-bookmarks);
 }
 
-:is([data-level="chat"], [data-settings-level="chat"]) {
-    --settings-level-color: var(--settings-level-chat);
+:is([data-settings-level="here"], [data-of="here"], [data-stop="here"]) {
+    --settings-level-color: var(--settings-level-here);
 }
 
-:is([data-level="tab"], [data-settings-level="tab"]) {
+:is([data-settings-level="tab"], [data-of="tab"], [data-stop="tab"]) {
     --settings-level-color: var(--settings-level-tab);
 }
 
@@ -57,8 +61,24 @@
     box-shadow: inset 3px 0 0 var(--settings-level-color);
 }
 
-[data-settings-level="unset"] {
+/* On every setting, so those with a source line up with those without. */
+[data-kit="field"][data-setting] {
+    border-inline-start: 3px solid var(--settings-level-color, transparent);
+    padding-inline-start: 8px;
+}
+
+:is([data-settings-level="unset"], [data-kit="field"][data-of="unset"]) {
     opacity: 0.5;
+}
+
+:is([data-kit="badge"][data-of], [data-stop]:not([data-stop="default"]))::before {
+    content: '';
+    display: inline-block;
+    width: 0.6em;
+    height: 0.6em;
+    margin-inline-end: 0.3em;
+    border-radius: 50%;
+    background-color: var(--settings-level-color);
 }
 
 .settings_error {

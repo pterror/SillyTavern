@@ -357,7 +357,7 @@ const settingsPorts = {
     async switchPreset(context, character, range, key, on) {
         const document = settingsDocumentOf(context.user.directories);
         if (!document) throw new Error(`settings not open for ${context.user.handle}`);
-        const refused = await document.switchAt(settingsWriteContextOf(context, idIn(character)), range, key, on);
+        const refused = await document.switchAt(settingsWriteContextOf(context, idIn(character)), range, key, on, { show: on });
         ui.changed(context.user, LIST_SETTING_VIEWS);
         return refused;
     },
@@ -907,6 +907,7 @@ const presetScopeOf = async context => ({
     ...context,
     character: await settingsPorts.characterOf(context),
     range: await settings.tabRange(context),
+    applyRange: await settings.applyRange(context),
 });
 
 const backgrounds = backgroundsFeature(backgroundPorts);

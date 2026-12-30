@@ -23,6 +23,7 @@ function world() {
             ...context,
             character: context.chat ? '7' : null,
             range,
+            applyRange: range,
         }),
         all: async () => structuredClone(all),
         create: async (_scope, name, from) => {
@@ -117,6 +118,7 @@ test("switches a preset on in the tab's chat and range, never at the defaults", 
             chat: { tree: '1' },
             character: '7',
             range: { from: 'default', to: 'character' },
+            applyRange: { from: 'default', to: 'character' },
         },
     ]);
     expect(await w.act('presets.all.switchOn', { name: 'gone' })).toEqual({ rejected: 'The preset no longer exists.' });

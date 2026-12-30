@@ -610,6 +610,26 @@
         color: var(--st-muted);
     }
 
+    /* Alike in width, so a long name is cut and leaves the others their room. */
+    [data-part='stops'] > li {
+        flex: 1 1 0;
+        min-width: 0;
+        overflow: hidden;
+        text-align: center;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    [data-part='stops'] > li:first-child {
+        flex-grow: 0.5;
+        text-align: start;
+    }
+
+    [data-part='stops'] > li:last-child {
+        flex-grow: 0.5;
+        text-align: end;
+    }
+
     [role='listbox'] {
         overflow: auto;
     }

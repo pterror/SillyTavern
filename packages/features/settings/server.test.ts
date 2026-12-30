@@ -683,7 +683,7 @@ test('moves and removes a statement only on the list as it was shown', async () 
     expect((await w.view()).statements).toBeNull();
 });
 
-test('names the narrowest level switching each preset on, and never reads a range ending on a preset', async () => {
+test('names the narrowest level switching each preset on, and applies presets there from a range ending on one', async () => {
     const w = world();
     const on = (value: boolean) => ({ set: true, aspect: 'on:preset:p1', value });
     expect((await w.view()).switches).toEqual({});
@@ -693,7 +693,9 @@ test('names the narrowest level switching each preset on, and never reads a rang
     w.lists['here'] = [on(true)];
     expect((await w.view()).switches).toEqual({ 'preset:p1': 'here' });
     await w.act('settings.range', { from: 'default', to: 'preset:p1' });
-    expect((await w.view()).range).toEqual({ from: 'default', to: 'user' });
+    expect((await w.view()).range).toEqual({ from: 'default', to: 'preset:p1' });
+    await w.act('settings.switch', { level: 'preset:p1', on: true });
+    expect(w.switches).toEqual([{ range: { from: 'default', to: 'here' }, key: 'p1', on: true }]);
 });
 
 test("edits a preset's statements when named, not the range's top level", async () => {

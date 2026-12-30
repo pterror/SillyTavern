@@ -96,6 +96,7 @@ export function Field(props: FieldProps): JSX.Element {
             ref={root}
             data-kit="field"
             data-setting={props.setting}
+            data-of={props.of}
             data-invalid={shown() === undefined ? undefined : ''}
             aria-busy={busy() ? 'true' : undefined}
         >

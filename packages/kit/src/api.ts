@@ -166,6 +166,8 @@ export type FieldProps = {
     label: Text;
     /** The setting it edits, as `data-setting`: a stable identity for tests. */
     setting?: string | undefined;
+    /** What its value is of, as `data-of`, for the app's stylesheet to mark. */
+    of?: string | undefined;
     /** Scrolled to and its control focused, once for each new object. */
     reveal?: object | null | undefined;
     unit?: Text | undefined;
