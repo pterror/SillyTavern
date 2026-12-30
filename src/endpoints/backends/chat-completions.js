@@ -706,7 +706,7 @@ async function sendMakerSuiteRequest(request, response, persist, warnings = null
     }
 
     const body = getGeminiBody();
-    const log = replyLog(apiName, { ...request.body, model }, generationConfig.thinkingConfig);
+    const log = replyLog(apiName, model);
 
     try {
         const controller = stoppableController(response);
@@ -3529,8 +3529,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
         };
 
 
-        const { reasoning, reasoning_effort, thinking, chat_template_kwargs } = /** @type {any} */ (requestBody);
-        const log = replyLog(request.body.chat_completion_source, request.body, { reasoning, reasoning_effort, thinking, chat_template_kwargs });
+        const log = replyLog(request.body.chat_completion_source, request.body.model);
         const fetchResponse = await fetchOutgoing(endpointUrl, config);
         storeTokenCountRows();
 
