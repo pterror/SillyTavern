@@ -88,6 +88,7 @@ import {
 import { getVertexAIAuth, getProjectIdFromServiceAccount } from '../../vertex-ai-auth.js';
 import { getCookieSecret } from '../../users.js';
 import { isGemini36OrLater, isGemini3OrLater, isGeminiImageModel, isGeminiThinkingModel } from '../../gemini-models.js';
+import { replyLog } from '../../reply-log.js';
 import { fetchGoogleModels, GoogleModelsHttpError } from './google-models.js';
 import { encodeContent, encodeIndexFrame, encodeReasoningFrame, encodeReplyFrame, encodeToolCallDeltaFrame, encodeControlFrame, createGenerationRecord, createResumableWriter, detachFromResponse, writeStoredMessagesFrame } from './llamacpp-compact-stream.js';
 import { withGenerationStop, generationIdFor, isGenerationStopped, onGenerationStopFlush, stoppableController } from '../../generation-stop.js';
@@ -705,6 +706,7 @@ async function sendMakerSuiteRequest(request, response, persist, warnings = null
     }
 
     const body = getGeminiBody();
+    const log = replyLog(apiName, { ...request.body, model }, generationConfig.thinkingConfig);
 
     try {
         const controller = stoppableController(response);
@@ -781,7 +783,7 @@ async function sendMakerSuiteRequest(request, response, persist, warnings = null
                 await forwardAndPersistCompactStream(generateResponse, response, persist, json => {
                     const parts = json?.candidates?.[0]?.content?.parts;
                     return Array.isArray(parts) ? parts.filter(part => !part.thought).map(part => part.text ?? '').join('') : undefined;
-                }, json => json?.candidates?.[0]?.content?.parts?.find(part => part.thought)?.text || undefined, warnings);
+                }, json => json?.candidates?.[0]?.content?.parts?.filter(part => part.thought).map(part => part.text ?? '').join('') || undefined, warnings, log);
             } catch (error) {
                 console.error('Error forwarding streaming response:', error);
                 if (!response.headersSent) {
@@ -798,6 +800,8 @@ async function sendMakerSuiteRequest(request, response, persist, warnings = null
 
             /** @type {any} */
             const generateResponseJson = await generateResponse.json();
+            log.saw(generateResponseJson);
+            log.end();
 
             const candidates = generateResponseJson?.candidates;
             if (!candidates || candidates.length === 0) {
@@ -2556,7 +2560,7 @@ function extractGenericReasoning(json) {
  * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings]
  * @returns {Promise<void>}
  */
-async function forwardAndPersistCompactStream(fetchResponse, response, persist, extractText, extractReasoning = null, warnings = null) {
+async function forwardAndPersistCompactStream(fetchResponse, response, persist, extractText, extractReasoning = null, warnings = null, log = null) {
     if (!fetchResponse.ok || !fetchResponse.body) {
         return forwardFetchResponse(fetchResponse, response);
     }
@@ -2626,6 +2630,7 @@ async function forwardAndPersistCompactStream(fetchResponse, response, persist, 
     }
 
     function handleJson(json) {
+        log?.saw(json);
         const index = typeof json?.choices?.[0]?.index === 'number' ? json.choices[0].index : 0;
         if (index !== lastIndex) {
             flushContentBuffer();
@@ -2673,6 +2678,7 @@ async function forwardAndPersistCompactStream(fetchResponse, response, persist, 
     });
 
     flushContentBuffer();
+    log?.end();
 
     if (persist && choices.text) {
         const persisted = await persistAssistantReply(persist, choices.text, { alternatives: choices.alternatives() });
@@ -2732,7 +2738,7 @@ function applyToolCallDelta(target, delta) {
  * @param {Array<{kind: string, key: string, message: string, entries?: string[]}>|null} [warnings]
  * @returns {Promise<void>}
  */
-async function forwardAndPersistCompactStreamWithToolCalls(fetchResponse, response, persist, toolHandOff, warnings = null) {
+async function forwardAndPersistCompactStreamWithToolCalls(fetchResponse, response, persist, toolHandOff, warnings = null, log = null) {
     if (!fetchResponse.ok || !fetchResponse.body) {
         return forwardFetchResponse(fetchResponse, response);
     }
@@ -2774,6 +2780,7 @@ async function forwardAndPersistCompactStreamWithToolCalls(fetchResponse, respon
                 continue;
             }
 
+            log?.saw(json);
             const index = typeof json?.choices?.[0]?.index === 'number' ? json.choices[0].index : 0;
             if (index !== lastIndex) {
                 writer.write(encodeIndexFrame(index));
@@ -2781,6 +2788,11 @@ async function forwardAndPersistCompactStreamWithToolCalls(fetchResponse, respon
             }
             if (index === 0) noteReplyImages(persist, json);
             const delta = json?.choices?.[0]?.delta;
+            const reasoning = extractGenericReasoning(json);
+            if (reasoning) {
+                choices.addReasoning(index, reasoning);
+                writer.write(encodeReasoningFrame(reasoning));
+            }
             const contentDelta = delta?.content;
             if (typeof contentDelta === 'string' && contentDelta) {
                 choices.addText(index, contentDelta);
@@ -2802,6 +2814,7 @@ async function forwardAndPersistCompactStreamWithToolCalls(fetchResponse, respon
         }
     });
 
+    log?.end();
     const toolCalls = toolCallsByIndex.filter(Boolean);
     if (toolCalls.length === 0 || isGenerationStopped(response)) {
         if (choices.text) {
@@ -3516,23 +3529,27 @@ export const generateChatCompletion = withGenerationStop(async function (request
         };
 
 
+        const { reasoning, reasoning_effort, thinking, chat_template_kwargs } = /** @type {any} */ (requestBody);
+        const log = replyLog(request.body.chat_completion_source, request.body, { reasoning, reasoning_effort, thinking, chat_template_kwargs });
         const fetchResponse = await fetchOutgoing(endpointUrl, config);
         storeTokenCountRows();
 
         if (request.body.stream) {
             if (toolHandOff) {
-                return await forwardAndPersistCompactStreamWithToolCalls(fetchResponse, response, pendingAssistantPersist, toolHandOff, warnings);
+                return await forwardAndPersistCompactStreamWithToolCalls(fetchResponse, response, pendingAssistantPersist, toolHandOff, warnings, log);
             }
 
             const streamedText = usesCompletionsEndpoint
                 ? json => json?.choices?.[0]?.text
                 : json => json?.choices?.[0]?.delta?.content;
-            return await forwardAndPersistCompactStream(fetchResponse, response, pendingAssistantPersist, streamedText, extractGenericReasoning, warnings);
+            return await forwardAndPersistCompactStream(fetchResponse, response, pendingAssistantPersist, streamedText, extractGenericReasoning, warnings, log);
         }
 
         if (fetchResponse.ok) {
             /** @type {any} */
             const json = await fetchResponse.json();
+            log.saw(json);
+            log.end();
 
             const toolCalls = json?.choices?.[0]?.message?.tool_calls;
             if (toolHandOff && Array.isArray(toolCalls) && toolCalls.length > 0) {
