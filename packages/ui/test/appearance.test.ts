@@ -20,6 +20,7 @@ function appearanceOf(client: Client) {
     const appearance = createAppearance({
         document,
         client,
+        home: client,
         tokens,
         background: document.createElement('div'),
         placeNotices: (place) => void placed.push(place),
