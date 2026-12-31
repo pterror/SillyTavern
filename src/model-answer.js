@@ -83,6 +83,29 @@ function endsIn(json) {
 }
 
 /**
+ * Tokens as a service counted them. Of OpenAI-style services and Claude, `reply` has the thinking in it.
+ * @typedef {{ prompt?: number, reply?: number, thinking?: number, tools?: number, total?: number }} Usage
+ */
+
+/**
+ * @param {any} json
+ * @returns {Usage}
+ */
+function usageIn(json) {
+    const google = json.usageMetadata;
+    const other = json.usage ?? json.message?.usage;
+    const found = google
+        ? { prompt: google.promptTokenCount, reply: google.candidatesTokenCount, thinking: google.thoughtsTokenCount, tools: google.toolUsePromptTokenCount, total: google.totalTokenCount }
+        : {
+            prompt: other?.prompt_tokens ?? other?.input_tokens,
+            reply: other?.completion_tokens ?? other?.output_tokens,
+            thinking: other?.completion_tokens_details?.reasoning_tokens,
+            total: other?.total_tokens,
+        };
+    return Object.fromEntries(Object.entries(found).filter(([, count]) => typeof count === 'number'));
+}
+
+/**
  * @param {string | URL} input
  * @param {HeadersInit | undefined} headers
  * @returns {string[]} the keys and passwords sent with a request, in each form an answer could repeat them in
@@ -116,6 +139,10 @@ export class ModelAnswer {
     /** @type {string | null | Promise<string | null>} */
     model = null;
     isAsked = false;
+    /** When the first request was sent, epoch ms. @type {number | null} */
+    #sentAt = null;
+    /** When the first bytes of the last answer came, epoch ms. @type {number | null} */
+    #firstAt = null;
     /** @type {number | null} null: none came */
     status = null;
     /** @type {string | null} */
@@ -136,6 +163,8 @@ export class ModelAnswer {
      */
     begin(input, headers) {
         this.isAsked = true;
+        this.#sentAt ??= Date.now();
+        this.#firstAt = null;
         this.status = null;
         this.#error = null;
         this.#secrets = secretsOf(input, headers);
@@ -153,6 +182,7 @@ export class ModelAnswer {
 
     /** @param {Uint8Array} bytes */
     read(bytes) {
+        this.#firstAt ??= Date.now();
         this.#size += bytes.length;
         const first = bytes.subarray(0, HEAD - this.#headSize);
         if (first.length > 0) {
@@ -211,6 +241,25 @@ export class ModelAnswer {
         // Not a page of a proxy in front of the service.
         if (isError && error === null && !/^\s*</.test(head)) error = head.trim() || null;
         return { error: error?.slice(0, LINE) ?? null, blocked, ended };
+    }
+
+    /** @returns {Usage | null} null if the service sent no counts */
+    get usage() {
+        const [head, tail] = this.#kept();
+        /** @type {Usage} */
+        const usage = Object.assign({}, ...[...objectsIn(head), ...objectsIn(tail)].map(usageIn));
+        return Object.keys(usage).length === 0 ? null : usage;
+    }
+
+    /**
+     * @param {number} startedAt when the reply was asked for, epoch ms
+     * @returns {{ sent: number, first: number | null, done: number } | null} ms from then until the request was sent, its
+     *   answer began, and now
+     */
+    timing(startedAt) {
+        if (this.#sentAt === null) return null;
+        const since = (/** @type {number} */ at) => Math.max(0, at - startedAt);
+        return { sent: since(this.#sentAt), first: this.#firstAt === null ? null : since(this.#firstAt), done: since(Date.now()) };
     }
 
     /** @returns {Why} why it gave no reply */

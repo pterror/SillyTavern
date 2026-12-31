@@ -52,6 +52,8 @@ export type Opened =
     | { readonly is: 'entries'; readonly message: string; readonly anchor?: Anchor | undefined }
     /** The requests at the message `at`, or the start, that gave no reply. */
     | { readonly is: 'failed'; readonly at: string | null }
+    /** How long the reply took, and its tokens. */
+    | { readonly is: 'timing'; readonly message: Message }
     | { readonly is: 'prompt'; readonly title: Text; readonly load: () => Promise<PromptShown> };
 
 /** `history`: the one the tab is in once it was done. */

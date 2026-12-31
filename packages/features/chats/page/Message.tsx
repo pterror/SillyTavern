@@ -28,6 +28,7 @@ import type { Message } from '../protocol.ts';
 import { Attachments } from './Attachments.tsx';
 import { Changes } from './Changes.tsx';
 import { Failures } from './Failures.tsx';
+import { TimeBadge } from './Timing.tsx';
 import { Question } from './Question.tsx';
 import { PLACED, chatAction } from './actions.ts';
 import { attachedTo } from './attachments.ts';
@@ -160,6 +161,9 @@ export function MessageTitle(props: { page: ChatPage; row: Row }): View {
                         onPress: (anchor) => props.page.open({ is: 'entries', message: message()!.message!, anchor }),
                     }}
                 />
+            </Show>
+            <Show when={!isRunning()}>
+                <TimeBadge page={props.page} message={message()} />
             </Show>
             <Show when={tokens() !== null}>
                 <Badge of="tokens" text={text`${tokens() ?? 0} tokens`} />

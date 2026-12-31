@@ -477,6 +477,27 @@ const roundOf = ({ round }) => (round ? { gen_id: round.id } : {});
 const cutOffOf = ({ round, generationStop }, choice) => (generationStop?.stopped ? null : round?.answer?.cutOff(choice) ?? null);
 
 /**
+ * How long the reply took and its tokens, as the service counted them. A continuation has undefined for what isn't known,
+ * so that it loses what the reply it adds to had; the store takes no undefined in a new message.
+ * @param {any} pending
+ * @returns {{ reply_timing?: object, token_usage?: import('./model-answer.js').Usage }}
+ */
+function measuredOf(pending) {
+    const { round, generationStop, isContinue } = pending;
+    // Taken once: storing may be tried again later.
+    if (pending.measured === undefined) {
+        const isTimed = round?.answer?.isAsked && Number.isFinite(generationStop?.startedAt);
+        const timing = isTimed ? round.answer.timing(generationStop.startedAt) : null;
+        const usage = isTimed ? round.answer.usage : null;
+        pending.measured = {
+            ...(timing || isContinue ? { reply_timing: timing ?? undefined } : {}),
+            ...(usage || isContinue ? { token_usage: usage ?? undefined } : {}),
+        };
+    }
+    return pending.measured;
+}
+
+/**
  * Who stores the reply, whose tab goes to it, unless the tab has gone to another chat since.
  * @param {import('./chat-request.js').ChatContext} chat
  * @returns {Promise<import('./chat-engine.js').Actor>}
@@ -574,6 +595,7 @@ async function finishedReply(pending, generatedText, { isWhole = true } = {}) {
     if (activations) /** @type {Record<string, unknown>} */ (extra).activations = activations;
     // Undefined too, so that one that goes on loses what it was cut off by before.
     if (isWhole && (pending.isContinue || cutOffOf(pending, 0))) /** @type {Record<string, unknown>} */ (extra).cut_off = cutOffOf(pending, 0) ?? undefined;
+    if (isWhole) Object.assign(extra, measuredOf(pending));
     if (isWhole) await storeReplyImages(pending, /** @type {Record<string, unknown>} */ (extra));
     return { mes, extra, times, title: typeof pending.title === 'string' ? pending.title : '' };
 }
@@ -597,7 +619,7 @@ async function storeNewReply(pending, generatedText, o) {
     if (isContinue && anchorNodeId === null && chat.pendingFirstMessage && anchorContent) {
         const mes = finished.mes;
         const extra = { ...(anchorContent.extra && typeof anchorContent.extra === 'object' ? anchorContent.extra : {}), ...finished.extra };
-        const stored = await appendUnderStart(chat, { contents: [], firstMessage: { ...anchorContent, mes, title, extra, ...times }, firstChanges: changes, writer });
+        const stored = await appendUnderStart(chat, { contents: [], firstMessage: storedForm({ ...anchorContent, mes, title, extra, ...times }), firstChanges: changes, writer });
         if (!stored.ok) return { error: String(stored.reason ?? 'the continued message could not be written') };
         return { node_id: /** @type {string} */ (chat.openedAt), mes, extra: finished.extra };
     }

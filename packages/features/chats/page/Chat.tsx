@@ -9,6 +9,7 @@ import { Adding, Applying, Changes, Choosing } from './Changes.tsx';
 import { ActionButtons, ActionMenu, MessageBody, MessageTitle, messageCss } from './Message.tsx';
 import { Prompt } from './Prompt.tsx';
 import { Failures, FailuresDialog } from './Failures.tsx';
+import { TimingDialog } from './Timing.tsx';
 import { Question } from './Question.tsx';
 import { PLACED, remove } from './actions.ts';
 import { shownHistory } from './line.ts';
@@ -182,6 +183,8 @@ function OpenedDialog(props: { page: ChatPage; opened: Opened }): View {
             });
         case 'failed':
             return <FailuresDialog page={page} at={opened.at} onClose={page.close} />;
+        case 'timing':
+            return <TimingDialog message={opened.message} onClose={page.close} />;
         case 'prompt':
             return <Prompt page={page} title={opened.title} load={opened.load} onClose={page.close} />;
         case 'versions':
