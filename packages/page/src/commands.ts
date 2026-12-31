@@ -13,6 +13,12 @@ import { mouseParse } from '@pterror/interact-keybinds/mouse-parse';
 export type Command = {
     id: string;
     label: string;
+    /** The label in the palette: names what the command would act on now */
+    labelNow?: () => string;
+    /** What a palette row is, said after its label where the label alone doesn't */
+    note?: string;
+    /** Not in the palette, which offers it in another way */
+    unsought?: boolean;
     /**
      * Other words that find it in the palette: what upstream calls it ("Lorebook" for a world) and upstream's slash
      * commands that do the same (`/regen`). As `all` and `available` give them, the user's own come after these.

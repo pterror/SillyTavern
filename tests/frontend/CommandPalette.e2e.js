@@ -51,7 +51,7 @@ test.describe('commands', () => {
         await page.locator('.commandPalette [role=option]', { hasText: /^Keyboard ShortcutsHotkeys$/ }).click();
         const keySettings = page.locator('.page-tab:not([hidden]) .keys-page');
         await expect(keySettings).toBeVisible();
-        const row = keySettings.locator('[role=group] > div', { has: page.locator('xpath=span[1][normalize-space()="Keyboard shortcuts"]') });
+        const row = keySettings.locator('[role=group] > div', { has: page.locator('xpath=span[1][normalize-space()="Show Keyboard Shortcuts"]') });
         await expect(row.locator('[data-keybinds=keys]')).toHaveCount(1);
 
         await row.locator('[data-keybinds=add]', { hasText: 'Key' }).click();
@@ -119,7 +119,7 @@ test.describe('commands', () => {
         await expect(keys).toBeVisible();
         const rowOf = (/** @type {string} */ label) => keys.locator('[role=group] > div', { has: page.locator(`xpath=span[1][normalize-space()="${label}"]`) });
         await expect(rowOf('Regenerate Last Reply').locator('[data-keybinds=aliases] small')).toHaveText('/regenerate, /regen, Reroll');
-        const row = rowOf('New tab');
+        const row = rowOf('New Tab');
         const aliases = row.locator('[data-keybinds=aliases] input');
         await aliases.fill('fresh tab, blank');
         await aliases.press('Enter');
@@ -129,7 +129,7 @@ test.describe('commands', () => {
         await page.keyboard.press(`${MOD}+k`);
         await page.keyboard.type('blank');
         const first = palette.locator('[role=option]').first();
-        await expect(first).toContainText('New tab');
+        await expect(first).toContainText('New Tab');
         await expect(first.locator('.command-alias')).toHaveText('blank');
         await page.keyboard.press('Escape');
         await expect(aliases).toBeFocused();
@@ -148,14 +148,14 @@ test.describe('commands', () => {
     });
 
     /**
-     * Returns the .commandCheatsheet row text for 'Continue the last message'.
+     * Returns the .commandCheatsheet row text for 'Continue Last Message'.
      * @param {import('@playwright/test').Page} page
      */
     async function continueKeys(page) {
         await openChat(page);
         await page.locator('body').click({ position: { x: 1, y: 1 } });
         await page.keyboard.press('Shift+Slash');
-        const row = page.locator('.commandCheatsheet:popover-open [role=group] > div', { hasText: 'Continue the last message' });
+        const row = page.locator('.commandCheatsheet:popover-open [role=group] > div', { hasText: 'Continue Last Message' });
         await expect(row).toBeVisible();
         return (await row.textContent()) ?? '';
     }

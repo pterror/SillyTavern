@@ -34,7 +34,6 @@ export const COMMAND_WORDS: Words = {
     'character.importMessages': [text`Import chat`],
     'messages.import': [text`Import chat`],
     'keys.show': [text`Hotkeys`],
-    'help.open': ['/help', '/?'],
     'connection.refresh': [text`Connect`],
 };
 

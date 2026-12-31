@@ -311,16 +311,34 @@ export function chatCommands(options: {
         if (isPlainEnter && place === 'box' && !sendsOnEnter()) return false;
         return runByKey(page, action, place, event.repeat);
     };
+    const nameOf = ({ name, label }: ChatAction, message: Text) =>
+        t(typeof name === 'function' ? name(message) : (name ?? label));
+    const ids = new Set(CHAT_ACTIONS.map(({ id }) => id));
+    // At the line's last message these do what the ones for its end do.
+    const isTwin = (id: string) =>
+        id === 'message.edit' || (id.startsWith('message.') && ids.has(id.replace('message.', 'chat.')));
+    const isLast = (page: ChatPage, row: ReturnType<ChatPage['inUse']>) =>
+        row !== null && row.key === page.rows().at(-1)?.key;
     return CHAT_ACTIONS.map((action) => ({
         id: action.id,
-        label: t(action.name ?? action.label),
+        label: nameOf(action, text`Message`),
+        labelNow: () => {
+            const page = active();
+            const row = page?.inUse() ?? null;
+            if (page === null || row === null) return nameOf(action, text`Message`);
+            return nameOf(
+                action,
+                isLast(page, row) ? text`Last Message` : text`Message #${page.numberOf(row.key) ?? 0}`,
+            );
+        },
         category: t(action.about === 'chat' ? text`Messages` : text`Message`),
         icon: iconClass(action.icon),
         ...(action.commands === undefined ? {} : { aliases: action.commands.map((name) => `/${name}`) }),
         ...(action.keys === undefined ? {} : { keys: action.keys, typing: true }),
         when: () => {
             const page = active();
-            return page !== null && appliesHere(page, action);
+            if (page === null || (isTwin(action.id) && isLast(page, page.inUse()))) return false;
+            return appliesHere(page, action);
         },
         run: (event) => {
             const page = active();

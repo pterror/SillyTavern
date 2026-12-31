@@ -14,7 +14,6 @@ export function connectionCommands(how: {
     connection: ConnectionPorts;
     headers: () => Record<string, string>;
     exportPrompts: () => Promise<void>;
-    openHelp: () => Promise<void>;
     openDevices: () => void;
     openDebug: () => void;
 }): Command[] {
@@ -35,7 +34,6 @@ export function connectionCommands(how: {
             page: { tag: 'prompts' },
             run: run(how.exportPrompts),
         },
-        { id: 'help.open', label: t('Help'), category: general, icon: 'fa-circle-question', run: run(how.openHelp) },
         { id: 'devices.open', label: t('Devices'), category: general, icon: 'fa-laptop', run: how.openDevices },
         { id: 'debug.open', label: t('Debug Menu'), category: general, icon: 'fa-bug', run: how.openDebug },
         {

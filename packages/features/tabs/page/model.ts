@@ -2,7 +2,7 @@ import type { Client } from '@st/page/client';
 import { closingSettled } from '@st/page/closing';
 import type { Command } from '@st/page/commands';
 import type { IconName, MenuPlace, Where } from '@st/kit';
-import { iconClass } from '@st/kit/host';
+import { iconClass, whereOf } from '@st/kit/host';
 import { chatName } from '@st/protocol';
 import { VIEW } from '../protocol.ts';
 import type { Direction, GridView, GroupView, ListView, Tab } from '../protocol.ts';
@@ -77,6 +77,8 @@ export function tabsModel(options: {
     // What can be done with what the tab shows.
     shownActions?: (tab: Tab) => readonly TabAction[];
     openMenu?: OpenMenu;
+    // Opens the list of the window's open tabs.
+    listTabs?: () => void;
 }) {
     const { client, old, t } = options;
     const view = client.view<ListView>(VIEW);
@@ -288,7 +290,8 @@ export function tabsModel(options: {
         old.shown();
         void act('tabs.openPage', { page, from: list.active, ...(where === 'newTab' ? { new: true } : {}) });
     };
-    // "Open" and "Open in a new tab" for each page; the rail shows these.
+    // "Open" and "Open in a new tab" for each page; the rail shows these. The palette has the first alone, which opens
+    // in a new tab with Ctrl or the middle button (`whereOf`).
     const pageCommands = (): Command[] =>
         Object.entries(options.pages).flatMap(([page, { label, icon, bySubject }]): Command[] =>
             bySubject === true
@@ -299,13 +302,14 @@ export function tabsModel(options: {
                           label,
                           category: t('Pages'),
                           icon: iconClass(icon),
-                          run: () => openPage(page),
+                          run: (event) => openPage(page, whereOf(event as MouseEvent | KeyboardEvent)),
                       },
                       {
                           id: `page.openNew.${page}`,
                           label: `${label}: ${t('Open in a new tab')}`,
                           category: t('Pages'),
                           icon: iconClass(icon),
+                          unsought: true,
                           run: () => openPage(page, 'newTab'),
                       },
                   ],
@@ -405,6 +409,7 @@ export function tabsModel(options: {
         move,
         collapse,
         openMenu,
+        listTabs: () => options.listTabs?.(),
         commands,
         pageCommands,
         openPage,

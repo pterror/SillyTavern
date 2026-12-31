@@ -25,8 +25,19 @@ export type SurfaceOptions = {
     commands: Commands;
     focusActions: FocusActions;
     t: (text: string) => string;
-    /** More rows for the palette, asked for each time it opens and listed after the commands once something is typed */
-    found?: () => readonly Command[];
+    /** Rows of the palette beside the commands; each function is asked each time it opens */
+    palette?: {
+        /** Groups listed while nothing is typed, in place of all commands: rows, or ids of commands */
+        untyped?: () => readonly (readonly (Command | string)[])[];
+        /** Sought in before the commands */
+        first?: () => readonly Command[];
+        /** Sought in after them */
+        rest?: () => readonly Command[];
+        /** Finds more for a typed text; listed after `first` */
+        search?: (typed: string) => Promise<readonly Command[]>;
+        /** Every open tab, for `openTabs` */
+        tabs?: () => readonly Command[];
+    };
 };
 
 // Defined in public/style.css
@@ -122,24 +133,41 @@ function drawRow(element: Element, command: Command, startsGroup: boolean) {
 }
 
 /** Palette, context menu and cheatsheet, plus the commands that open the palette and cheatsheet */
-export function commandSurfaces({ commands, focusActions, t, found = () => [] }: SurfaceOptions) {
+export function commandSurfaces({ commands, focusActions, t, palette = {} }: SurfaceOptions) {
     const strings = keyStrings(t);
     let groupStarts = new Set<string>();
     const paletteElement = surface('commandPalette');
-    let onlyFound: ReadonlySet<Command> = new Set();
+    // Whether this opening lists the open tabs alone.
+    let isOfTabs = false;
+    // Its general label still finds one that names what it would act on.
+    const inPalette = (command: Command): Command => {
+        const label = command.labelNow?.() ?? command.label;
+        return label === command.label
+            ? command
+            : { ...command, label, aliases: [command.label, ...(command.aliases ?? [])] };
+    };
     const commandPalette = paletteAt<Command>({
         hoverDelay: 0,
-        commands: (from) => {
-            const more = found();
-            onlyFound = new Set(more);
-            return [
-                ...commands
-                    .available(from)
-                    .filter((command) => command.id !== 'palette.open' && command.hidden !== true),
-                ...more,
-            ];
+        rows: (from) => {
+            if (isOfTabs) {
+                const tabs = palette.tabs?.() ?? [];
+                return { untyped: [tabs], first: tabs, rest: [] };
+            }
+            const available = commands
+                .available(from)
+                .filter(({ id, hidden, unsought }) => id !== 'palette.open' && hidden !== true && unsought !== true)
+                .map(inPalette);
+            const byId = new Map(available.map((command) => [command.id, command]));
+            const groups = palette
+                .untyped?.()
+                .map((group) => group.flatMap((row) => (typeof row === 'string' ? (byId.get(row) ?? []) : [row])));
+            return {
+                untyped: groups ?? [available],
+                first: palette.first?.() ?? [],
+                rest: [...available, ...(palette.rest?.() ?? [])],
+            };
         },
-        untilTyped: (command) => onlyFound.has(command),
+        search: async (typed) => (isOfTabs ? [] : ((await palette.search?.(typed)) ?? [])),
         describe: partsOf(strings),
         decorate: (command, row) => {
             drawRow(row, command, false);
@@ -148,13 +176,26 @@ export function commandSurfaces({ commands, focusActions, t, found = () => [] }:
         label: t('Command palette'),
     });
     commandPalette.field.classList.add('text_pole', 'commandPaletteField');
+    // Opened from elsewhere than its field, the palette is in the middle of the window (public/css/tabs.css).
+    const openCentered = (ofTabs = false) => {
+        if (commandPalette.open.get()) commandPalette.open.set(false);
+        isOfTabs = ofTabs;
+        if (ofTabs) commandPalette.field.placeholder = t('Find a Tab');
+        commandPalette.field.dataset['centered'] = '';
+        commandPalette.open.set(true);
+    };
     // The key that opens the palette, as bound now.
     const hint = () => {
         const keys = commands.displayedKeys('palette.open');
-        commandPalette.field.placeholder =
-            keys === undefined ? t('Find a command') : t('Find a command (${0})').replace('${0}', keys);
+        commandPalette.field.placeholder = keys === undefined ? t('Search') : t('Search (${0})').replace('${0}', keys);
     };
     const stopHint = commands.watch(hint);
+    const stopCentered = commandPalette.open.watch(() => {
+        if (commandPalette.open.get()) return;
+        delete commandPalette.field.dataset['centered'];
+        if (isOfTabs) hint();
+        isOfTabs = false;
+    });
     const menuElement = surface('commandMenu');
     const menu = contextMenu<Command>({
         element: menuElement,
@@ -211,7 +252,7 @@ export function commandSurfaces({ commands, focusActions, t, found = () => [] }:
             label: t('Command palette'),
             icon: 'fa-terminal',
             run: () => {
-                commandPalette.open.set(true);
+                openCentered();
             },
             typing: true,
         },
@@ -219,7 +260,7 @@ export function commandSurfaces({ commands, focusActions, t, found = () => [] }:
             category: t('General'),
             id: 'keys.show',
             keys: ['shift+slash'],
-            label: t('Keyboard shortcuts'),
+            label: t('Show Keyboard Shortcuts'),
             run: () => {
                 sheetOpen.set(true);
             },
@@ -246,6 +287,10 @@ export function commandSurfaces({ commands, focusActions, t, found = () => [] }:
 
     return {
         palette: commandPalette.open,
+        /** Opens the palette on the open tabs alone */
+        openTabs: () => {
+            openCentered(true);
+        },
         /**
          * The palette's field, for the app to place where it is always in sight; the list opens under it. Its
          * placeholder names the key that opens the palette.
@@ -284,6 +329,7 @@ export function commandSurfaces({ commands, focusActions, t, found = () => [] }:
             for (const stopKeys of stopSurfaceKeys) stopKeys();
             stopCommands();
             stopHint();
+            stopCentered();
             stopClosed();
             stopClose();
             stopTrigger();

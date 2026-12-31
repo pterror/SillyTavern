@@ -116,6 +116,12 @@ export function TabStrip(props: {
                     iconOnly: true,
                     onPress: () => props.model.newTab(props.group),
                 }),
+                viewOf(Button, {
+                    label: worded(props.model.t('List All Tabs')),
+                    icon: 'down',
+                    iconOnly: true,
+                    onPress: () => props.model.listTabs(),
+                }),
                 slotOf(cornerPlace),
             ],
         }),

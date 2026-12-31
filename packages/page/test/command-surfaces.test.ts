@@ -11,13 +11,13 @@ afterEach(() => {
     document.body.replaceChildren();
 });
 
-function setup(found?: () => readonly Command[]) {
+function setup(rest?: () => readonly Command[]) {
     const commands = createCommands();
     const surfaces = commandSurfaces({
         commands,
         focusActions: createFocusActions(commands, (text) => text),
         t: (text) => text,
-        ...(found === undefined ? {} : { found }),
+        ...(rest === undefined ? {} : { palette: { rest } }),
     });
     document.body.append(surfaces.paletteField);
     stops.push(() => surfaces.stop());

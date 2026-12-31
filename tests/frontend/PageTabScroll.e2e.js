@@ -2,7 +2,7 @@ import { test, expect } from './fixtures.js';
 import { testSetup } from './frontent-test-utils.js';
 
 /**
- * Opens palette entry `label` ("<page>: Open in a new tab") and returns the page tab it shows.
+ * Opens the page `label` from the palette in a new tab, and returns the page tab it shows.
  * @param {import('@playwright/test').Page} page
  * @param {string} label
  */
@@ -11,7 +11,7 @@ async function openInNewTab(page, label) {
     const palette = page.locator('.commandPalette');
     await expect(palette).toBeVisible();
     await page.keyboard.type(label);
-    await palette.getByRole('option', { name: `${label}: Open in a new tab` }).first().click();
+    await palette.getByRole('option', { name: label }).first().click({ modifiers: ['ControlOrMeta'] });
     const body = page.locator('.page-tab:not([hidden])');
     await expect(body).toHaveCount(1);
     return body;

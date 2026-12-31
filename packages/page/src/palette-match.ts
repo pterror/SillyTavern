@@ -21,11 +21,22 @@ export function soughtOf(command: { id: string; label: string; aliases?: readonl
 }
 
 export type Found = {
-    /** Those whose label has every word, in `list`'s order, then those found by an alias, in `list`'s order */
+    /**
+     * Those whose label is what was typed, then those with a word of the label beginning with each word typed, then those with each somewhere in the label, then
+     * those found by an alias; each in `list`'s order
+     */
     readonly ids: readonly string[];
     /** For each found by an alias, the alias, as written */
     readonly by: ReadonlyMap<string, string>;
 };
+
+const LETTER = /[\p{L}\p{N}]/u;
+/** Whether a word of `label` begins with `word`, which is in it first at `place` */
+function beginsWord(label: string, word: string, place: number): boolean {
+    for (let at = place; at !== -1; at = label.indexOf(word, at + 1))
+        if (at === 0 || !LETTER.test(label[at - 1]!)) return true;
+    return false;
+}
 
 /**
  * The commands `typed` finds. A command is found if each word of `typed` is in its label or in one of its aliases,
@@ -33,14 +44,22 @@ export type Found = {
  */
 export function find(list: readonly Sought[], typed: string): Found {
     const words = typed.toLocaleLowerCase().split(/\s+/u).filter(Boolean);
+    const whole = words.join(' ');
+    const exact: string[] = [];
+    const byStart: string[] = [];
     const byLabel: string[] = [];
     const byAlias: string[] = [];
     const by = new Map<string, string>();
     for (const sought of list) {
         let alias = -1;
         let found = true;
+        let isAtStart = true;
         for (const word of words) {
-            if (sought.label.includes(word)) continue;
+            const place = sought.label.indexOf(word);
+            if (place !== -1) {
+                isAtStart &&= beginsWord(sought.label, word, place);
+                continue;
+            }
             const at = sought.aliases.findIndex((each) => each.includes(word));
             if (at === -1) {
                 found = false;
@@ -49,11 +68,12 @@ export function find(list: readonly Sought[], typed: string): Found {
             if (alias === -1) alias = at;
         }
         if (!found) continue;
-        if (alias === -1) byLabel.push(sought.id);
+        if (sought.label === whole) exact.push(sought.id);
+        else if (alias === -1) (isAtStart ? byStart : byLabel).push(sought.id);
         else {
             byAlias.push(sought.id);
             by.set(sought.id, sought.shown[alias]!);
         }
     }
-    return { ids: byAlias.length === 0 ? byLabel : [...byLabel, ...byAlias], by };
+    return { ids: [...exact, ...byStart, ...byLabel, ...byAlias], by };
 }

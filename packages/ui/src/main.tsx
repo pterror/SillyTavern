@@ -12,6 +12,7 @@ import { CharacterHoverCard } from './character-hover-card.tsx';
 import { RecentCharacters } from './recent-characters.tsx';
 import { WithBeside, useBeside } from './tab-beside.tsx';
 import type { Beside } from './tab-beside.tsx';
+import { paletteRows } from './palette-rows.ts';
 import { settingFinder } from './setting-finder.ts';
 import { narrowWindow, sidebarCollapse } from './sidebar.ts';
 import { upstreamWords } from './upstream-words.ts';
@@ -110,9 +111,10 @@ import { createCardWork } from '@st/characters/page';
 import { PAGE as CHARACTER_EDITOR_PAGE, subjectKey as characterSubject } from '@st/character-editor/protocol';
 import { Help } from '@st/help/page';
 import { PAGE as HELP_PAGE } from '@st/help/protocol';
-import { Launcher, RecentHistory } from '@st/recent-history/page';
+import { Launcher, RecentHistory, characterFinder } from '@st/recent-history/page';
 import type { OldPage as RecentHistoryOldPage } from '@st/recent-history/page';
-import { PAGE as RECENT_HISTORY_PAGE } from '@st/recent-history/protocol';
+import { PAGE as RECENT_HISTORY_PAGE, SIDEBAR_VIEW } from '@st/recent-history/protocol';
+import type { SidebarView } from '@st/recent-history/protocol';
 import { Layout, Rail, pageOpener, tabsCompat, tabsModel } from '@st/tabs/page';
 import { ChatTarget } from '@st/tabs/page-kit';
 import type { PageLabel } from '@st/tabs/page';
@@ -280,15 +282,31 @@ export function start({ session, device, notices, translation, placeNotices }: C
         commands,
         focusActions,
         t,
-        found: settingFinder({
-            client,
-            editorOf,
-            t,
-            words,
-            open: (page, setting) => {
-                openSetting(page, setting);
-            },
-        }),
+        palette: {
+            untyped: () => rows.untyped(),
+            first: () => rows.first(),
+            search: (typed) => rows.search(typed),
+            tabs: () => rows.tabs(),
+            rest: settingFinder({
+                client,
+                editorOf,
+                t,
+                words,
+                open: (page, setting) => {
+                    openSetting(page, setting);
+                },
+            }),
+        },
+    });
+    const recentPeople = pageWindow.home.view<SidebarView>(SIDEBAR_VIEW);
+    const rows = paletteRows({
+        tabs: () => tabsView,
+        shownActions: () => ofTab,
+        recent: () => untrack(recentPeople)?.characters ?? [],
+        find: characterFinder(client),
+        goLast: (character, where) => goLast(character, where),
+        available: () => new Set(commands.available().map(({ id }) => id)),
+        t,
     });
     const ui: Ui = { client, commands, focusActions, notices, t };
     const texts = createTexts({
@@ -853,6 +871,7 @@ export function start({ session, device, notices, translation, placeNotices }: C
         characterCommands({
             actions: characters,
             inUse: () => characterInUse(drawnChats.active()),
+            nameOf: (character) => (drawnChats.active()?.line.speaker(character)?.name ?? null) as Data | null,
             failed: notices.failed,
             t,
         }),
@@ -902,18 +921,26 @@ export function start({ session, device, notices, translation, placeNotices }: C
         },
     ]);
 
+    // A settings page named as another page is says which it is.
+    for (const tag of PAGE_TAGS) {
+        const page = pages[pageIdOf(tag)]!;
+        if (Object.values(pages).some((other) => other !== page && other.label === page.label))
+            page.label = t(text`${page.label as Data} Settings`);
+    }
+    const ofTab = shownActions({
+        characters,
+        edit: (character) => openCharacterEditor(character, { permanent: true }),
+        failed: notices.failed,
+        t,
+    });
     const tabsView = tabsModel({
         client: pageWindow.home,
         old: { shown, failed: notices.failed },
         pages,
         t,
-        shownActions: shownActions({
-            characters,
-            edit: (character) => openCharacterEditor(character, { permanent: true }),
-            failed: notices.failed,
-            t,
-        }),
+        shownActions: ofTab,
         openMenu: surfaces.openMenu,
+        listTabs: surfaces.openTabs,
     });
     commands.register(tabsView.commands());
     commands.register(tabsView.pageCommands());
@@ -936,6 +963,9 @@ export function start({ session, device, notices, translation, placeNotices }: C
         });
     };
     const openedAs = (where: Where) => ({ preview: where === 'here', new: where === 'newTab', from: activeTab() });
+    const goLast = (character: string, where: Where) => {
+        wentTo(characters.run('character.lastPoint', character, openedAs(where)));
+    };
     const rail = document.createElement('div');
     rail.id = 'rail';
     document.body.append(rail);
@@ -959,9 +989,7 @@ export function start({ session, device, notices, translation, placeNotices }: C
                             collapsed={sidebar.collapsed()}
                             animated={backgrounds.animatedThumbnails}
                             locale={kit.locale}
-                            goLast={(character, where) =>
-                                wentTo(characters.run('character.lastPoint', character, openedAs(where)))
-                            }
+                            goLast={goLast}
                             goLine={(line, where) =>
                                 wentTo(tabs.open(line.history, { at: line.at, ...openedAs(where) }))
                             }
@@ -1060,10 +1088,6 @@ export function start({ session, device, notices, translation, placeNotices }: C
                         lasting: true,
                         text: text`Not in the file: ${warnings.join('\n') as Data}`,
                     });
-            },
-            openHelp: async () => {
-                const error = await showInPage(HELP_PAGE.id, 'help.open', { name: '' });
-                if (error !== null) notices.failed(error);
             },
             openDevices: () =>
                 void askKit<null>((answer) =>

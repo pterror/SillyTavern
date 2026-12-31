@@ -60,6 +60,19 @@
     padding-block: 2px;
 }
 
+/* Opened by its key: in the middle of the window, over the page. */
+@media screen and (min-width: 1001px) {
+    .commandPaletteField.text_pole[data-centered] {
+        position: fixed;
+        inset: 18dvh auto auto 50%;
+        translate: -50%;
+        width: 36em;
+        padding: 8px 12px;
+        background-color: var(--SmartThemeBlurTintColor);
+        backdrop-filter: blur(var(--SmartThemeBlurStrength));
+    }
+}
+
 /* Narrow: the field takes the top of the window while the palette is open, which the rail's button does. */
 @media screen and (max-width: 1000px) {
     .strip-corner {

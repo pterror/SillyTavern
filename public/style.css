@@ -1103,6 +1103,7 @@ div.cm-tooltip.macro-tooltip.macro-cursor-tooltip {
 }
 
 /* Spacing before each menu group after the first */
+.commandPalette [role="option"][data-starts-group],
 .commandMenu [role="menuitem"].command-group-start {
     margin-top: 5px;
     border-top: 1px solid var(--SmartThemeBorderColor);

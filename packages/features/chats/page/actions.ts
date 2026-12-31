@@ -27,8 +27,8 @@ export type ChatAction = {
     readonly about: 'chat' | 'message' | 'newest';
     /** On its control, beside what it is about. */
     readonly label: Text;
-    /** In lists away from there, if `label` says too little. */
-    readonly name?: Text;
+    /** In lists away from there, if `label` says too little; `message` names the message it is about. */
+    readonly name?: Text | ((message: Text) => Text);
     readonly icon: IconName;
     readonly tone?: Tone;
     readonly keys?: readonly string[];
@@ -156,17 +156,19 @@ const editRow = (page: ChatPage, row: Row | null | undefined) => {
     page.reveal(row.key);
 };
 
-/** What can be done at any state: at a message, and at the end from the text box. `name`: that at the end. */
+/** What can be done at any state: at a message, and at the end from the text box. `name`: that at the end; `nameAt`: that
+ * at a message. */
 const fromHere = (
     action: Pick<ChatAction, 'label' | 'icon' | 'commands' | 'runWith'> & {
         id: string;
         name: Text;
+        nameAt: (message: Text) => Text;
         run: (page: ChatPage, at: string | null) => void;
     },
 ): ChatAction[] => {
-    const { id, label, name, icon, run, ...asCommand } = action;
+    const { id, label, name, nameAt, icon, run, ...asCommand } = action;
     return [
-        onMessage({ id: `message.${id}`, label, icon, run: (page, { message }) => run(page, message) }),
+        onMessage({ id: `message.${id}`, label, name: nameAt, icon, run: (page, { message }) => run(page, message) }),
         {
             ...asCommand,
             id: `chat.${id}`,
@@ -298,7 +300,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'chat.continue',
         about: 'message',
         label: text`Continue`,
-        name: text`Continue the last message`,
+        name: text`Continue Last Message`,
         icon: 'later',
         keys: ['alt+Enter'],
         keysIn: (_page, place) => place !== 'edit',
@@ -361,6 +363,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'message.edit',
         about: 'message',
         label: text`Edit`,
+        name: (message) => text`Edit ${message}`,
         icon: 'edit',
         applies: (page, row) => row?.message != null && !page.edits.isOpen(row.message),
         run: editRow,
@@ -368,6 +371,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     onMessage({
         id: 'message.saveBranch',
         label: text`Save to New Branch`,
+        name: (message) => text`Save Edit of ${message} to New Branch`,
         icon: 'branch',
         keys: ['$mod+shift+Enter'],
         keysIn: (_page, place) => place === 'edit',
@@ -404,6 +408,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'message.copy',
         about: 'message',
         label: text`Copy`,
+        name: (message) => text`Copy ${message}`,
         icon: 'copy',
         applies: (_page, row) => row?.message != null,
         // What the message shows: while it is edited, what is typed.
@@ -412,6 +417,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     onStored({
         id: 'message.select',
         label: text`Select`,
+        name: (message) => text`Select ${message}`,
         icon: 'check',
         applies: (page, { message }) => !page.isSelected(message),
         run: (page, { message }) => page.select(message, true),
@@ -419,6 +425,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     onStored({
         id: 'message.unselect',
         label: text`Deselect`,
+        name: (message) => text`Deselect ${message}`,
         icon: 'clear',
         applies: (page, { message }) => page.isSelected(message),
         run: (page, { message }) => page.select(message, false),
@@ -426,6 +433,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     onStored({
         id: 'message.branch',
         label: text`Create Branch`,
+        name: (message) => text`Create Branch at ${message}`,
         icon: 'branch',
         applies: (page, { message }) => !page.line.isAt(message),
         async run(page, { message }) {
@@ -442,6 +450,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     onStored({
         id: 'message.bookmark',
         label: text`Bookmark`,
+        name: (message) => text`Bookmark ${message}`,
         icon: 'bookmark-empty',
         commands: ['checkpoint-create', 'branch-create'],
         applies: (_page, { bookmarks }) => bookmarks.length === 0,
@@ -451,6 +460,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'message.unbookmark',
         inPlaceOf: 'message.bookmark',
         label: text`Remove Bookmark`,
+        name: (message) => text`Remove Bookmark at ${message}`,
         icon: 'bookmark',
         applies: (_page, { bookmarks }) => bookmarks.length > 0,
         // All of those at the message, so that it has none after. One that holds more than its name stays, and says so.
@@ -477,6 +487,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     onStored({
         id: 'message.hide',
         label: text`Exclude message from prompts`,
+        name: (message) => text`Exclude ${message} from Prompts`,
         icon: 'personal',
         commands: ['hide'],
         applies: (_page, message) => !message.hidden,
@@ -485,6 +496,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     onStored({
         id: 'message.unhide',
         label: text`Include message in prompts`,
+        name: (message) => text`Include ${message} in Prompts`,
         icon: 'public',
         commands: ['unhide'],
         applies: (_page, message) => message.hidden,
@@ -494,6 +506,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     onStored({
         id: 'message.delete',
         label: text`Delete`,
+        name: (message) => text`Delete ${message}`,
         icon: 'delete',
         applies: (page, { message }) => page.line.isAt(message),
         run: (page, { message }) => removeOne(page, message),
@@ -501,6 +514,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     onStored({
         id: 'message.deleteOne',
         label: text`Delete this message`,
+        name: (message) => text`Delete Only ${message}`,
         icon: 'delete',
         applies: (page, { message }) => !page.line.isAt(message),
         run: (page, { message }) => removeOne(page, message),
@@ -508,6 +522,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     onStored({
         id: 'message.deleteFrom',
         label: text`Delete From Here`,
+        name: (message) => text`Delete ${message} and All After It`,
         icon: 'delete',
         applies: (page, { message }) => !page.line.isAt(message),
         // One change, whatever the number of messages: they go as one item, which Undo brings back.
@@ -517,6 +532,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'message.versions',
         about: 'message',
         label: text`All Swipes`,
+        name: (message) => text`All Swipes of ${message}`,
         icon: 'layout',
         applies: (page, row) => row?.message != null && row.message.count > 1 && !isTextShown(row.reply),
         run: (page, row) =>
@@ -525,6 +541,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     onStored({
         id: 'message.attach',
         label: text`Attach Files`,
+        name: (message) => text`Attach Files to ${message}`,
         icon: 'image',
         run: async (page, message) => page.attachTo(message, await chooseFiles({ accept: '', multiple: true })),
     }),
@@ -532,6 +549,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'notes',
         label: text`Add Author’s Note`,
         name: text`Add Author’s Note`,
+        nameAt: (message) => text`Add Author’s Note at ${message}`,
         icon: 'add',
         commands: ['note'],
         run: (page, at) => page.begin(at, noteKey(page), NEW_NOTE),
@@ -546,6 +564,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'join',
         label: text`Add Character`,
         name: text`Add Character`,
+        nameAt: (message) => text`Add Character at ${message}`,
         icon: 'characters',
         commands: ['member-add', 'addmember', 'memberadd'],
         run: (page, at) => page.open({ is: 'adding', at, what: 'person' }),
@@ -591,6 +610,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'lorebook',
         label: text`Add World`,
         name: text`Add World`,
+        nameAt: (message) => text`Add World at ${message}`,
         icon: 'world',
         run: (page, at) => page.open({ is: 'adding', at, what: 'lorebook' }),
     }),
@@ -598,6 +618,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'set',
         label: text`Add Override`,
         name: text`Add Scenario, Prompt or CFG Override`,
+        nameAt: (message) => text`Add Scenario, Prompt or CFG Override at ${message}`,
         icon: 'settings',
         run: (page, at) => page.open({ is: 'adding', at, what: 'other' }),
     }),
@@ -605,13 +626,14 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'applying',
         label: text`In Effect`,
         name: text`In Effect`,
+        nameAt: (message) => text`In Effect at ${message}`,
         icon: 'info',
         run: (page, at) => page.open({ is: 'applying', at }),
     }),
     onMessage({
         id: 'message.character',
         label: text`Edit Character`,
-        name: text`Edit Message’s Character`,
+        name: (message) => text`Edit Character of ${message}`,
         icon: 'character',
         applies: (_page, { speaker }) => /^\d+$/.test(speaker),
         run: (page, { speaker, role }) => page.ports.editCharacter(speaker, role === 'user'),
@@ -619,6 +641,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     onMessage({
         id: 'message.showOutside',
         label: text`Allow External Media`,
+        name: (message) => text`Allow External Media in ${message}`,
         icon: 'image',
         applies: (page, message) =>
             hasOutside(message) &&
@@ -630,6 +653,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     onStored({
         id: 'message.prompt',
         label: text`View Prompt`,
+        name: (message) => text`View Prompt of ${message}`,
         icon: 'info',
         // `ITEMIZED_PROMPT_FLAG` in src/prompt-itemization.js.
         applies: (_page, { extra }) => extra['has_itemized_prompt'] === true,
@@ -643,6 +667,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
     onStored({
         id: 'message.entries',
         label: text`World Entries Used`,
+        name: (message) => text`World Entries Used for ${message}`,
         icon: 'worlds',
         applies: (_page, { entriesUsed }) => entriesUsed !== undefined,
         run: (page, { message }) => page.open({ is: 'entries', message }),
@@ -660,7 +685,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         id: 'chat.impersonate',
         about: 'chat',
         label: text`Impersonate`,
-        name: text`Ask AI to write your message for you`,
+        name: text`Write My Message for Me`,
         icon: 'personas',
         commands: ['impersonate', 'imp'],
         applies: (page) => page.canAskAgain(),

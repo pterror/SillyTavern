@@ -24,17 +24,28 @@ export type PaletteCommand = {
     id: string;
     label: string;
     aliases?: readonly string[];
+    /** What the row is, said after its label where the label alone doesn't */
+    note?: string;
     run: (event: Event) => unknown;
     when?: () => boolean;
+};
+
+/** What one opening lists */
+export type PaletteRows<C> = {
+    /** While nothing is typed: groups, each set off from the one before */
+    untyped: readonly (readonly C[])[];
+    /** Sought in once something is typed, in this order; what `search` finds goes between the two */
+    first: readonly C[];
+    rest: readonly C[];
 };
 
 export type PaletteOptions<C extends PaletteCommand> = {
     /** Gets the list; shown as a popover under the field */
     element: HTMLElement;
     /** Asked for at each opening. `from`: where focus was before the field took it */
-    commands: (from: Element | null) => readonly C[];
-    /** Whether a command is left out until something is typed */
-    untilTyped?: (command: C) => boolean;
+    rows: (from: Element | null) => PaletteRows<C>;
+    /** More to seek in for a typed text, listed when it comes */
+    search?: ((typed: string) => Promise<readonly C[]>) | undefined;
     /** A command's bindings as display parts */
     describe: (command: C) => readonly (readonly string[])[];
     /** Called with a command's row once it is filled */
@@ -47,6 +58,7 @@ export type PaletteOptions<C extends PaletteCommand> = {
 
 const NONE: readonly string[] = [];
 const NO_ALIAS: ReadonlyMap<string, string> = new Map();
+const NO_STARTS: ReadonlySet<string> = new Set();
 
 /**
  * `field` is made here and placed by the app; `keys` are the palette's moves as bindings for it. A row is a
@@ -58,9 +70,18 @@ export function paletteAt<C extends PaletteCommand>(options: PaletteOptions<C>) 
     const prefix = 'command-palette';
     const open = observable(false);
     const byId = new Map<string, C>();
-    /** The commands of this opening, and those of them listed while nothing is typed */
-    let sought: readonly Sought[] = [];
+    /** What this opening seeks in, around what `search` found last, and what it lists while nothing is typed */
+    let first: readonly Sought[] = [];
+    let searched: readonly Sought[] = [];
+    let rest: readonly Sought[] = [];
     let untyped: readonly string[] = NONE;
+    /** The rows that begin a group while nothing is typed */
+    let groupStarts = NO_STARTS;
+    const starts = observable(NO_STARTS);
+    /** The search under way; one that ends after another began, or the list closed, is dropped */
+    let searching = 0;
+    /** Whether the person chose the active row; until then it is the first */
+    let hasMoved = false;
     /** The alias each row was found by */
     let foundBy = NO_ALIAS;
     const aliasWatchers = new Set<(keys?: readonly string[]) => void>();
@@ -92,8 +113,8 @@ export function paletteAt<C extends PaletteCommand>(options: PaletteOptions<C>) 
         return `${prefix}-${String(number)}`;
     };
 
-    /** Lists what the field's text finds, and makes the first row active */
-    const seek = () => {
+    /** Lists what the field's text finds */
+    const listFound = () => {
         const typed = field.value.trim();
         const before = foundBy;
         let found: readonly string[];
@@ -101,16 +122,35 @@ export function paletteAt<C extends PaletteCommand>(options: PaletteOptions<C>) 
             found = untyped;
             foundBy = NO_ALIAS;
         } else {
-            const result = find(sought, typed);
+            const result = find([...first, ...searched, ...rest], typed);
             found = result.ids;
             foundBy = result.by;
         }
+        starts.set(typed === '' ? groupStarts : NO_STARTS);
         shown.set(found);
         if (before.size > 0 || foundBy.size > 0) {
             const changed = found.filter((id) => before.get(id) !== foundBy.get(id));
             if (changed.length > 0) for (const watcher of aliasWatchers) watcher(changed);
         }
-        active.set(found[0]);
+        return found;
+    };
+    /** Lists what the field's text finds, makes the first row active, and searches for more */
+    const seek = () => {
+        active.set(listFound()[0]);
+        hasMoved = false;
+        const typed = field.value.trim();
+        const mine = (searching += 1);
+        if (typed === '' || options.search === undefined) return;
+        void options.search(typed).then((found) => {
+            if (mine !== searching) return;
+            const more = found.filter(
+                (command) => !byId.has(command.id) || searched.some(({ id }) => id === command.id),
+            );
+            for (const command of more) byId.set(command.id, command);
+            searched = more.map(soughtOf);
+            const listed = listFound();
+            if (!hasMoved) active.set(listed[0]);
+        });
     };
 
     const handle = render<string>({
@@ -132,7 +172,7 @@ export function paletteAt<C extends PaletteCommand>(options: PaletteOptions<C>) 
                 apply(id, row) {
                     const name = row.querySelector(':scope > span');
                     name?.querySelector(':scope > .command-alias')?.remove();
-                    const alias = foundBy.get(id);
+                    const alias = foundBy.get(id) ?? byId.get(id)?.note;
                     if (name === null || alias === undefined) return;
                     const shownAlias = document.createElement('small');
                     shownAlias.className = 'command-alias';
@@ -148,6 +188,11 @@ export function paletteAt<C extends PaletteCommand>(options: PaletteOptions<C>) 
             },
             activeDescendant({ active, element: field, idOf }),
             mark({ attribute: 'data-active', on: '', test: active }),
+            mark({
+                attribute: 'data-starts-group',
+                on: '',
+                test: { has: (id) => starts.get().has(id), watch: (listener) => starts.watch(() => listener()) },
+            }),
             mark({ attribute: 'aria-selected', off: 'false', on: 'true', test: active }),
             reveal(active),
         ],
@@ -156,13 +201,23 @@ export function paletteAt<C extends PaletteCommand>(options: PaletteOptions<C>) 
 
     const opened = () => {
         if (origin === undefined) origin = document.activeElement === field ? null : document.activeElement;
-        for (const command of options.commands(origin)) {
-            if (!byId.has(command.id) && command.when?.() !== false) byId.set(command.id, command);
-        }
-        const all = [...byId.values()];
-        sought = all.map(soughtOf);
-        const kept = options.untilTyped;
-        untyped = (kept === undefined ? all : all.filter((command) => !kept(command))).map((command) => command.id);
+        const rows = options.rows(origin);
+        // Those that apply, each once; one listed in several places is one row.
+        const taken = (commands: readonly C[]) => {
+            const ids = new Set<string>();
+            for (const command of commands) {
+                if (!byId.has(command.id) && command.when?.() !== false) byId.set(command.id, command);
+                if (byId.has(command.id)) ids.add(command.id);
+            }
+            return [...ids];
+        };
+        const soughtIn = (commands: readonly C[]) => taken(commands).map((id) => soughtOf(byId.get(id)!));
+        const groups = rows.untyped.map(taken).filter((group) => group.length > 0);
+        untyped = groups.flat();
+        groupStarts = new Set(groups.slice(1).map((group) => group[0]!));
+        first = soughtIn(rows.first);
+        const named = new Set(first.map(({ id }) => id));
+        rest = soughtIn(rows.rest).filter(({ id }) => !named.has(id));
         seek();
         field.focus();
     };
@@ -172,7 +227,10 @@ export function paletteAt<C extends PaletteCommand>(options: PaletteOptions<C>) 
         const from = origin;
         origin = undefined;
         byId.clear();
-        sought = [];
+        first = [];
+        searched = [];
+        rest = [];
+        searching += 1;
         untyped = NONE;
         foundBy = NO_ALIAS;
         field.value = '';
@@ -257,13 +315,18 @@ export function paletteAt<C extends PaletteCommand>(options: PaletteOptions<C>) 
         hoverIntent({
             element: list,
             itemOf: handle.itemOf,
-            onHover: active.set,
+            onHover: (id) => {
+                hasMoved = true;
+                active.set(id);
+            },
             ...(options.hoverDelay === undefined ? {} : { delay: options.hoverDelay }),
         }),
     ];
     const by = (n: number) => {
-        if (open.get()) void moves.by(n);
-        else openFrom(null);
+        if (open.get()) {
+            hasMoved = true;
+            void moves.by(n);
+        } else openFrom(null);
     };
     return {
         open,
@@ -297,7 +360,7 @@ export function paletteAt<C extends PaletteCommand>(options: PaletteOptions<C>) 
             {
                 allowInInput: true as const,
                 id: 'palette.run',
-                keys: ['Enter'],
+                keys: ['Enter', '$mod+Enter'],
                 run: (event: Event) => {
                     run(active.get(), event);
                 },
