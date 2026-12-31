@@ -43,7 +43,7 @@ test.describe('page tabs', () => {
 
             const id = await body.getAttribute('data-tab');
             await page.locator('#tab_strip [role=tab]').first().click();
-            await expect(page.locator(`.page-tab[data-tab="${id}"]`)).toBeHidden();
+            await expect(page.locator(`.page-tab[data-tab="${id}"]`)).toHaveAttribute('hidden');
             await page.locator('#tab_strip [role=tab]').filter({ hasText: label }).first().click();
             const shown = page.locator(`.page-tab[data-tab="${id}"]`);
             await expect(shown).toBeVisible();

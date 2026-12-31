@@ -143,7 +143,7 @@ function focusBeside(feed: HTMLElement, isAfter: boolean): boolean {
             !each.contains(feed) &&
             each.tabIndex >= 0 &&
             !each.hasAttribute('disabled') &&
-            each.closest('[inert]') === null &&
+            each.closest('[inert], [hidden]') === null &&
             each.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true }) !== false,
     );
     const to = isAfter ? beside[0] : beside.at(-1);

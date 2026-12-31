@@ -186,9 +186,9 @@
 }
 
 /* The tabs of a group lie over one another in its body, each laid out whether shown or not: showing one lays nothing
-   out anew, and what scrolled in it is where it was. Only `visibility` tells them apart. Anything else that hides
-   costs more with a long chat in the tab: a box that is taken away (`display`), or whose position or
-   `content-visibility` changes, is laid out again, all of it. */
+   out anew, and what scrolled in it is where it was. One not shown is see-through, as a theme's colors may be, and
+   behind. Measured in Firefox with two chats of 400 to 600 messages, a switch takes about 20 ms so; about 100 with
+   `visibility`, which all in the tab inherits, and more with `display`, `transform`, `content-visibility` or `inert`. */
 .page-tab {
     position: absolute;
     inset: 0;
@@ -199,6 +199,12 @@
 }
 
 .page-tab[hidden] {
+    z-index: -1;
+    opacity: 0;
+}
+
+/* Right before the browser would go into it (out-of-reach.ts). */
+.page-tab[data-out-of-reach] {
     visibility: hidden;
 }
 
