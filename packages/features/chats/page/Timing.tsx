@@ -2,13 +2,50 @@
 import { Badge, Dialog, Facts, Show } from '@st/kit';
 import type { Fact, View } from '@st/kit';
 import { text } from '@st/protocol/text';
-import type { Data } from '@st/protocol/text';
+import type { Data, Text } from '@st/protocol/text';
 import type { Message } from '../protocol.ts';
 import type { ChatPage } from './model.ts';
 
 // As `ModelAnswer.timing` and `ModelAnswer.usage` (src/model-answer.js) give them.
 type Timing = { sent: number; first: number | null; done: number };
-type Usage = Partial<Record<'prompt' | 'reply' | 'thinking' | 'tools' | 'total', number>>;
+type Usage = Record<string, unknown>;
+type Count = { path: string; value: number | string };
+
+// By where services have them; what isn't here is shown under the service's own name.
+// The last of three of them are the app's own names, in replies stored before it kept all counts as sent.
+const PROMPT = ['promptTokenCount', 'prompt_tokens', 'input_tokens', 'prompt'];
+const CACHED = ['cachedContentTokenCount', 'prompt_tokens_details.cached_tokens', 'cache_read_input_tokens'];
+const THINKING = ['thoughtsTokenCount', 'completion_tokens_details.reasoning_tokens', 'thinking'];
+const REPLY = ['candidatesTokenCount', 'completion_tokens', 'output_tokens', 'reply'];
+const LABELS = new Map<string, Text>([
+    ...PROMPT.map((path) => [path, text`Prompt Tokens`] as const),
+    ...CACHED.map((path) => [path, text`Cached Tokens`] as const),
+    ...THINKING.map((path) => [path, text`Thinking Tokens`] as const),
+    ...REPLY.map((path) => [path, text`Reply Tokens`] as const),
+    ['toolUsePromptTokenCount', text`Tool Tokens`],
+    ['totalTokenCount', text`Total Tokens`],
+    ['total_tokens', text`Total Tokens`],
+    ['tools', text`Tool Tokens`],
+    ['total', text`Total Tokens`],
+]);
+// Those Google leaves out where it has none to tell: that it did says something too.
+const GOOGLE = [
+    'promptTokenCount',
+    'cachedContentTokenCount',
+    'thoughtsTokenCount',
+    'candidatesTokenCount',
+    'totalTokenCount',
+];
+
+/** Every number and word in `value`, by the path to it. */
+const countsIn = (value: unknown, path = ''): Count[] => {
+    if (typeof value === 'number' || typeof value === 'string') return [{ path, value }];
+    if (value === null || typeof value !== 'object') return [];
+    return Object.entries(value).flatMap(([key, each]) => countsIn(each, path === '' ? key : `${path}.${key}`));
+};
+const isGoogle = (usage: Usage) => 'promptTokenCount' in usage;
+const shownCount = (value: number | string | undefined) =>
+    value === undefined ? text`Not sent` : typeof value === 'number' ? text`${value}` : text`${value as Data}`;
 
 const timingOf = (message: Message | null) => (message?.extra['reply_timing'] as Timing | undefined) ?? null;
 const usageOf = (message: Message | null) => (message?.extra['token_usage'] as Usage | undefined) ?? null;
@@ -21,9 +58,24 @@ export function TimeBadge(props: { page: ChatPage; message: Message | null }): V
             {(timing) => {
                 const label = () => {
                     const { sent, first, done } = timing();
-                    return first === null
-                        ? text`Sent after ${seconds(sent)}s`
-                        : text`Sent after ${seconds(sent)}s, answer began ${seconds(first - sent)}s later, written in ${seconds(done - first)}s`;
+                    const times =
+                        first === null
+                            ? text`Sent after ${seconds(sent)}s`
+                            : text`Sent after ${seconds(sent)}s, answer began ${seconds(first - sent)}s later, written in ${seconds(done - first)}s`;
+                    const usage = usageOf(props.message);
+                    if (usage === null) return times;
+                    const found = countsIn(usage);
+                    let said = times;
+                    const add = (name: Text, paths: readonly string[]) => {
+                        const value = found.find(({ path }) => paths.includes(path))?.value;
+                        if (typeof value === 'number') said = text`${said}; ${name} ${value}`;
+                        else if (isGoogle(usage)) said = text`${said}; ${name} not sent`;
+                    };
+                    add(text`prompt tokens`, PROMPT);
+                    add(text`cached`, CACHED);
+                    add(text`thinking`, THINKING);
+                    add(text`reply`, REPLY);
+                    return said;
                 };
                 return (
                     <Badge
@@ -57,23 +109,19 @@ export function TimingDialog(props: { message: Message; onClose: () => void }): 
         }
         const usage = usageOf(props.message);
         if (usage) {
-            const { prompt, reply, thinking, tools, total } = usage;
-            const tokens = (label: Fact['label'], count: number | undefined) => {
-                if (count !== undefined) made.push({ label, value: text`${count}` });
-            };
-            tokens(text`Prompt Tokens`, prompt);
-            tokens(text`Reply Tokens`, reply);
-            made.push({
-                label: text`Thinking Tokens`,
-                value: thinking === undefined ? text`Not reported` : text`${thinking}`,
-            });
-            tokens(text`Tool Tokens`, tools);
-            tokens(text`Total Tokens`, total);
-            if (total !== undefined && prompt !== undefined && reply !== undefined) {
-                // Where `reply` has the thinking in it, this comes to less than nothing.
-                const rest = total - prompt - reply - (thinking ?? 0) - (tools ?? 0);
-                if (rest > 0) made.push({ label: text`Unaccounted Tokens`, value: text`${rest}` });
-            }
+            const counts = countsIn(usage);
+            const missing = isGoogle(usage) ? GOOGLE.filter((path) => !counts.some((each) => each.path === path)) : [];
+            for (const { path, value } of counts)
+                made.push({ label: LABELS.get(path) ?? text`${path as Data}`, value: shownCount(value) });
+            for (const path of missing) made.push({ label: LABELS.get(path)!, value: shownCount(undefined) });
+            const count = (path: string) => (typeof usage[path] === 'number' ? usage[path] : 0);
+            const rest =
+                count('totalTokenCount') -
+                count('promptTokenCount') -
+                count('candidatesTokenCount') -
+                count('thoughtsTokenCount') -
+                count('toolUsePromptTokenCount');
+            if (rest > 0) made.push({ label: text`Unaccounted Tokens`, value: text`${rest}` });
         }
         return made;
     };

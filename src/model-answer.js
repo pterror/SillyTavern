@@ -83,8 +83,8 @@ function endsIn(json) {
 }
 
 /**
- * Tokens as a service counted them. Of OpenAI-style services and Claude, `reply` has the thinking in it.
- * @typedef {{ prompt?: number, reply?: number, thinking?: number, tools?: number, total?: number }} Usage
+ * What a service says a reply used, under its own names and with all it sent: which counts matter isn't known here.
+ * @typedef {Record<string, unknown>} Usage
  */
 
 /**
@@ -92,17 +92,9 @@ function endsIn(json) {
  * @returns {Usage}
  */
 function usageIn(json) {
-    const google = json.usageMetadata;
-    const other = json.usage ?? json.message?.usage;
-    const found = google
-        ? { prompt: google.promptTokenCount, reply: google.candidatesTokenCount, thinking: google.thoughtsTokenCount, tools: google.toolUsePromptTokenCount, total: google.totalTokenCount }
-        : {
-            prompt: other?.prompt_tokens ?? other?.input_tokens,
-            reply: other?.completion_tokens ?? other?.output_tokens,
-            thinking: other?.completion_tokens_details?.reasoning_tokens,
-            total: other?.total_tokens,
-        };
-    return Object.fromEntries(Object.entries(found).filter(([, count]) => typeof count === 'number'));
+    // Google; OpenAI and those like it; Claude's first event; Cohere.
+    const usage = json.usageMetadata ?? json.usage ?? json.message?.usage ?? json.delta?.usage;
+    return usage !== null && typeof usage === 'object' && !Array.isArray(usage) ? usage : {};
 }
 
 /**
