@@ -20,7 +20,7 @@ import { saveUpstreamCharLore, importUpstreamWorlds, upstreamImportPending } fro
 import { keyOf } from './settings-model/keys.js';
 import { serverDirectory } from './server-directory.js';
 import { withinAllowed } from '@st/settings/model-limits';
-import { FULL_RANGE } from '@st/settings/protocol';
+import { FULL_RANGE, SERVICE_OWN, lastUsedWith } from '@st/settings/protocol';
 import { modelListOf, modelListsVersion } from './model-lists.js';
 import { listHere, placesFor, statingPlaces, writePlace } from './settings-places.js';
 import { membersOf, touchedBy } from './settings-model/interface-places.js';
@@ -32,7 +32,7 @@ import { chatTemplatesVersion, modelPlaceOf } from './model-templates.js';
 import { reading } from '../engine/reads.js';
 import { upstreamActiveSecret, writeSecret } from './endpoints/secrets.js';
 import { read } from '../packages/features/settings/setting.js';
-import { CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_TYPE, CONNECTION_URL } from './settings-model/settings.js';
+import { CONNECTION_LAST_USED, CONNECTION_MODE, CONNECTION_MODEL, CONNECTION_TYPE, CONNECTION_URL } from './settings-model/settings.js';
 import { strictByName } from './strict-settings.js';
 
 
@@ -733,7 +733,15 @@ async function open(directories, handle) {
             // The preset and those it switches on.
             const applied = () => readAlong([{ level: 'user', statements: [switchStatement(key)] }], ANY_SETTING, catalog()).order.presets;
             const given = show && !itself ? applied().flatMap(each => Object.keys(singlesOf({ statements: catalog().preset?.(each) ?? [] }))) : [];
-            const change = { put: [switchStatement(key, on)], delete: [...new Set(given)] };
+            // A connection that doesn't state its address or key means its service's own, not what the level has for another.
+            const connects = given.includes(CONNECTION_TYPE.name);
+            const gone = new Set([...given, ...(connects ? SERVICE_OWN : [])]);
+            if (connects) gone.delete(CONNECTION_LAST_USED.name);
+            const change = {
+                put: [switchStatement(key, on)],
+                delete: [...gone],
+                ...(connects ? { set: { [CONNECTION_LAST_USED.name]: lastUsedWith(document.view(context, range).values) } } : {}),
+            };
             if (level.level === PRESET_LEVEL && !catalog().preset?.(/** @type {string} */ (level.id))) return 'The preset no longer exists.';
             await document.statePlace(level, change, { actor: context.actor ?? null, point });
             return null;

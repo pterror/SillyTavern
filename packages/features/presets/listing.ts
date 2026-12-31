@@ -27,12 +27,22 @@ export function recentOf(keys: readonly string[], presets: readonly AnyPreset[])
     return keys.flatMap((key) => presets.find((preset) => preset.key === key) ?? []).slice(0, RECENT_SHOWN);
 }
 
-// Presets offered on a page holding settings `members`: those stating some setting and only settings in `members`.
-// Switches (`on:` statements) aren't settings, so a profile is judged by the settings it states.
-export function offeredOn(presets: readonly AnyPreset[], members: readonly string[]): AnyPreset[] {
-    const onPage = new Set(members);
+// A preset stating it is a connection, whatever else it states.
+const CONNECTION = 'connection/type';
+
+// Presets offered on the page `place` of `places` (the settings each page holds): those stating some setting and only
+// settings of that page, and every connection on the page holding CONNECTION. Settings on no page aren't counted;
+// switches (`on:` statements) aren't settings.
+export function offeredOn(
+    presets: readonly AnyPreset[],
+    places: Readonly<Record<string, readonly string[]>>,
+    place: string,
+): AnyPreset[] {
+    const onPage = new Set(places[place]);
+    const onAny = new Set(Object.values(places).flat());
     return presets.filter((preset) => {
-        const names = Object.keys(preset.settings);
+        const names = Object.keys(preset.settings).filter((name) => onAny.has(name));
+        if (onPage.has(CONNECTION) && names.includes(CONNECTION)) return true;
         return names.length > 0 && names.every((name) => onPage.has(name));
     });
 }

@@ -26,7 +26,7 @@ export function PagePresets(props: { place: string; recent: RecentKeys }): View 
     const presets = client.view<PresetsView>(VIEW);
     const settings = client.view<LevelsView>('settings');
     const [recent, setRecent] = createSignal(props.recent.read());
-    const offered = createMemo(() => offeredOn(presets()?.all ?? [], settings()?.places[props.place] ?? []));
+    const offered = createMemo(() => offeredOn(presets()?.all ?? [], settings()?.places ?? {}, props.place));
     const top = () => applyingLevelOf(settings()?.range.to ?? 'default', settings()?.switches ?? {});
     const levelName = useLevelName();
     const at = (preset: AnyPreset) => switchingLevelOf(levelOf(preset), settings()?.switches ?? {});

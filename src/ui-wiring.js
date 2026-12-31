@@ -355,6 +355,14 @@ const settingsPorts = {
         if (entries.some(([name]) => LIST_SETTINGS.has(name))) ui.changed(context.user, LIST_SETTING_VIEWS);
         return refused;
     },
+    async createPreset(user, name, settings) {
+        const document = settingsDocumentOf(user.directories);
+        if (!document) throw new Error(`settings not open for ${user.handle}`);
+        const named = () => document.presets().find(preset => preset.name === name);
+        if (named()) return { refused: 'A preset with that name already exists.' };
+        await presetPorts.putPreset(user, name, settings);
+        return { key: /** @type {{ key: string }} */ (named()).key };
+    },
     async switchPreset(context, character, range, key, on) {
         const document = settingsDocumentOf(context.user.directories);
         if (!document) throw new Error(`settings not open for ${context.user.handle}`);

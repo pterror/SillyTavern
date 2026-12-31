@@ -30,7 +30,11 @@ const held = (settings: Record<string, unknown>): HeldSettings => ({
     completions: { oai_settings: {}, textgenerationwebui_settings: {} },
     hashes: {},
 });
-const unswitchable: Pick<Ports, 'switchPreset' | 'held' | 'places' | 'covered' | 'statements' | 'editStatements'> = {
+const unswitchable: Pick<
+    Ports,
+    'createPreset' | 'switchPreset' | 'held' | 'places' | 'covered' | 'statements' | 'editStatements'
+> = {
+    createPreset: async () => ({ refused: 'No.' }),
     switchPreset: async () => 'No.',
     held,
     places: async () => ({ members: {}, touching: {}, cycles: [] }),
@@ -104,6 +108,7 @@ function world(live: LiveOptions = {}) {
             return null;
         },
         levels: async (context, character) => presentLevels(context.chat !== null, character),
+        createPreset: async (_user, name) => ({ key: name }),
         switchPreset: async (_context, _character, range, key, on) => {
             if (key === 'gone') return 'The preset no longer exists.';
             switches.push({ range, key, on });

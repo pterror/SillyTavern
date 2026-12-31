@@ -7,6 +7,7 @@ export { LayoutEditor } from './LayoutEditor.tsx';
 export { SettingsPage, settingsOnPage } from './SettingsPage.tsx';
 export type { Sought } from './SettingsPage.tsx';
 export { LevelSettings } from './LevelSettings.tsx';
+export { NewConnection } from './NewConnection.tsx';
 export { PageLevels } from './PageLevels.tsx';
 export { isVisible } from '../shown.ts';
 export type { StatedAt } from './setting.ts';

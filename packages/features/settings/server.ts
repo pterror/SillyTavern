@@ -7,6 +7,9 @@ import {
     FULL_RANGE,
     isLevel,
     isPresetLevel,
+    SERVICE_OWN,
+    labelOfBackend,
+    lastUsedWith,
     LIMITS,
     SAMPLER_NAMES,
     actions,
@@ -58,9 +61,6 @@ import type { LimitedConnection, ModelLists, ModelRecord } from './model-limits.
 const TYPE = 'connection/type';
 const LAST_USED = 'connection/last_used';
 const SECRET = 'connection/secret';
-// What belongs to one connection type: another's address, key or model means nothing to it, and its key isn't to be sent
-// there.
-const SERVICE_OWN = ['connection/mode', 'connection/url', SECRET, 'connection/proxy_password', 'connection/model'];
 
 const USER_RANGE: LevelRange = { from: 'default', to: 'user' };
 const APPLIED: readonly string[] = Object.keys(SETTINGS).filter(isApplied);
@@ -91,7 +91,8 @@ export type Ports = {
         range: LevelRange,
         entries: [settingOrPath: string, value: unknown][],
     ): Promise<string | null>;
-    // Switches preset `key` at the range's top level. Resolves to a rejection reason, or null on success.
+    // Switches preset `key` at the range's top level. One switched on that states a connection type also replaces what the
+    // level states of SERVICE_OWN, kept in `connection/last_used`. Resolves to a rejection reason, or null on success.
     switchPreset(
         context: ViewContext,
         character: string | null,
@@ -99,6 +100,12 @@ export type Ports = {
         key: string,
         on: boolean,
     ): Promise<string | null>;
+    // Makes a preset. Refused if there is one of that name.
+    createPreset(
+        user: User,
+        name: string,
+        settings: Record<string, unknown>,
+    ): Promise<{ key: string } | { refused: string }>;
     // Extracts from `view`'s `settings` the parts the page holds outside the panel fields.
     held(settings: Record<string, unknown>): HeldSettings;
     // Id of the character whose settings the tab reads: the only one present where it is.
@@ -491,29 +498,35 @@ export function settingsFeature(
             },
         };
     };
-    // What choosing connection type `type` writes besides it, where `values` are the settings before: the type's own
-    // settings as they were when it was last in use, else its defaults with its key, if one is saved.
-    const serviceEntries = async (
+    // SERVICE_OWN for connection type `type`: from `own`, else its defaults with its key, if exactly one is saved.
+    const serviceOwn = async (
         context: ViewContext,
         character: LiveContext['character'],
-        values: Record<string, unknown>,
+        all: Record<string, unknown>,
         type: string,
-    ): Promise<[string, unknown][]> => {
-        const defaults = ports.defaults();
-        const all: Record<string, unknown> = { ...defaults, ...values };
-        const before = all[TYPE];
-        if (before === type) return [];
-        const lastUsed = { ...(all[LAST_USED] as Record<string, Record<string, unknown>>) };
-        if (typeof before === 'string' && before !== '')
-            lastUsed[before] = Object.fromEntries(SERVICE_OWN.map((name) => [name, all[name]]));
-        const own = lastUsed[type] ?? {};
-        const next = Object.fromEntries(SERVICE_OWN.map((name) => [name, own[name] ?? defaults[name]]));
+        own: Record<string, unknown>,
+    ): Promise<Record<string, unknown>> => {
+        const next = Object.fromEntries(SERVICE_OWN.map((name) => [name, own[name] ?? SETTINGS[name]?.default]));
         const field = pageFieldOf(SECRET);
         if (own[SECRET] === undefined && field !== undefined && sources.secrets !== undefined) {
             const at = { context, character, values: { ...all, ...next, [TYPE]: type }, force: false };
             const saved = await sources.secrets.options(at, field);
             if (saved.length === 1) next[SECRET] = saved[0]!.value;
         }
+        return next;
+    };
+    // What choosing connection type `type` writes besides it, where `values` are the settings before: the type's own
+    // settings as they were when it was last in use, else as `serviceOwn` starts it.
+    const serviceEntries = async (
+        context: ViewContext,
+        character: LiveContext['character'],
+        values: Record<string, unknown>,
+        type: string,
+    ): Promise<[string, unknown][]> => {
+        const all: Record<string, unknown> = { ...ports.defaults(), ...values };
+        if (all[TYPE] === type) return [];
+        const lastUsed = lastUsedWith(all);
+        const next = await serviceOwn(context, character, all, type, lastUsed[type] ?? {});
         return [...Object.entries(next), [LAST_USED, lastUsed]];
     };
     // Shown picks whose source the app has, by setting name.
@@ -643,7 +656,12 @@ export function settingsFeature(
 
     const feature = defineFeature({
         schemas: actions,
-        saves: { 'settings.pick.create': 'steps', 'settings.pick.rename': 'steps', 'settings.pick.remove': 'steps' },
+        saves: {
+            'settings.newConnection': 'steps',
+            'settings.pick.create': 'steps',
+            'settings.pick.rename': 'steps',
+            'settings.pick.remove': 'steps',
+        },
         views: { [VIEW]: read, [LIVE_VIEW]: readLive, [APPLIED_VIEW]: readApplied },
         followChat: [VIEW, LIVE_VIEW, APPLIED_VIEW],
         actions: {
@@ -817,6 +835,30 @@ export function settingsFeature(
                     on,
                 );
                 return refused === null ? changedBy('any', followRange) : { rejected: refused };
+            },
+            'settings.newConnection': async (context, { name, type }) => {
+                if (labelOfBackend(type) === null) return { rejected: 'There is no such API.' };
+                const character = await ports.characterOf(context);
+                const range = await applyRange(context);
+                if (range.to === 'default') return { rejected: 'Defaults can’t be changed.' };
+                const all = { ...ports.defaults(), ...(await ports.view(context, character, range)).values };
+                const { levels } = await presentRange(context);
+                const switches = await switchesOf(context, character, levels);
+                const replaced: string[] = [];
+                for (const { level } of levels) {
+                    if (!isPresetLevel(level) || switches[level] !== range.to) continue;
+                    const alone = await ports.view(context, character, { from: level, to: level });
+                    if (alone.valueSources[TYPE] === level) replaced.push(level);
+                }
+                const own = await serviceOwn(context, character, all, type, {});
+                const made = await ports.createPreset(context.user, name, { [TYPE]: type, ...own });
+                if ('refused' in made) return { rejected: made.refused };
+                const refused = await ports.switchPreset(context, character, range, made.key, true);
+                if (refused !== null) return { rejected: refused };
+                for (const level of replaced)
+                    await ports.switchPreset(context, character, range, level.slice('preset:'.length), false);
+                await ports.setViewState(context, RANGE_STATE, { from: 'default', to: `preset:${made.key}` });
+                return changedBy('any', followRange);
             },
             'settings.live.recheck': async (context, { force }) => {
                 results.delete(context.user.handle);

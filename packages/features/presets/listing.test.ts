@@ -61,7 +61,7 @@ const stating = (key: string, settings: Record<string, unknown>, switches: strin
     statements: switches.map((on) => ({ set: true, aspect: `on:preset:${on}`, value: true })),
 });
 
-test('offers on a page the presets stating only settings of that page', () => {
+test('offers on a page the presets stating only settings of that page, and any connection on the connection’s', () => {
     const connection = ['connection/type', 'connection/url', 'connection/model'];
     const response = ['chat/temperature', 'chat/top_p'];
     const presets = [
@@ -69,15 +69,13 @@ test('offers on a page the presets stating only settings of that page', () => {
         stating('spanning', { 'chat/temperature': 0.7, 'connection/type': 'claude' }),
         stating('profile', { 'connection/type': 'claude', 'connection/model': 'opus' }, ['sampling', 'spanning']),
         stating('switches only', {}, ['sampling']),
+        stating('unplaced too', { 'connection/url': 'http://a', 'connection/last_used': {} }),
     ];
-    expect(offeredOn(presets, response).map((p) => p.key)).toEqual(['sampling']);
-    expect(offeredOn(presets, connection).map((p) => p.key)).toEqual(['profile']);
-    expect(offeredOn(presets, [...connection, ...response]).map((p) => p.key)).toEqual([
-        'sampling',
-        'spanning',
-        'profile',
-    ]);
-    expect(offeredOn(presets, [])).toEqual([]);
+    const places = { connection, response, none: [] };
+    const offered = (place: string) => offeredOn(presets, places, place).map((p) => p.key);
+    expect(offered('response')).toEqual(['sampling']);
+    expect(offered('connection')).toEqual(['spanning', 'profile', 'unplaced too']);
+    expect(offered('none')).toEqual([]);
 });
 
 test('puts recently used presets first, most recent first, keeping the others in order', () => {

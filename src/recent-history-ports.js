@@ -160,6 +160,18 @@ export const recentHistoryPorts = {
         await pin(lib, key);
         return null;
     },
+    async recent(user, also, limit) {
+        const { lib } = await storeOf(user);
+        const found = await lib.query({ sortField: 'date_last_chat', sortOrder: 'desc', includeTotal: false, limit });
+        const rows = found === 'invalid-cursor' ? [] : found.rows ?? [];
+        const ids = rows.flatMap(({ id, date_last_chat: last }) => (last > 0 ? [BigInt(id)] : []));
+        if (also !== null && !ids.includes(BigInt(also))) ids.push(BigInt(also));
+        const people = await peopleShown(lib, ids);
+        return ids.flatMap(id => {
+            const person = people.get(id);
+            return person === undefined ? [] : [{ id: String(id), name: person.name, picture: { images: [person.picture], collage: false } }];
+        });
+    },
     async find(user, query, limit) {
         const { lib } = await storeOf(user);
         const search = query.trim();

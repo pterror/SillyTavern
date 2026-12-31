@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import { entityId, messageId } from '@st/protocol';
-import type { ActionSchemas, Chat, PageSpec } from '@st/protocol';
+import type { ActionSchemas, Avatar, Chat, PageSpec } from '@st/protocol';
 import type { Data } from '@st/protocol/text';
 
 // Acts on a chat tab (`@st/tabs`).
@@ -70,6 +70,18 @@ const place = v.object({ history: entityId, at: v.nullable(messageId) });
 // A message, or null for the start.
 export type Place = v.InferOutput<typeof place>;
 
+// The characters with the latest messages, latest first, for the window's sidebar.
+export const SIDEBAR_VIEW = 'recentHistory.sidebar';
+
+export type RecentCharacter = Character & { picture: Avatar };
+
+// An end. `at`: null for a start. `title`: its bookmark's name, else its history's, else how its last message begins; ''
+// with none of them.
+export type RecentLine = { history: string; at: string | null; title: Data; date: number | null };
+
+// `character`: whose `lines` these are, as `recentHistory.beside` said last; among `characters` even if not recent.
+export type SidebarView = { character: string | null; characters: RecentCharacter[]; lines: RecentLine[] };
+
 export const actions = {
     // `character` null: everybody's. What is left out stays as it is.
     'recentHistory.open': v.object({
@@ -80,6 +92,8 @@ export const actions = {
     'recentHistory.more': v.object({}),
     'recentHistory.expand': v.object({ id: entryId, open: v.boolean() }),
     'recentHistory.moreEnds': v.object({ id: entryId }),
+    // `character` null: nobody's lines.
+    'recentHistory.beside': v.object({ character: v.nullable(entityId) }),
     'recentHistory.pin': v.object({ ...place.entries, pinned: v.boolean() }),
     // `query` null closes the picker.
     'recentHistory.find': v.object({ query: v.nullable(v.string()) }),

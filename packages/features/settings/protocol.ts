@@ -198,6 +198,25 @@ export function pageFieldOf(setting: string): Field | undefined {
     return onPage.get(setting) ?? undefined;
 }
 
+// What belongs to one connection type: another's address, key or model means nothing to it, and its key isn't to be sent
+// there.
+export const SERVICE_OWN: readonly string[] = [
+    'connection/mode',
+    'connection/url',
+    'connection/secret',
+    'connection/proxy_password',
+    'connection/model',
+];
+
+/** `connection/last_used` as it is in `values` (by setting name), with what the type in use there has now. */
+export function lastUsedWith(values: Record<string, unknown>): Record<string, Record<string, unknown>> {
+    const lastUsed = { ...(values['connection/last_used'] as Record<string, Record<string, unknown>> | undefined) };
+    const type = values['connection/type'];
+    if (typeof type === 'string' && type !== '')
+        lastUsed[type] = Object.fromEntries(SERVICE_OWN.map((name) => [name, values[name] ?? SETTINGS[name]?.default]));
+    return lastUsed;
+}
+
 /** What a `connection/type` is called; null for one there isn't. */
 export const labelOfBackend = (type: string): Text | null =>
     Object.hasOwn(BACKENDS, type) ? BACKENDS[type as Backend] : null;
@@ -421,6 +440,9 @@ export const actions = {
     'settings.range': v.object({ from: v.custom<Level>(isLevel), to: v.custom<Level>(isLevel) }),
     // At the range's top level. A preset switched on is read before presets that level switched on earlier.
     'settings.switch': v.object({ level: presetLevel, on: v.boolean() }),
+    // Makes a preset stating the API `type` and what belongs to it, applies it in place of the connections applied at the
+    // same level, and ends the range at it.
+    'settings.newConnection': v.object({ name: v.pipe(v.string(), v.trim(), v.minLength(1)), type: v.string() }),
     'settings.fitContext': v.object({ size: v.pipe(v.number(), v.integer(), v.minValue(1)) }),
     'settings.neutralize': v.object({}),
     'settings.samplers': v.object({

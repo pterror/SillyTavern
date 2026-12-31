@@ -1,4 +1,5 @@
 import { For, Show, createSignal, onCleanup } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import type { Where } from '@st/kit';
 import { whereOf } from '@st/kit/host';
 import type { Command, Commands } from '@st/page/commands';
@@ -7,14 +8,19 @@ import type { TabsModel } from './model.ts';
 // Named icons on the window's left edge; a bottom bar at narrow widths (`tabs.css`). `ids`: commands to show; ones not
 // registered or not available now are skipped. A page's "open" entry is lit while the page is visible, and opens where
 // the press asks (`whereOf`: a new tab on middle click or with Ctrl, Cmd or Shift). `end`: commands pinned to the far
-// end.
+// end. `recent`: drawn below the pages, scrolling with them. `collapsed`: only the icons, except at narrow widths.
 export function Rail(props: {
     model: TabsModel;
     commands: Commands;
     ids: readonly string[];
     end: readonly string[];
     label: string;
+    recent: JSX.Element;
+    collapsed: boolean;
+    onCollapse: (collapsed: boolean) => void;
+    words: { collapse: string; expand: string; short: string };
 }) {
+    const collapseLabel = () => (props.collapsed ? props.words.expand : props.words.collapse);
     const [version, setVersion] = createSignal(0);
     onCleanup(props.commands.watch(() => setVersion((version) => version + 1)));
     const available = (ids: readonly string[]) => {
@@ -55,7 +61,22 @@ export function Rail(props: {
         <nav class="rail" aria-label={props.label}>
             <div class="rail-pages">
                 <For each={available(props.ids)}>{(command) => <Entry command={command} />}</For>
+                {props.recent}
             </div>
+            <button
+                type="button"
+                class="rail-entry rail-collapse"
+                title={collapseLabel()}
+                aria-label={collapseLabel()}
+                aria-expanded={props.collapsed ? 'false' : 'true'}
+                onClick={() => props.onCollapse(!props.collapsed)}
+            >
+                <span
+                    class={['rail-icon fa-solid fa-fw', props.collapsed ? 'fa-angles-right' : 'fa-angles-left']}
+                    aria-hidden="true"
+                />
+                <span class="rail-label">{props.words.short}</span>
+            </button>
             <Show when={available(props.end).length > 0}>
                 <div class="rail-end">
                     <For each={available(props.end)}>{(command) => <Entry command={command} />}</For>

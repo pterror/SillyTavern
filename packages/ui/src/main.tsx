@@ -1,14 +1,16 @@
 import { CharacterTags, DraftTags, TagManager } from '@st/tags/page';
 import { PAGE as TAGS_PAGE } from '@st/tags/protocol';
-import { createEffect, createMemo, createRoot, createSignal, onCleanup, untrack } from 'solid-js';
+import { Show, createEffect, createMemo, createRoot, createSignal, onCleanup, untrack } from 'solid-js';
 import type { Connected } from './connect.tsx';
 import { parkTabDialogs } from '@st/page/dialog';
 import { PagePresets, PresetList } from '@st/presets/page';
 import { localStorageOrNull, recentStore } from './recent-presets.ts';
 import { KitProvider, anchorOf, iconClass, toElement, viewOf } from '@st/kit/host';
-import type { IconName, View } from '@st/kit';
+import type { IconName, View, Where } from '@st/kit';
 import { KitRoot, editorOf, kitOf } from './kit-root.tsx';
+import { RecentCharacters } from './recent-characters.tsx';
 import { settingFinder } from './setting-finder.ts';
+import { narrowWindow, sidebarCollapse } from './sidebar.ts';
 import { upstreamWords } from './upstream-words.ts';
 import { PAGE as PRESETS_PAGE, VIEW as PRESETS_VIEW, exportedFiles, importWarnings } from '@st/presets/protocol';
 import type { PresetsView, UpstreamKind } from '@st/presets/protocol';
@@ -44,7 +46,7 @@ import { Backgrounds, backgroundsCompat } from '@st/backgrounds/page';
 import { BackgroundLayer } from './background-layer.ts';
 import { PAGE as BACKGROUNDS_PAGE } from '@st/backgrounds/protocol';
 import { WorldInfoSettings } from '@st/settings/world-info';
-import { LevelSettings, NamedSetting, PageLevels, SettingsPage } from '@st/settings/page';
+import { LevelSettings, NamedSetting, NewConnection, PageLevels, SettingsPage } from '@st/settings/page';
 import type { Sought } from '@st/settings/page';
 import {
     LIVE_VIEW,
@@ -480,7 +482,10 @@ export function start({ session, device, notices, translation, placeNotices }: C
                     viewOf(SettingsPage, {
                         tag,
                         chat: viewOf(ChatTarget, { home: pageWindow.home }),
-                        presets: viewOf(PagePresets, { place: placeOfPage(tag), recent: recentPresets }),
+                        presets: [
+                            viewOf(PagePresets, { place: placeOfPage(tag), recent: recentPresets }),
+                            ...(tag === 'connection' ? [viewOf(NewConnection, {})] : []),
+                        ],
                         get sought() {
                             const sought = soughtSetting();
                             return sought?.session === session() ? sought : null;
@@ -851,6 +856,25 @@ export function start({ session, device, notices, translation, placeNotices }: C
     const tabsView = tabsModel({ client: pageWindow.home, old: { shown, failed: notices.failed }, pages, t });
     commands.register(tabsView.commands());
     commands.register(tabsView.pageCommands());
+    const sidebar = sidebarCollapse(localStorageOrNull(), document.documentElement);
+    const isNarrow = narrowWindow();
+    commands.register([
+        {
+            id: 'sidebar.toggle',
+            label: t('Toggle Sidebar'),
+            category: t('General'),
+            icon: iconClass('menu'),
+            when: () => !untrack(isNarrow),
+            run: () => sidebar.set(!untrack(sidebar.collapsed)),
+        },
+    ]);
+    const presentInTab = () => tabs.chatTab()?.title?.people.map(({ id }) => id) ?? null;
+    const wentTo = (opening: Promise<string | null>) => {
+        void opening.then((why) => {
+            if (why !== null) notices.failed(why);
+        });
+    };
+    const openedAs = (where: Where) => ({ preview: where === 'here', new: where === 'newTab', from: activeTab() });
     const rail = document.createElement('div');
     rail.id = 'rail';
     document.body.append(rail);
@@ -863,6 +887,27 @@ export function start({ session, device, notices, translation, placeNotices }: C
                 ids={RAIL_PAGES.map((page) => `page.open.${page}`)}
                 end={['palette.open']}
                 label={t('Pages')}
+                collapsed={sidebar.collapsed()}
+                onCollapse={sidebar.set}
+                words={{ collapse: t('Collapse Sidebar'), expand: t('Expand Sidebar'), short: t('Collapse') }}
+                recent={
+                    <Show when={!isNarrow()}>
+                        <RecentCharacters
+                            home={pageWindow.home}
+                            present={presentInTab}
+                            collapsed={sidebar.collapsed()}
+                            animated={backgrounds.animatedThumbnails}
+                            locale={kit.locale}
+                            goLast={(character, where) =>
+                                wentTo(characters.run('character.lastPoint', character, openedAs(where)))
+                            }
+                            goLine={(line, where) =>
+                                wentTo(tabs.open(line.history, { at: line.at, ...openedAs(where) }))
+                            }
+                            t={t}
+                        />
+                    </Show>
+                }
             />
         ),
         windowTab,

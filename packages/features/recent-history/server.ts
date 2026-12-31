@@ -1,5 +1,17 @@
-import { actions, FOUND_VIEW, OF, VIEW } from './protocol.ts';
-import type { Character, Ends, Entry, FoundView, ListView, Message, Of, Place, State } from './protocol.ts';
+import { actions, FOUND_VIEW, OF, SIDEBAR_VIEW, VIEW } from './protocol.ts';
+import type {
+    Character,
+    Ends,
+    Entry,
+    FoundView,
+    ListView,
+    Message,
+    Of,
+    Place,
+    RecentCharacter,
+    SidebarView,
+    State,
+} from './protocol.ts';
 import * as v from 'valibot';
 import { entityId } from '@st/protocol';
 import { defineFeature, entity, sessionState } from '@st/server-ui';
@@ -33,6 +45,9 @@ export type Ports = {
     pin(context: ViewContext, place: Place, pinned: boolean): Promise<string | null>;
     // Characters matching `query`, best match first.
     find(user: User, query: string, limit: number): Promise<Character[]>;
+    // Characters that have messages, the one with the latest first. `also`: one to put last if it isn't among them,
+    // messages or not.
+    recent(user: User, also: string | null, limit: number): Promise<RecentCharacter[]>;
 };
 
 export const PAGE = 50;
@@ -41,11 +56,15 @@ export const FOUND = 20;
 
 // Preview length in characters; more than a row's clamped lines can show in a wide layout.
 export const PREVIEW = 600;
+// The same for a line in the sidebar, whose tooltip shows all of it.
+const TITLE = 120;
+const RECENT_CHARACTERS = 12;
+const RECENT_LINES = 5;
 
-// Truncates `text` to PREVIEW characters at a word boundary, appending an ellipsis if cut.
-export function previewOf(text: Data): Data {
-    if (text.length <= PREVIEW) return text;
-    const end = /[\uD800-\uDBFF]/.test(text.charAt(PREVIEW - 1)) ? PREVIEW - 1 : PREVIEW;
+// Truncates `text` to `most` characters at a word boundary, appending an ellipsis if cut.
+export function previewOf(text: Data, most = PREVIEW): Data {
+    if (text.length <= most) return text;
+    const end = /[\uD800-\uDBFF]/.test(text.charAt(most - 1)) ? most - 1 : most;
     const head = text.slice(0, end);
     const space = head.search(/\s\S*$/);
     return `${(space > end / 2 ? head.slice(0, space) : head).trimEnd()}…` as Data;
@@ -61,7 +80,7 @@ const stateId = ({ chat, message }: State): string => message.nodeId ?? `start:$
 const pageCount = v.pipe(v.number(), v.integer(), v.minValue(1));
 
 // `of` null: no choice yet (see `ListView.of`). `expanded`: pages of ends loaded, by entry id. `finding`: the picker's
-// query; null while closed.
+// query; null while closed. `beside`: whose lines the sidebar has.
 const tabState = v.object({
     of: v.nullable(v.picklist(OF)),
     search: v.optional(v.string(), ''),
@@ -69,11 +88,12 @@ const tabState = v.object({
     pages: pageCount,
     expanded: v.record(v.string(), pageCount),
     finding: v.nullable(v.object({ query: v.string() })),
+    beside: v.optional(v.nullable(entityId), null),
 });
 
 type History = v.InferOutput<typeof tabState>;
 
-const fresh: History = { of: null, search: '', character: null, pages: 1, expanded: {}, finding: null };
+const fresh: History = { of: null, search: '', character: null, pages: 1, expanded: {}, finding: null, beside: null };
 
 // A page acting on a chat tab has `actsFor` set to that tab's session. The window's own session (an empty tab's
 // launcher) and pages acting on no chat tab act for themselves and have no chat.
@@ -156,12 +176,45 @@ export function recentHistoryFeature(ports: Ports) {
         return { query: find.query, characters: await ports.find(context.user, find.query, FOUND) };
     };
 
+    // Entries come by their latest end, so the latest `limit` ends are among those of as many entries.
+    const latestEnds = async (context: ViewContext, character: string, limit: number): Promise<State[]> => {
+        const asked: Asked = { of: 'all', search: '', character };
+        const found = await ports.entries({ ...context, chat: null }, asked, null, limit);
+        const ends = await Promise.all(
+            (found?.entries ?? []).map(async (entry) =>
+                entry.others === 0 ? [entry] : (await ports.ends(context, entry.id, character, null, limit)).states,
+            ),
+        );
+        return ends
+            .flat()
+            .sort((a, b) => (b.message.date ?? 0) - (a.message.date ?? 0))
+            .slice(0, limit);
+    };
+
+    const readSidebar = async (context: ViewContext): Promise<SidebarView> => {
+        const character = historyOf(context).beside;
+        const [characters, lines] = await Promise.all([
+            ports.recent(context.user, character, RECENT_CHARACTERS),
+            character === null ? [] : latestEnds(context, character, RECENT_LINES),
+        ]);
+        return {
+            character,
+            characters: characters.map((each) => entity(`recentHistory.character:${each.id}`, each)),
+            lines: lines.map(({ chat, message, bookmarks }) => ({
+                history: chat.history,
+                at: message.nodeId,
+                title: bookmarks[0]?.name ?? chat.name ?? previewOf(message.text, TITLE),
+                date: message.date,
+            })),
+        };
+    };
+
     // Store writes mark the list via `storeChanged`, so `changed` is empty; `own` pushes the list before the answer.
     const done = (rejected: string | null) => (rejected === null ? { changed: [], own: [VIEW] } : { rejected });
 
     const feature = defineFeature({
         schemas: actions,
-        views: { [VIEW]: readList, [FOUND_VIEW]: readFound },
+        views: { [VIEW]: readList, [FOUND_VIEW]: readFound, [SIDEBAR_VIEW]: readSidebar },
         state: histories,
         actions: {
             'recentHistory.open': async (context, asked) => {
@@ -191,6 +244,11 @@ export function recentHistoryFeature(ports: Ports) {
                 if (pages === undefined) return { rejected: 'That group is not expanded.', changed: [VIEW] };
                 change(context, (history) => ({ ...history, expanded: { ...history.expanded, [id]: pages + 1 } }));
                 return { changed: [VIEW] };
+            },
+            'recentHistory.beside': async (context, { character }) => {
+                if (historyOf(context).beside === character) return { changed: [] };
+                change(context, (history) => ({ ...history, beside: character }));
+                return { changed: [SIDEBAR_VIEW] };
             },
             'recentHistory.pin': async (context, { pinned, ...place }) => done(await ports.pin(context, place, pinned)),
             'recentHistory.find': async (context, { query }) => {

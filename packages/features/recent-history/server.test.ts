@@ -59,6 +59,7 @@ function stand(total: number, others = 0) {
             if (pinned) pins.add(place.at);
             return null;
         },
+        recent: async () => [],
         find: async (_user, query, limit) => [{ id: '1', name: data(`${query} ${limit}`) }],
     };
     const { feature } = recentHistoryFeature(ports);

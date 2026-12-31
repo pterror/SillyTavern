@@ -171,6 +171,13 @@
     --state-properties: opacity, color, background-color, border-color, box-shadow, filter, transform;
 }
 
+/* Narrow screens have a bar along the bottom instead (mobile-styles.css). */
+@media screen and (min-width: 1000.02px) {
+    :root.sidebar-collapsed {
+        --railWidth: var(--topBarBlockSize);
+    }
+}
+
 * {
     box-sizing: border-box;
     -webkit-font-smoothing: antialiased;

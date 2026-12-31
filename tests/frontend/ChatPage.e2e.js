@@ -782,7 +782,7 @@ test('somebody is added and asked by a command, a scenario applies, and other co
         await expect(messages).toHaveCount(2);
         await expect(messages.first().getByRole('button', { name: /^Oren added/ })).toBeHidden();
         await boxMenu('In Effect');
-        await page.getByRole('button', { name: 'Oren', exact: true }).filter({ visible: true }).last().click();
+        await page.getByRole('button', { name: 'Oren', exact: true }).and(page.locator(':not(.rail-entry)')).filter({ visible: true }).last().click();
         await expect(messages.first().getByRole('button', { name: /^Oren added/ })).toBeVisible();
     } finally {
         await chat.close();
