@@ -210,7 +210,8 @@
 
 /* Pages other than the chat, which has its own, and those of tiles are a column as wide as the chat's. */
 .page-tab:not([data-page='chat'], [data-page='characters'], [data-page='worldbuilding'], [data-page='backgrounds']) {
-    padding: 10px max(10px, (100% - var(--st-chat-width, 100%)) / 2);
+    --start: max(10px, var(--st-beside, 0px), (100% - var(--st-chat-width, 100%)) / 2);
+    padding: 10px max(10px, 100% - var(--st-chat-width, 100%) - var(--start)) 10px var(--start);
 }
 
 /* Rail (@st/tabs/page Rail): left edge, below a top drawer bar or full height without one; bottom edge at narrow

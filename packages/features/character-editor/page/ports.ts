@@ -37,6 +37,10 @@ export type Ports = {
     showGreeting(character: string, id: number): Promise<string | null>;
     openNameStyle(character: string): Promise<string | null>;
     openUsageStats(character: string): Promise<string | null>;
+    // Shows the whole picture, or puts it away.
+    showPicture(character: string, name: string): void;
+    // Opens the latest message where the character is.
+    openLast(character: string): Promise<string | null>;
     // Opens everything the character is or was in.
     openHistory(character: string): Promise<string | null>;
     // Starts with the character.

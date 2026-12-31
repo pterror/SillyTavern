@@ -126,7 +126,7 @@ export function Launcher(props: {
     return (
         <Stack>
             <CharacterPicker
-                label={text`Open Latest with Character…`}
+                label={text`Go to Last Message with Character…`}
                 onPick={opening((character) => props.lastPoint(character))}
             />
             <CharacterPicker

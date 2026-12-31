@@ -114,6 +114,11 @@ export function Header(props: { editing: Editing; totals: ReturnType<Counts['tot
                 label={text`Image`}
                 of={now()?.picture ?? pictureOf(null)}
                 animated={props.editing.ports.animated()}
+                onPress={
+                    now()?.picture
+                        ? () => props.editing.ports.showPicture(props.editing.character, now()?.name ?? '')
+                        : undefined
+                }
             />
             <Stack>
                 <NameField name={props.editing.name} />
@@ -144,6 +149,11 @@ export function Header(props: { editing: Editing; totals: ReturnType<Counts['tot
                         onPress={opening((id) => props.editing.ports.openNameStyle(id))}
                     />
                     <OpenLorebook editing={props.editing} lorebook={props.lorebook} />
+                    <Button
+                        label={text`Go to Last Message`}
+                        icon="character"
+                        onPress={opening((id) => props.editing.ports.openLast(id))}
+                    />
                     <Button
                         label={text`View History`}
                         icon="history"

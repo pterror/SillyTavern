@@ -10,6 +10,8 @@ import type { IconName, View, Where } from '@st/kit';
 import { KitRoot, editorOf, kitOf } from './kit-root.tsx';
 import { CharacterHoverCard } from './character-hover-card.tsx';
 import { RecentCharacters } from './recent-characters.tsx';
+import { WithBeside, useBeside } from './tab-beside.tsx';
+import type { Beside } from './tab-beside.tsx';
 import { settingFinder } from './setting-finder.ts';
 import { narrowWindow, sidebarCollapse } from './sidebar.ts';
 import { upstreamWords } from './upstream-words.ts';
@@ -95,12 +97,12 @@ import { LanguageChoice } from './language.tsx';
 import { createAppearance, drawingKey } from './appearance.ts';
 import type { TextShowing } from './appearance.ts';
 import { createSeen } from './swipes-seen.ts';
-import { createTexts } from '@st/texts/page';
+import { createTexts, showEnlarged } from '@st/texts/page';
 import type { TextsIn } from '@st/texts/page';
 import { UsageStats } from '@st/usage-stats/page';
 import { PAGE as USAGE_STATS_PAGE } from '@st/usage-stats/protocol';
 import { PAGE as CHARACTERS_PAGE } from '@st/character-browser/protocol';
-import type { List } from '@st/characters/protocol';
+import type { Details, List } from '@st/characters/protocol';
 import { CharacterEditor } from '@st/character-editor/page';
 import type { Ports as CharacterEditorPorts } from '@st/character-editor/page';
 import { createCardWork } from '@st/characters/page';
@@ -346,7 +348,11 @@ export function start({ session, device, notices, translation, placeNotices }: C
     const InTab = (props: { page: (texts: TextsIn) => JSX.Element }) => {
         const { client } = useTab();
         const here = texts.at(textsOf(client, appliedSettings(client, pageWindow.home), appearance.textsIn(client)));
-        return <KitProvider value={{ ...kit, ...here.kit }}>{props.page(here)}</KitProvider>;
+        return (
+            <KitProvider value={{ ...kit, ...here.kit }}>
+                <WithBeside>{props.page(here)}</WithBeside>
+            </KitProvider>
+        );
     };
     const mountIn = (container: HTMLElement, surface: () => JSX.Element, tab: Tab) =>
         render(
@@ -389,6 +395,37 @@ export function start({ session, device, notices, translation, placeNotices }: C
         if (!switched.ok) return switched.error;
         const paged = await opened.client.send('characterEditor.showGreeting', { ...greeting, order: Date.now() });
         return paged.ok ? null : paged.error;
+    };
+    const detailsOf = async (character: string): Promise<Details | null> => {
+        const answer = await client.send('characters.details', { character });
+        return answer.ok ? (answer.outcome as Details) : null;
+    };
+    // Opens whom the user plays on the Personas page if it is listed there, any other in the character editor. Resolves
+    // to an error message, or null.
+    const openPlayed = async (character: string): Promise<string | null> => {
+        if ((await detailsOf(character))?.lists.includes('personas') !== true)
+            return openCharacterEditor(character, { permanent: true });
+        const opened = await tabs.openPageFromShown(PERSONAS_PAGE.id);
+        if ('error' in opened) return opened.error;
+        const shown = await opened.client.send('personas.open', { character });
+        return shown.ok ? null : shown.error;
+    };
+    // Shows the character's whole picture beside the tab's content, or puts it away; without room, over the page.
+    const showPicture = async (beside: Beside, character: string, name: string, thumbnail = '') => {
+        const url = (await detailsOf(character))?.picture ?? thumbnail;
+        if (url === '') return;
+        const enlarge = () => {
+            showEnlarged(url, name, t);
+        };
+        const draw = () => (
+            <div class="beside-picture">
+                <img src={url} alt={name} onClick={enlarge} />
+                <button type="button" title={t('Close')} aria-label={t('Close')} onClick={beside.close}>
+                    <i class="fa-solid fa-xmark" aria-hidden="true" />
+                </button>
+            </div>
+        );
+        if (!beside.toggle({ key: character, draw })) enlarge();
     };
     // Puts the character in `lists` and takes it out of the others. Resolves to an error message, or null.
     const listCharacter = async (character: string, lists: List[]): Promise<string | null> => {
@@ -644,6 +681,7 @@ export function start({ session, device, notices, translation, placeNotices }: C
         bySubject: true,
         body: () => {
             const tab = useTab();
+            const beside = useBeside();
             const ports: CharacterEditorPorts = {
                 actions: { ...cardWork, remove: (character) => removeCharacters([character]) },
                 askCrop: cardWork.askCrop,
@@ -660,6 +698,8 @@ export function start({ session, device, notices, translation, placeNotices }: C
                     const shown = await opened.client.send('usageStats.open', { of: 'character', character });
                     return shown.ok ? null : shown.error;
                 },
+                showPicture: (character, name) => void showPicture(beside, character, name),
+                openLast: (character) => characters.run('character.lastPoint', character, { from: tab.id }),
                 openHistory: (character) => characters.run('character.history', character, { from: tab.id }),
             };
             return toElement(viewOf(CharacterEditor, { ports, tags: { of: CharacterTags, new: DraftTags } }));
@@ -786,12 +826,15 @@ export function start({ session, device, notices, translation, placeNotices }: C
     const unconfirmed = openUnconfirmed(localStorageOrNull(), session.account);
     const ChatTab = () => {
         const { id, client: tabClient } = useTab();
+        const beside = useBeside();
         const mediaShowing = appearance.textsIn(tabClient);
         const ports = chatPorts({
             animated: backgrounds.animatedThumbnails,
             openEntryAt: (book, entry) => void worldbuilding.openEntryAt(book, entry),
             lorebooks,
-            editCharacter: (character) => openCharacterEditor(character, { permanent: true }),
+            editCharacter: (character, played = false) =>
+                played ? openPlayed(character) : openCharacterEditor(character, { permanent: true }),
+            showPicture: (character, name, thumbnail) => void showPicture(beside, character, name, thumbnail),
             mediaAllowed: mediaShowing.mediaAllowed,
             swipes: { old: swipesPorts, seen: seenSwipes },
             unconfirmed,

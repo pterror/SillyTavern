@@ -39,13 +39,14 @@ import { levelText } from '@st/protocol/levels';
 import { text } from '@st/protocol/text';
 import type { Data, Text } from '@st/protocol/text';
 import type { Upload } from '@st/protocol/upload';
-import { FROM_MESSAGE, IN_USE_VIEW, VIEW } from '../protocol.ts';
+import { FROM_MESSAGE, IN_USE_VIEW, OPENED_VIEW, VIEW } from '../protocol.ts';
 import type {
     actions,
     Backup,
     InUseView,
     Lorebook,
     Made,
+    OpenedView,
     Persona,
     PersonasView,
     Position,
@@ -127,7 +128,8 @@ export function Personas(props: PersonasProps) {
     const matches = useTextMatch();
     const [search, setSearch] = createSignal('');
     const [notice, setNotice] = createSignal<Text | null>(null);
-    const [openId, setOpenId] = createSignal<string | null>(null);
+    const openedView = client.view<OpenedView>(OPENED_VIEW);
+    const openId = () => openedView()?.character ?? null;
     // In a narrow container, whether the grid shows instead of the open persona.
     const [listShown, setListShown] = createSignal(true);
     const [asking, setAsking] = createSignal<Asking | null>(null);
@@ -165,9 +167,13 @@ export function Personas(props: PersonasProps) {
     };
 
     const open = (character: string) => {
-        setOpenId(character);
         setListShown(false);
+        void send('personas.open', { character });
     };
+    // Another page can open one here too.
+    createEffect(openId, (character) => {
+        if (character !== null) setListShown(false);
+    });
     const use = async (character: string) => {
         open(character);
         await send('personas.use', { character });

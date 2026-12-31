@@ -131,7 +131,8 @@ export function chatPorts(options: {
     openEntryAt: (book: string, entry: string) => void;
     lorebooks: ChatPorts['lorebooks'];
     /** Resolves to the failure, or null. */
-    editCharacter: (character: string) => Promise<string | null>;
+    editCharacter: (character: string, played?: boolean) => Promise<string | null>;
+    showPicture: ChatPorts['showPicture'];
     mediaAllowed: ChatPorts['mediaAllowed'];
     swipes: { old: Pick<SwipesOldPage, 'confirmRemove' | 'copy'>; seen: SeenLists };
     unconfirmed: ChatPorts['unconfirmed'];
@@ -205,8 +206,9 @@ export function chatPorts(options: {
         characters: characterFinder,
         lorebooks: options.lorebooks,
         mediaAllowed: options.mediaAllowed,
-        async editCharacter(character) {
-            const failure = await options.editCharacter(character);
+        showPicture: options.showPicture,
+        async editCharacter(character, played) {
+            const failure = await options.editCharacter(character, played);
             if (failure !== null) throw said(failure);
         },
         settingLabel: labelOfSetting,

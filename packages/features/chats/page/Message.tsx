@@ -34,6 +34,7 @@ import { Question } from './Question.tsx';
 import { PLACED, chatAction } from './actions.ts';
 import { attachedTo } from './attachments.ts';
 import type { Attached } from './attachments.ts';
+import { textOf } from './model.ts';
 import type { ChatPage } from './model.ts';
 import { isTextShown } from './rows.ts';
 import type { Row } from './rows.ts';
@@ -125,6 +126,13 @@ export function MessageTitle(props: { page: ChatPage; row: Row }): View {
     };
     const name = () => (speaker()?.name ?? said()?.name ?? '') as Data;
     const isRunning = () => isTextShown(props.row.reply);
+    const openSpeaker = async () => {
+        try {
+            await props.page.ports.editCharacter(speaker()!.id, !isRunning() && said()?.role === 'user');
+        } catch (why) {
+            props.page.setFailure(props.row.key, textOf(why));
+        }
+    };
     const tokens = () => {
         const stored = message();
         return stored === null || isRunning() ? null : props.page.line.tokens(stored);
@@ -135,15 +143,22 @@ export function MessageTitle(props: { page: ChatPage; row: Row }): View {
                 {(known) => (
                     <Avatar
                         cssName="mesAvatarWrapper"
-                        label={text`${name()}`}
+                        label={known().picture === null ? text`${name()}` : text`Picture of ${name()}`}
                         of={{ images: known().picture === null ? [] : [known().picture!], collage: false }}
                         animated={props.page.ports.animated()}
+                        onPress={
+                            known().picture === null
+                                ? undefined
+                                : () => props.page.ports.showPicture(known().id, known().name, known().picture!.url)
+                        }
                     />
                 )}
             </Show>
             <Show when={name() !== ''} fallback={<Note text={props.row.reply ? text`Reply` : text`You`} />}>
                 <Show when={speaker()} fallback={<Note text={text`${name()}`} />}>
-                    {(known) => <Name cssName="name_text" name={name()} thing={known().id} />}
+                    {(known) => (
+                        <Name cssName="name_text" name={name()} thing={known().id} onOpen={() => void openSpeaker()} />
+                    )}
                 </Show>
             </Show>
             <Show when={!isRunning() && message()?.date}>{(date) => <DateTime at={date()} />}</Show>

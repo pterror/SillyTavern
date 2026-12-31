@@ -614,7 +614,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         name: text`Edit Message’s Character`,
         icon: 'character',
         applies: (_page, { speaker }) => /^\d+$/.test(speaker),
-        run: (page, { speaker }) => page.ports.editCharacter(speaker),
+        run: (page, { speaker, role }) => page.ports.editCharacter(speaker, role === 'user'),
     }),
     onMessage({
         id: 'message.showOutside',

@@ -12,7 +12,8 @@ import { RECOVERIES_VIEW } from '@st/protocol';
 import { data } from '@st/protocol/test-data';
 import { textString } from '@st/protocol/text';
 import type { Text } from '@st/protocol/text';
-import type { InUseView, Persona, PersonasView } from '../../protocol.ts';
+import { OPENED_VIEW } from '../../protocol.ts';
+import type { InUseView, OpenedView, Persona, PersonasView } from '../../protocol.ts';
 import { Personas } from '../Personas.tsx';
 
 const cleanups: (() => void)[] = [];
@@ -41,6 +42,7 @@ function mount() {
     const inUse: InUseView = { character: '2', name: 'Bo', missing: false, level: 'user', atTop: true };
     const [listed] = createSignal(list);
     const views: Record<string, unknown> = { 'personas.inUse': inUse };
+    const [opened, setOpened] = createSignal<OpenedView>({ character: null });
     const [recoveries, setRecoveries] = createSignal(0);
     let counted = 0;
     const sent: { type: string; payload: unknown }[] = [];
@@ -48,15 +50,21 @@ function mount() {
         send: async (type, payload) => {
             if (type === 'personas.tokens') counted++;
             if (type === 'personas.tokens') return { ok: true, outcome: { count: 7 } };
+            if (type === 'personas.open') {
+                setOpened(payload as OpenedView);
+                return { ok: true };
+            }
             sent.push({ type, payload });
             return { ok: true, ...(type === 'personas.create' ? { outcome: { character: '3' } } : {}) };
         },
         view: <T,>(name: string) =>
             (name === 'personas'
                 ? listed
-                : name === RECOVERIES_VIEW
-                  ? recoveries
-                  : createSignal(views[name])[0]) as unknown as () => T | undefined,
+                : name === OPENED_VIEW
+                  ? opened
+                  : name === RECOVERIES_VIEW
+                    ? recoveries
+                    : createSignal(views[name])[0]) as unknown as () => T | undefined,
         write: () => {},
         flush: async () => true,
         keptView: () => ({ now: () => undefined, before: () => undefined }),

@@ -10,6 +10,7 @@ import { downloadContent } from './endpoints/content-manager.js';
 import { duplicateOneCharacter, importCard, pictureCharacter, readCardContent, renameCharacter, requestOf } from './endpoints/characters.js';
 import { importWorldInfoFromRaw } from './endpoints/worldinfo.js';
 import { listsOf } from './library-engine.js';
+import { LISTS as LIST_NAMES } from '@st/characters/protocol';
 import { FIELD, HASH, LISTS, LISTS_FIELD } from './library-codes.js';
 import { resolveSettingsFor, settingsContextOf } from './settings-reads.js';
 import { cropOf, hashHex, normalizeCrop } from './thumbnail-urls.js';
@@ -235,6 +236,7 @@ export function characterWork({ jobsChanged, userNameOf }) {
                 // The hash keeps the browser from showing a picture it had before.
                 picture: hash === null ? null : `/characters/${encodeURIComponent(entity.key)}?picture=${hash}`,
                 crop: cropOf(entity),
+                lists: LIST_NAMES.filter(list => listsOf(entity).includes(LISTS[list])),
             };
         },
         async putInPersonas(user, character, swap) {

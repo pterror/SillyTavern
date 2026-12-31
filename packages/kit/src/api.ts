@@ -587,8 +587,8 @@ export type PopoverProps = { title: Text; anchor?: Anchor | undefined; onClose: 
  * the kit's, not made by it.
  */
 export type CssName = { cssName?: string | undefined };
-/** `thing`: whose name style draws it. */
-export type NameProps = CssName & { name: Data; thing: string };
+/** `thing`: whose name style draws it. `onOpen`: the name is a link opening what it names. */
+export type NameProps = CssName & { name: Data; thing: string; onOpen?: ((where: Where) => void) | undefined };
 /**
  * A name in the name style of `thing` as it looks in `state` (default `rest`). `declarations`: CSS drawn over the style,
  * a change being previewed. `picture`: the URL of the picture shown beside the name where the style shows one.
@@ -760,8 +760,11 @@ export type UndoScopeProps<P> = {
     part: P;
     children?: Child;
 };
-/** A character's or group's picture, drawn by the root as the character list draws it; `animated`: the user's setting. */
-export type AvatarProps = CssName & { label: Text; of: Images; animated: boolean };
+/**
+ * A character's or group's picture, drawn by the root as the character list draws it; `animated`: the user's setting.
+ * With `onPress`, a button.
+ */
+export type AvatarProps = CssName & { label: Text; of: Images; animated: boolean; onPress?: (() => void) | undefined };
 export type FactsProps = { facts: readonly Fact[] };
 /** `at`: milliseconds since the epoch. */
 export type RelativeTimeProps = { at: number };

@@ -23,7 +23,14 @@ export function Avatar(props: AvatarProps): JSX.Element {
         <span
             data-kit="avatar"
             class={props.cssName}
-            role="img"
+            role={props.onPress ? 'button' : 'img'}
+            tabindex={props.onPress ? 0 : undefined}
+            onClick={() => props.onPress?.()}
+            onKeyDown={(event: KeyboardEvent) => {
+                if ((event.key !== 'Enter' && event.key !== ' ') || !props.onPress) return;
+                event.preventDefault();
+                props.onPress();
+            }}
             aria-label={string(props.label)}
             data-collage={props.of.collage && images().length > 0 ? images().length : undefined}
         >

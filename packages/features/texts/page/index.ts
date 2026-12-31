@@ -25,6 +25,7 @@ import { messageDialect } from './settings.ts';
 import type { SettingOf, Showing } from './settings.ts';
 import { pillTooltips } from './tooltip.ts';
 
+export { showEnlarged } from './enlarged.ts';
 export type { EntryPorts } from './links.ts';
 export type { SettingOf, Showing, TextSettingValues } from './settings.ts';
 

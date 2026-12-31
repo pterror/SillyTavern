@@ -221,7 +221,7 @@ test('a bookmark is set and removed in a message’s row, which shows it in ever
         button.locator('[data-icon]').evaluate((icon) => [icon.getAttribute('data-icon'), getComputedStyle(icon).fontWeight]);
     const other = await page.context().newPage();
     await testSetup.awaitST({ page: other });
-    await pick(other, /Open Latest with/, 'Mira');
+    await pick(other, /Go to Last Message with/, 'Mira');
     const theirs = chatOf(other).messages.nth(1);
     await expect(theirs).toContainText('First.');
     await page.bringToFront();
@@ -808,7 +808,7 @@ test('each tab is in its own chat, and the last point with a character is found 
     await expect(box).toHaveText('Unsent to Mira');
 
     await newTabButton(page).click();
-    await pick(page, /Open Latest with/, 'Mira');
+    await pick(page, /Go to Last Message with/, 'Mira');
     await expect(messages).toHaveCount(3);
     await expect(messages.nth(1)).toContainText('To Mira.');
 });

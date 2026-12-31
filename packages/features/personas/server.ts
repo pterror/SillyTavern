@@ -1,8 +1,9 @@
-import { actions, IN_USE_VIEW, queries, VIEW } from './protocol.ts';
+import { actions, IN_USE_VIEW, OPENED_VIEW, queries, VIEW } from './protocol.ts';
 import type {
     Backup,
     InUseView,
     Made,
+    OpenedView,
     Persona,
     PersonasView,
     Position,
@@ -11,7 +12,7 @@ import type {
     SortOrder,
     Tokens,
 } from './protocol.ts';
-import { defineFeature, Refused } from '@st/server-ui';
+import { defineFeature, Refused, sessionState } from '@st/server-ui';
 import type { ActionContext, ActionResult, Upload, User, ViewContext } from '@st/server-ui';
 
 // Settings level range, broadest first, using the settings feature's level names.
@@ -83,6 +84,11 @@ export function personasFeature(ports: Ports) {
         return { personas: sortOrder === 'za' ? personas.toReversed() : personas, sortOrder };
     };
 
+    const opened = sessionState('personas', actions['personas.open']);
+    const readOpened = async ({ session }: ViewContext): Promise<OpenedView> => ({
+        character: opened.get(session)?.character ?? null,
+    });
+
     const changed: ActionResult = { changed: [IN_USE_VIEW] };
 
     // Writes at the top of the tab's range, like a setting edit.
@@ -109,9 +115,14 @@ export function personasFeature(ports: Ports) {
                 return { count };
             },
         },
-        views: { [IN_USE_VIEW]: readInUse, [VIEW]: readList },
+        views: { [IN_USE_VIEW]: readInUse, [VIEW]: readList, [OPENED_VIEW]: readOpened },
+        state: opened,
         followChat: [IN_USE_VIEW],
         actions: {
+            'personas.open': async ({ session }, asked) => {
+                opened.set(session, asked);
+                return { changed: [OPENED_VIEW], opensViews: [OPENED_VIEW] };
+            },
             'personas.create': async ({ user, upload }, { name }) => {
                 const made = await ports.make(user, name, upload);
                 if (typeof made !== 'string') return { rejected: made.refused };

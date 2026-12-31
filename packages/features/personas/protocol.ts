@@ -15,6 +15,7 @@ export const IN_USE_SETTING = 'persona';
 // `PersonasView`: the Personas list. A persona is a character: it is made, changed, listed and deleted as one, and says
 // where its description goes in its own `persona/…` settings (settings.js).
 export const VIEW = 'personas';
+export const OPENED_VIEW = 'personas.opened';
 
 export const SORT_ORDERS = ['az', 'za'] as const;
 export type SortOrder = (typeof SORT_ORDERS)[number];
@@ -43,6 +44,9 @@ export type Persona = {
 // `personas`: by name, as `sortOrder` says.
 export type PersonasView = { personas: Persona[]; sortOrder: SortOrder };
 
+// `character`: the one opened in the tab last; null for none yet.
+export type OpenedView = { character: string | null };
+
 // `character`: id, or null when the user plays nobody. `name`: the character's, else the user's. `missing`: the character
 // is gone. `level`: the settings level that says it, or `FROM_MESSAGE`; `atTop`: that is the top of the tab's range, so it can be unset there.
 export type InUseView = {
@@ -66,6 +70,8 @@ const character = v.pipe(v.string(), v.regex(/^[1-9]\d*$/));
 const name = v.pipe(v.string(), v.trim(), v.nonEmpty());
 
 export const actions = {
+    // Shows it on the tab's Personas page.
+    'personas.open': v.object({ character }),
     // The upload is its picture, if there is one. Outcome: `Made`.
     'personas.create': v.object({ name }),
     // At the range's top level, else the next level down that can hold it. Any character of the library.

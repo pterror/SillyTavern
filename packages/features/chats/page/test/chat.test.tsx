@@ -127,6 +127,7 @@ function mount(
         lorebooks: () => [],
         mediaAllowed: () => false,
         editCharacter: async (character) => void did.push(['editCharacter', character]),
+        showPicture: (character) => void did.push(['showPicture', character]),
         promptPart: () => null,
         openSetting: () => {},
         settingLabel: (setting) => (setting === 'temp' ? text`Temperature` : null),

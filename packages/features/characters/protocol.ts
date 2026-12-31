@@ -115,7 +115,13 @@ export type Duplicated = { character: string };
 
 // `source`: the page it was downloaded from; null if that isn't known. `globalStyles`: as it is or, if nobody chose, as
 // the settings say. `picture`: the whole one's URL, null without one; `crop`: what is shown of it, null for all.
-export type Details = { source: string | null; globalStyles: boolean; picture: string | null; crop: Crop | null };
+export type Details = {
+    source: string | null;
+    globalStyles: boolean;
+    picture: string | null;
+    crop: Crop | null;
+    lists: List[];
+};
 
 // What tells a character from others at a glance. `file`: its image file's name, by which the user allows it media from other sites. `tags`: but
 // those hidden on cards. `last`: the latest message where the character is, as it begins; null if nothing is written.

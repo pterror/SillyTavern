@@ -1102,6 +1102,15 @@
         gap: var(--st-space-1);
     }
 
+    [data-kit='avatar'][role='button'],
+    [data-kit='name'][role='link'] {
+        cursor: pointer;
+    }
+
+    [data-kit='name'][role='link']:hover {
+        text-decoration: underline;
+    }
+
     [data-kit='feed'] [data-part='heading'] [data-kit='avatar'] {
         inline-size: calc(var(--st-font) * 2.5);
     }
@@ -1111,7 +1120,8 @@
        the stack's padding, not set on what is in it: a rule on children of `:has()` restyles every message whenever
        one is added. */
     [data-kit='stack']:has(> [data-kit='feed'][data-follows]) {
-        padding-inline: max(0px, (100% - var(--st-chat-width, 100%)) / 2);
+        --start: max(var(--st-beside, 0px), (100% - var(--st-chat-width, 100%)) / 2);
+        padding-inline: var(--start) max(0px, 100% - var(--st-chat-width, 100%) - var(--start));
     }
 
     [data-avatars] {

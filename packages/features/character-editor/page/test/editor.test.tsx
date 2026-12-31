@@ -113,6 +113,8 @@ function mount(
         openGreetings: vi.fn(),
         showGreeting,
         openUsageStats: async () => null,
+        showPicture() {},
+        openLast: async () => null,
         openHistory: async () => null,
         lorebooks: () => [
             { id: '20', name: data('Hall') },
@@ -207,7 +209,7 @@ test('a tab editing no character says so', () => {
 test('the page is titled by the name, and its picture, name and favorite are named controls', async () => {
     const { host, actions } = mount();
     expect(theOne(host, 'heading', 'Rogue')).toBeDefined();
-    expect(theOne(host, 'img', 'Image')).toBeDefined();
+    expect(theOne(host, 'button', 'Image')).toBeDefined();
     expect((theOne(host, 'textbox', 'Name') as HTMLInputElement).value).toBe('Rogue');
     press(theOne(host, 'button', 'Favorite'), 'Enter');
     await vi.waitFor(() => expect(actions.favorite).toHaveBeenCalledWith('7', true));

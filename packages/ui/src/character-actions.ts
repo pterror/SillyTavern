@@ -27,7 +27,7 @@ export function characterActions(
     const all = [
         {
             id: 'character.lastPoint',
-            label: text`Open Latest`,
+            label: text`Go to Last Message`,
             icon: 'history',
             several: false,
             run: ([character], how) => opening.lastPoint(character!, how),

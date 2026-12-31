@@ -159,8 +159,12 @@ export type ChatPorts = {
     readonly lorebooks: () => readonly Named[];
     /** Whether the settings already let media from other sites load with these avatars present. */
     readonly mediaAllowed: (present: readonly string[]) => boolean;
-    /** Opens the character's page. Rejects with a Text. */
-    readonly editCharacter: (character: string) => Promise<void>;
+    /**
+     * Opens where the character is edited; `played`: as whom the user plays, if it is a persona. Rejects with a Text.
+     */
+    readonly editCharacter: (character: string, played?: boolean) => Promise<void>;
+    /** Shows the character's whole picture, or puts it away. `thumbnail`: shown for a character that is gone. */
+    readonly showPicture: (character: string, name: string, thumbnail: string) => void;
     /** What a setting is called; null for one that isn't known. */
     readonly settingLabel: (setting: string) => Text | null;
     readonly unconfirmed: Unconfirmed;
