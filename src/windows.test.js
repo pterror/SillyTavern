@@ -117,7 +117,7 @@ test('duplicated window forks every session', async () => {
     assert.deepEqual((await list(copy.home)).tabs.map(tab => tab.id), [chat.id]);
 });
 
-test('closing chat tab deletes its session; places stay in recent history', async () => {
+test('a closed chat tab reopens in its session; places stay in recent history', async () => {
     const { store, user, tabs, act, list, context, send, open } = await newStore();
     const { home } = await tabs.startWindow(user, { home: null, from: null });
     await open(home);
@@ -127,8 +127,10 @@ test('closing chat tab deletes its session; places stay in recent history', asyn
     assert.deepEqual(await entries(), ['kept']);
 
     assert.equal('rejected' in await act(home, 'tabs.close', { id: chat.id }), false);
-    assert.equal(await store.chats.sessionId(chat.session), null);
     assert.deepEqual(await entries(), ['kept']);
+    assert.equal('rejected' in await act(home, 'tabs.reopen', {}), false);
+    assert.equal((await list(home)).tabs.find(tab => tab.id === chat.id).session, chat.session);
+    assert.notEqual(await store.chats.pointer(chat.session), null);
 });
 
 test('closing named chat tab keeps its session', async () => {

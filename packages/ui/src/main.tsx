@@ -90,6 +90,7 @@ import { followFocusStyles } from './focus-styles.ts';
 import { poster } from './http.ts';
 import { followNumberWheel } from './number-wheel.ts';
 import { watchServerBuild } from './server-build.ts';
+import { shownActions } from './tab-actions.ts';
 import { watchTabUse } from './tab-use.ts';
 import { upstreamPromptsImport } from './upstream-prompts.ts';
 import { download } from '@st/kit';
@@ -901,7 +902,19 @@ export function start({ session, device, notices, translation, placeNotices }: C
         },
     ]);
 
-    const tabsView = tabsModel({ client: pageWindow.home, old: { shown, failed: notices.failed }, pages, t });
+    const tabsView = tabsModel({
+        client: pageWindow.home,
+        old: { shown, failed: notices.failed },
+        pages,
+        t,
+        shownActions: shownActions({
+            characters,
+            edit: (character) => openCharacterEditor(character, { permanent: true }),
+            failed: notices.failed,
+            t,
+        }),
+        openMenu: surfaces.openMenu,
+    });
     commands.register(tabsView.commands());
     commands.register(tabsView.pageCommands());
     const sidebar = sidebarCollapse(localStorageOrNull(), document.documentElement);

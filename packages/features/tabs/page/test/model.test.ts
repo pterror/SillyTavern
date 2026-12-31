@@ -10,6 +10,7 @@ const tab = (id: string, session: string): Tab => ({
     session,
     title: null,
     subject: null,
+    subjectKey: null,
     status: 'idle',
     page: 'character',
     actsOn: null,
@@ -28,6 +29,7 @@ test("a tab closes only once what holds its session's closing settles", async ()
         focus: 'root',
         active: 't1',
         lastChat: null,
+        canReopen: false,
     };
     const send = vi.fn(async () => ({ ok: true as const, at: null }));
     const client = { view: () => () => list, send } as unknown as Client;

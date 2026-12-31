@@ -1,21 +1,19 @@
-import { For, Show, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
+import { Show, createEffect, createMemo, onCleanup, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Tabs as InteractTabs } from '@pterror/interact-solid/2/tabs';
-import { Button } from './button.tsx';
 import { held } from './change.ts';
 import { placementOf } from './collection.tsx';
 import { Deck } from './deck.tsx';
 import { createSettle } from './field.tsx';
 import { Icon } from './icons.tsx';
-import { Popover, anchorOf } from './popover.tsx';
 import { TextView, useTextString, useKit } from './text.tsx';
 import { CUT, showTips } from './tooltip.ts';
-import { component, drawChild } from './view.ts';
-import type { MenuAction, TabItem, TabsProps } from './api.ts';
+import { drawChild } from './view.ts';
+import type { TabItem, TabsProps } from './api.ts';
 
 /**
  * Peer views in one place (interact's tabs), each kept drawn once shown, as a `Deck` keeps it, or one `body` under
- * them all. A tab's menu is a popover of buttons against it, as interact has no menu of its own to anchor there; its
+ * them all. A tab's
  * close control is interact's, which keeps it out of the accessibility tree (Delete closes by keyboard).
  */
 export function Tabs(props: TabsProps): JSX.Element {
@@ -27,7 +25,6 @@ export function Tabs(props: TabsProps): JSX.Element {
     const ids = createMemo(() => props.tabs.map((tab) => tab.id));
     const byId = createMemo(() => new Map(props.tabs.map((tab) => [tab.id, tab])));
     const labels = createMemo(() => Object.fromEntries(props.tabs.map((tab) => [tab.id, string(tab.label)])));
-    const [menu, setMenu] = createSignal<{ id: string; at: HTMLElement } | null>(null);
     let root: HTMLElement | undefined;
 
     const run = (until: PromiseLike<unknown> | void) => {
@@ -40,41 +37,34 @@ export function Tabs(props: TabsProps): JSX.Element {
         const id = tab.querySelector('[data-part=tab-label]')?.getAttribute('data-item');
         return id === null || id === undefined ? null : { id, element: tab as HTMLElement };
     };
-    // What waits for the press under way to end, while one is: the popover is the browser's light-dismiss one, which
-    // the release of the press that opened it would close.
-    let pressing: (() => void)[] | null = null;
-    const showMenu = (id: string, at: HTMLElement) => {
-        if (props.actions === undefined) return;
-        if (pressing === null) setMenu({ id, at });
-        else pressing.push(() => setMenu({ id, at }));
-    };
-    const released = () => {
-        const waiting = pressing;
-        pressing = null;
-        if (waiting !== null && waiting.length > 0) setTimeout(() => waiting.forEach((each) => each()));
-    };
-    window.addEventListener('pointerup', released);
-    window.addEventListener('pointercancel', released);
-    onCleanup(() => {
-        window.removeEventListener('pointerup', released);
-        window.removeEventListener('pointercancel', released);
-    });
     const listen = (element: HTMLElement) => {
         root = element;
-        element.addEventListener('pointerdown', () => (pressing = []), true);
         element.addEventListener('contextmenu', (event) => {
             const at = tabAt(event.target);
-            if (at === null || props.actions === undefined) return;
+            if (at === null || props.onMenu === undefined) return;
             event.preventDefault();
-            showMenu(at.id, at.element);
+            const { clientX, clientY } = event;
+            props.onMenu(at.id, { getBoundingClientRect: () => new DOMRect(clientX, clientY, 0, 0) });
         });
         element.addEventListener('keydown', (event) => {
             if (!(event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) return;
             const at = tabAt(event.target);
-            if (at === null || props.actions === undefined) return;
+            if (at === null || props.onMenu === undefined) return;
             event.preventDefault();
-            showMenu(at.id, at.element);
+            props.onMenu(at.id, at.element);
         });
+        element.addEventListener(
+            'wheel',
+            (event) => {
+                const list = event.target instanceof Element ? event.target.closest('[role=tablist]') : null;
+                if (list === null || list.parentElement?.parentElement !== root) return;
+                if (event.ctrlKey || event.deltaX !== 0 || list.scrollWidth <= list.clientWidth) return;
+                event.preventDefault();
+                const unit = [1, 16, list.clientWidth][event.deltaMode] ?? 1;
+                list.scrollLeft += event.deltaY * unit * (getComputedStyle(list).direction === 'rtl' ? -1 : 1);
+            },
+            { passive: false },
+        );
         element.addEventListener('dblclick', (event) => {
             const at = tabAt(event.target);
             if (at !== null) props.onKeep?.(at.id);
@@ -87,35 +77,28 @@ export function Tabs(props: TabsProps): JSX.Element {
         });
     };
 
-    const opened = createMemo(() => {
-        const now = menu();
-        return now === null || props.actions === undefined || !byId().has(now.id)
-            ? null
-            : { ...now, actions: props.actions(now.id) };
-    });
-    const choose = (action: Extract<MenuAction, { onPress: unknown }>) => {
-        setMenu(null);
-        return action.onPress();
+    // Keeps the selected tab in sight: when another is selected, tabs come or go, or the row's width changes.
+    const reveal = () => {
+        const list = root?.querySelector(':scope > [data-part=tabs] > [role=tablist]');
+        const tab = list?.querySelector(':scope > [role=tab][aria-selected=true]');
+        if (!list || !tab) return;
+        const row = list.getBoundingClientRect();
+        const at = tab.getBoundingClientRect();
+        if (at.left < row.left || at.width > row.width) list.scrollLeft += at.left - row.left;
+        else if (at.right > row.right) list.scrollLeft += at.right - row.right;
     };
-    const Actions = component((p: { actions: readonly MenuAction[] }) => (
-        <div data-part="tab-actions">
-            <For each={p.actions}>
-                {(action) =>
-                    'command' in action ? (
-                        <Button command={action.command} />
-                    ) : (
-                        <Button
-                            label={action.label}
-                            icon={action.icon}
-                            tone={action.tone}
-                            disabled={action.disabled}
-                            onPress={() => choose(action)}
-                        />
-                    )
-                }
-            </For>
-        </div>
-    ));
+    const resized = new ResizeObserver(reveal);
+    onCleanup(() => resized.disconnect());
+    createEffect(
+        () => [props.selected, ids()] as const,
+        () => {
+            // Observing reports once after the next layout, by when the tabs are drawn.
+            const list = root?.querySelector(':scope > [data-part=tabs] > [role=tablist]');
+            if (!list) return;
+            resized.unobserve(list);
+            resized.observe(list);
+        },
+    );
 
     // Drawn once: interact reads its slot again whenever the panel's content changes, and what is drawn again takes
     // the app's element (`body`) or the views kept (`panel`) from what was drawn before.
@@ -199,17 +182,6 @@ export function Tabs(props: TabsProps): JSX.Element {
                     <p data-part="note" role="alert">
                         <TextView text={why()} />
                     </p>
-                )}
-            </Show>
-            <Show when={opened()} keyed>
-                {(shown) => (
-                    <Popover
-                        title={byId().get(shown.id)!.label}
-                        anchor={anchorOf(shown.at)}
-                        onClose={() => setMenu(null)}
-                    >
-                        {Actions({ actions: shown.actions })}
-                    </Popover>
                 )}
             </Show>
         </div>

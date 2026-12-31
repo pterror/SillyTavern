@@ -63,7 +63,11 @@ export type Subject = { character: string };
 // Stands for the id of a new character, which has none until created.
 export const NEW_CHARACTER = '';
 // Subject key for `tabs.openPage`'s `subject`.
-export const subjectKey = (character: string) => `character:${character}`;
+const SUBJECT = 'character:';
+export const subjectKey = (character: string) => `${SUBJECT}${character}`;
+// The character such a key is of; null for a character not created yet.
+export const characterOfSubject = (key: string): string | null =>
+    key.startsWith(SUBJECT) && key.length > SUBJECT.length ? key.slice(SUBJECT.length) : null;
 
 // What is shown of the image, in its pixels.
 export type Crop = { x: number; y: number; width: number; height: number };

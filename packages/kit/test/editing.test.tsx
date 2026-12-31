@@ -621,7 +621,7 @@ test('Tabs over one body close by Delete or the middle button, move by Ctrl+Shif
     const closed: string[] = [];
     const kept: string[] = [];
     const moved: unknown[] = [];
-    const pinned = vi.fn();
+    const menuOf = vi.fn();
     const body = document.createElement('section');
     body.textContent = 'The body';
     const m = mounted(() =>
@@ -649,7 +649,7 @@ test('Tabs over one body close by Delete or the middle button, move by Ctrl+Shif
                     moved.push([id, placement]);
                     setOrder(['a', 'c', 'b']);
                 },
-                actions: (id) => [{ label: text`Pin`, onPress: () => pinned(id) }],
+                onMenu: (id) => menuOf(id),
                 end: view(Button, { label: text`New tab`, icon: 'add', iconOnly: true, onPress: () => {} }),
             }),
         ),
@@ -674,13 +674,5 @@ test('Tabs over one body close by Delete or the middle button, move by Ctrl+Shif
     await vi.waitFor(() => expect(tabs().map(nameOf)).toEqual(['Tab a', 'Tab c', 'Tab b']));
 
     tabs()[1]!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-    const pin = await vi.waitFor(() => {
-        const found = [...document.querySelectorAll<HTMLElement>('[data-kit=popover] button')].find(
-            (button) => nameOf(button) === 'Pin',
-        );
-        expect(found).toBeDefined();
-        return found!;
-    });
-    press(pin, 'Enter');
-    await vi.waitFor(() => expect(pinned).toHaveBeenCalledWith('c'));
+    expect(menuOf).toHaveBeenCalledWith('c');
 });

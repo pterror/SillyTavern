@@ -3,7 +3,7 @@ import type { JSX } from '@solidjs/web';
 import type { Client, PageWindow } from '@st/page/client';
 import type { Axis, GridView, GroupView, ListView, Tab } from '../protocol.ts';
 import type { PageOpener } from './compat.ts';
-import { groupOf, shownGroups, shownLayout, topEndGroup } from './model.ts';
+import { groupOf, shownGroups, shownLayout, soleLayout, topEndGroup } from './model.ts';
 import type { TabsModel } from './model.ts';
 import { PageTabs } from './PageTabs.tsx';
 import { TabStrip } from './TabStrip.tsx';
@@ -78,11 +78,6 @@ export function Layout(props: Props) {
     };
 
     const common = { model: props.model, animated: props.animated };
-    // A top strip holding only one layout tab shows nothing to choose, so it isn't drawn.
-    const soleLayout = (list: ListView) => {
-        const [only, ...rest] = list.root.tabs;
-        return rest.length === 0 && list.tabs.find((tab) => tab.id === only)?.layout != null;
-    };
     // The group whose strip holds `corner`: the one drawn in the window's top right corner. Null where no strip is
     // drawn, and `corner` gets a row of its own.
     const cornerGroup = (list: ListView): string | null => {

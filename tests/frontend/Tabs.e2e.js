@@ -156,10 +156,10 @@ test.describe('tabs', () => {
     test('Close all tabs keeps pinned tabs', async ({ page }) => {
         await launcherWithALine(page);
         await tabs(page).first().click({ button: 'right' });
-        await page.locator('[data-kit=popover]').getByRole('button', { name: 'Pin tab' }).click();
+        await page.getByRole('menuitem', { name: 'Pin Tab' }).click();
         await expect(tabs(page).first().locator('[data-part=pinned]')).toHaveCount(1);
         await tabs(page).nth(1).click({ button: 'right' });
-        await page.locator('[data-kit=popover]').getByRole('button', { name: 'Close all tabs' }).click();
+        await page.getByRole('menuitem', { name: 'Close All Tabs' }).click();
         await expect(tabs(page)).toHaveCount(1);
         await expect(tabs(page).first()).toContainText('Seraphina');
     });
@@ -341,12 +341,12 @@ test.describe('layouts', () => {
 
     test('Split right puts the messages in a second grid cell; moving them back leaves that group empty, with the launcher', async ({ page }) => {
         await launcherWithALine(page);
-        await fromMenu(page, tabs(page).first(), 'Split right');
+        await fromMenu(page, tabs(page).first(), 'Split Right');
         await expect(page.locator('#tab_strip .layout-grid > .layout-cell')).toHaveCount(2);
         await expect(messages(groups(page).nth(1))).toContainText('hello');
         await expect(groups(page).nth(0).locator('.layout-launcher')).toBeVisible();
 
-        await fromMenu(page, groups(page).nth(1).getByRole('tab').first(), 'Move to group 1');
+        await fromMenu(page, groups(page).nth(1).getByRole('tab').first(), 'Move to Group 1');
         await expect(groups(page)).toHaveCount(2);
         await expect(messages(groups(page).nth(0))).toBeVisible();
         await expect(groups(page).nth(1).locator('.layout-launcher')).toBeVisible();
@@ -370,7 +370,7 @@ test.describe('layouts', () => {
 
     test('at 800px width draws only the focused group', async ({ page }) => {
         await launcherWithALine(page);
-        await fromMenu(page, tabs(page).first(), 'Split right');
+        await fromMenu(page, tabs(page).first(), 'Split Right');
         await expect(groups(page)).toHaveCount(2);
         await page.setViewportSize({ width: 800, height: 700 });
         const drawn = page.locator('#tab_strip .layout-group');

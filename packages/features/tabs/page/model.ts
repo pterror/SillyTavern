@@ -1,7 +1,7 @@
 import type { Client } from '@st/page/client';
 import { closingSettled } from '@st/page/closing';
 import type { Command } from '@st/page/commands';
-import type { IconName, Where } from '@st/kit';
+import type { IconName, MenuPlace, Where } from '@st/kit';
 import { iconClass } from '@st/kit/host';
 import { chatName } from '@st/protocol';
 import { VIEW } from '../protocol.ts';
@@ -19,8 +19,17 @@ export type PageLabel = { label: string; icon: IconName; bySubject?: boolean };
 
 export type Many = { which: 'others' | 'right'; of: string } | { which: 'all'; group: string };
 
-// An action available on a tab now, for its menu and, for the active tab, the palette.
-export type TabAction = { name: string; label: string; run: () => void };
+// An action available on a tab now, for its menu and, for the active tab, the palette. `icon`: a Font Awesome class.
+export type TabAction = { name: string; label: string; icon?: string; run: () => void };
+
+// Opens a menu of the commands; each in `starts` begins a group.
+export type OpenMenu = (at: MenuPlace, commands: readonly Command[], starts: ReadonlySet<string>) => void;
+
+// Whether root holds one layout tab alone; its strip, with nothing to choose, isn't drawn then.
+export const soleLayout = (list: ListView): boolean => {
+    const [only, ...rest] = list.root.tabs;
+    return rest.length === 0 && list.tabs.find((tab) => tab.id === only)?.layout != null;
+};
 
 export const groupsIn = (grid: GridView): GroupView[] =>
     grid.cells.flatMap(({ node }) => (node.type === 'group' ? [node] : groupsIn(node)));
@@ -65,6 +74,9 @@ export function tabsModel(options: {
     old: OldPage;
     pages: Record<string, PageLabel>;
     t: (text: string) => string;
+    // What can be done with what the tab shows.
+    shownActions?: (tab: Tab) => readonly TabAction[];
+    openMenu?: OpenMenu;
 }) {
     const { client, old, t } = options;
     const view = client.view<ListView>(VIEW);
@@ -136,6 +148,10 @@ export function tabsModel(options: {
         old.shown();
         void act('tabs.new', group === undefined ? {} : { group });
     };
+    const reopen = () => {
+        old.shown();
+        void act('tabs.reopen', {});
+    };
     const newLayout = () => {
         old.shown();
         void act('tabs.newLayout', { name: t('Layout') });
@@ -156,10 +172,11 @@ export function tabsModel(options: {
         old.shown();
         void act('tabs.collapse', { group, collapsed });
     };
-    // Groups a content tab can move to, from the one after its own: the shown layout tab's groups, then root.
+    // Groups a content tab can move to, from the one after its own: the shown layout tab's groups, then root if its strip is
+    // drawn.
     const targets = (list: ListView, tab: Tab): GroupView[] => {
         const layout = shownLayout(list);
-        const all = [...(layout ? groupsIn(layout.layout!.grid) : []), list.root];
+        const all = [...(layout ? groupsIn(layout.layout!.grid) : []), ...(soleLayout(list) ? [] : [list.root])];
         const at = all.findIndex((group) => group.id === tab.group);
         return [...all.slice(at + 1), ...all.slice(0, Math.max(at, 0))];
     };
@@ -167,7 +184,7 @@ export function tabsModel(options: {
         if (group.id === list.root.id) return t('Move to Tab Bar');
         const layout = shownLayout(list);
         const at = layout ? groupsIn(layout.layout!.grid).findIndex((each) => each.id === group.id) : -1;
-        return `${t('Move to group')} ${at + 1}`;
+        return `${t('Move to Group')} ${at + 1}`;
     };
     const inLayout = (list: ListView, group: string) => group !== list.root.id;
     const actionsOf = (tab: Tab): TabAction[] => {
@@ -180,20 +197,20 @@ export function tabsModel(options: {
         const actions: (TabAction | false)[] = [
             {
                 name: 'pin',
-                label: tab.pinned ? t('Unpin tab') : t('Pin tab'),
+                label: tab.pinned ? t('Unpin Tab') : t('Pin Tab'),
                 run: () => void act('tabs.pin', { id: tab.id, pinned: !tab.pinned }),
             },
-            tab.layout !== null && { name: 'rename', label: t('Rename layout'), run: () => rename(tab) },
-            tab.page !== null && {
+            tab.layout !== null && { name: 'rename', label: t('Rename Layout'), run: () => rename(tab) },
+            tab.session !== null && {
                 name: 'another',
                 label: t('Duplicate Tab'),
                 run: () => {
                     old.shown();
-                    void act('tabs.openPage', { page: tab.page, from: tab.id, new: true });
+                    void act('tabs.duplicate', { id: tab.id });
                 },
             },
-            splits && { name: 'splitRight', label: t('Split right'), run: () => split(tab, 'right') },
-            splits && { name: 'splitDown', label: t('Split down'), run: () => split(tab, 'down') },
+            splits && { name: 'splitRight', label: t('Split Right'), run: () => split(tab, 'right') },
+            splits && { name: 'splitDown', label: t('Split Down'), run: () => split(tab, 'down') },
             ...(tab.layout || !list
                 ? []
                 : targets(list, tab).map((group, index) => ({
@@ -201,13 +218,26 @@ export function tabsModel(options: {
                       label: groupName(list, group),
                       run: () => move(tab, { group: group.id, to: Number.MAX_SAFE_INTEGER }),
                   }))),
-            { name: 'close', label: t('Close tab'), run: () => close(tab) },
-            closes(others) && { name: 'closeOthers', label: t('Close other tabs'), run: () => closeMany(others) },
-            closes(right) && { name: 'closeRight', label: t('Close tabs to the right'), run: () => closeMany(right) },
-            closes(all) && { name: 'closeAll', label: t('Close all tabs'), run: () => closeMany(all) },
-            { name: 'newLayout', label: t('New layout tab'), run: newLayout },
+            { name: 'close', label: t('Close Tab'), run: () => close(tab) },
+            closes(others) && { name: 'closeOthers', label: t('Close Other Tabs'), run: () => closeMany(others) },
+            closes(right) && { name: 'closeRight', label: t('Close Tabs to the Right'), run: () => closeMany(right) },
+            closes(all) && { name: 'closeAll', label: t('Close All Tabs'), run: () => closeMany(all) },
+            list?.canReopen === true && { name: 'reopen', label: t('Reopen Closed Tab'), run: reopen },
         ];
         return actions.filter((action) => action !== false);
+    };
+    const openMenu = (tab: Tab, at: MenuPlace) => {
+        const command = ({ name, ...action }: TabAction): Command => ({
+            id: `tabMenu.${name}`,
+            category: t('Tabs'),
+            ...action,
+        });
+        const shown = options.shownActions?.(tab) ?? [];
+        options.openMenu?.(
+            at,
+            [...shown, ...actionsOf(tab)].map(command),
+            new Set(['tabMenu.pin', 'tabMenu.close', 'tabMenu.reopen']),
+        );
     };
     const activeAction = (name: string) => {
         const list = view();
@@ -283,16 +313,24 @@ export function tabsModel(options: {
     const category = t('Tabs');
     // Palette commands: actions on the active tab and on the focused group, and layout tabs.
     const commands = (): Command[] => [
-        { id: 'tab.new', label: t('New tab'), category, keys: ['alt+n'], run: () => newTab() },
-        { id: 'tab.newLayout', label: t('New layout tab'), category, keys: ['alt+l'], run: newLayout },
-        paletteAction('pin', t('Pin or unpin tab')),
+        { id: 'tab.new', label: t('New Tab'), category, keys: ['alt+n'], run: () => newTab() },
+        { id: 'tab.newLayout', label: t('New Layout Tab'), category, keys: ['alt+l'], run: newLayout },
+        {
+            id: 'tab.reopen',
+            label: t('Reopen Closed Tab'),
+            category,
+            keys: ['alt+shift+t'],
+            when: () => view()?.canReopen === true,
+            run: reopen,
+        },
+        paletteAction('pin', t('Pin or Unpin Tab')),
         paletteAction('another', t('Duplicate Tab')),
-        paletteAction('splitRight', t('Split right'), ['alt+\\']),
-        paletteAction('splitDown', t('Split down'), ['alt+-']),
-        paletteAction('moveToNextGroup', t('Move to the next group'), ['alt+m']),
+        paletteAction('splitRight', t('Split Tab Right'), ['alt+\\']),
+        paletteAction('splitDown', t('Split Tab Down'), ['alt+-']),
+        paletteAction('moveToNextGroup', t('Move Tab to Next Group'), ['alt+m']),
         {
             id: 'tab.focusNextGroup',
-            label: t('Focus the next group'),
+            label: t('Focus Next Tab Group'),
             category,
             keys: ['alt+g'],
             when: () => {
@@ -303,7 +341,7 @@ export function tabsModel(options: {
         },
         {
             id: 'tab.collapseGroup',
-            label: t('Collapse group'),
+            label: t('Collapse Tab Group'),
             category,
             keys: ['alt+c'],
             when: () => focusedInLayout() !== null,
@@ -314,7 +352,7 @@ export function tabsModel(options: {
         },
         {
             id: 'tab.restoreGroups',
-            label: t('Restore collapsed groups'),
+            label: t('Restore Collapsed Tab Groups'),
             category,
             keys: ['alt+shift+c'],
             when: () => collapsedGroups().length > 0,
@@ -324,7 +362,7 @@ export function tabsModel(options: {
         },
         {
             id: 'tab.closeGroup',
-            label: t('Close group'),
+            label: t('Close Tab Group'),
             category,
             when: () => focusedInLayout() !== null,
             run: () => {
@@ -334,7 +372,7 @@ export function tabsModel(options: {
         },
         {
             id: 'tab.renameLayout',
-            label: t('Rename layout'),
+            label: t('Rename Layout'),
             category,
             when: () => {
                 const list = view();
@@ -346,10 +384,10 @@ export function tabsModel(options: {
                 if (layout) rename(layout);
             },
         },
-        paletteAction('close', t('Close tab')),
-        paletteAction('closeOthers', t('Close other tabs')),
-        paletteAction('closeRight', t('Close tabs to the right')),
-        paletteAction('closeAll', t('Close all tabs')),
+        paletteAction('close', t('Close Tab')),
+        paletteAction('closeOthers', t('Close Other Tabs')),
+        paletteAction('closeRight', t('Close Tabs to the Right')),
+        paletteAction('closeAll', t('Close All Tabs')),
     ];
     return {
         view,
@@ -366,7 +404,7 @@ export function tabsModel(options: {
         newLayout,
         move,
         collapse,
-        actionsOf,
+        openMenu,
         commands,
         pageCommands,
         openPage,

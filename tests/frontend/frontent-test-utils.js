@@ -739,7 +739,7 @@ export const newTabButton = page => page.locator('#tab_strip .layout-group > [da
  */
 export async function fromTabMenu(page, tab, name) {
     await tab.dispatchEvent('contextmenu', { button: 2 });
-    await page.locator('[data-kit=popover]').getByRole('button', { name, exact: true }).click();
+    await page.getByRole('menuitem', { name, exact: true }).click();
 }
 
 /**

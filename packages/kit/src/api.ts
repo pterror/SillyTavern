@@ -532,6 +532,15 @@ export type DeckProps = { shown: string | null; views: readonly string[]; view: 
  * pinned. `tentative`: a tab the next plain open replaces (a preview tab), drawn in italics. `empty`: its view holds
  * nothing yet, drawn dimmed.
  */
+/** Where a menu opens: by the edges of what it is for, or of the point pressed. */
+export type MenuPlace = {
+    readonly getBoundingClientRect: () => {
+        readonly left: number;
+        readonly top: number;
+        readonly right: number;
+        readonly bottom: number;
+    };
+};
 export type TabItem = {
     readonly id: string;
     readonly label: Text;
@@ -549,8 +558,8 @@ export type TabItem = {
  *
  * `onClose`: given, tabs close by Delete, by their close control and by the middle button, the app removing them.
  * `onReorder`: given, tabs move by Ctrl+Shift with Page Up, Page Down, Home or End, and by a drag, held until its
- * promise settles. `actions`: a tab's menu, opened by a right press, Shift+F10 or the context-menu key. `onKeep`: a
- * double press on a tab. `end`: drawn after the tabs (a "New tab" button). With the user's icons-only setting
+ * promise settles. `onMenu`: opens a tab's menu, `at` where a right press was, or at the tab for Shift+F10 or the
+ * context-menu key. `onKeep`: a double press on a tab. `end`: drawn after the tabs (a "New tab" button). With the user's icons-only setting
  * (`Kit.iconsOnly`) each tab shows its icon or picture alone, its label as its tooltip. `focused`: the tabs input goes
  * to among several (a window's groups); the chosen tab is drawn as the window's current one.
  */
@@ -564,7 +573,7 @@ export type TabsProps = {
     manual?: boolean | undefined;
     onClose?: ((id: string) => PromiseLike<unknown> | void) | undefined;
     onReorder?: ((id: string, placement: Placement) => PromiseLike<unknown> | void) | undefined;
-    actions?: ((id: string) => readonly MenuAction[]) | undefined;
+    onMenu?: ((id: string, at: MenuPlace) => void) | undefined;
     onKeep?: ((id: string) => void) | undefined;
     end?: Child;
     focused?: boolean | undefined;

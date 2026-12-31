@@ -73,6 +73,9 @@ export type Started = { home: string; chat: string | null };
 // Name of the layout tab a new window starts with; stored, so not translated.
 const FIRST_LAYOUT = 'Layout';
 
+// How many closed tabs a window keeps for `tabs.reopen`.
+const REOPENABLE = 10;
+
 const newId = (): string => crypto.randomUUID();
 
 const emptyTab = (): ContentTab => ({ id: newId(), kind: 'new' });
@@ -168,22 +171,25 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
         return window;
     };
 
+    // The tab with a session of its own that is where the tab's is. A chat tab whose session has no history to fork gets
+    // a new session.
+    const copyOf = async <T extends ContentTab>(user: User, tab: T): Promise<T> => {
+        if (tab.kind === 'new') return { ...tab };
+        const forked = tab.kind === 'chat' ? await forkTab(user, tab.session) : null;
+        const session = forked ?? ports.newSession();
+        if (forked === null) await ports.copyTabStatements(user, tab.session, session);
+        await ports.copyTabState(user, tab.session, session);
+        return { ...tab, session };
+    };
+
     const duplicate = async (user: User, fromHome: string, from: Stored): Promise<{ home: string; window: Stored }> => {
         const home = ports.newSession();
         await ports.copyTabStatements(user, fromHome, home);
         await ports.copyTabState(user, fromHome, home);
-        // A chat tab whose session has no history to fork gets a new session.
-        const copyOf = async (tab: ContentTab): Promise<ContentTab> => {
-            if (tab.kind === 'new') return { ...tab };
-            const forked = tab.kind === 'chat' ? await forkTab(user, tab.session) : null;
-            const session = forked ?? ports.newSession();
-            if (forked === null) await ports.copyTabStatements(user, tab.session, session);
-            await ports.copyTabState(user, tab.session, session);
-            return { ...tab, session };
-        };
         const window: Stored = structuredClone(from);
+        delete window.reopen;
         for (const { tab, group } of located(window))
-            if (isContent(tab)) group.tabs[group.tabs.indexOf(tab)] = await copyOf(tab);
+            if (isContent(tab)) group.tabs[group.tabs.indexOf(tab)] = await copyOf(user, tab);
         const has = (id: string | null) => findTab(window, id) !== null;
         for (const tab of contentTabs(window)) if (tab.kind === 'page' && !has(tab.target)) tab.target = null;
         if (!has(window.lastChat)) window.lastChat = null;
@@ -247,16 +253,32 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
         if (!(await ports.named(user, session))) await ports.deleteSession(user, session);
     };
 
+    // Drops the session of a tab that is gone, unless the window keeps it for a new tab of its page or for reopening.
+    const release = async (user: User, window: Stored, session: string) => {
+        if (Object.values(window.closed).includes(session)) return;
+        if (window.reopen?.some(({ tab }) => tab.session === session) === true) return;
+        await dropSession(user, session);
+    };
+
     // Cleanup for a content tab removed from the window: page tabs targeting it fall back to the last chat tab. A page
-    // tab's session becomes its page's `closed` one, unless `keep` is false, and the one it replaces is deleted; other
-    // sessions are deleted. Only unnamed sessions are deleted.
+    // tab's session becomes its page's `closed` one, unless `keep` is false, and the one it replaces is released; other
+    // sessions are released. Only unnamed sessions are deleted.
     const forget = async (user: User, window: Stored, tab: ContentTab, keep = true) => {
         for (const each of contentTabs(window)) if (each.kind === 'page' && each.target === tab.id) each.target = null;
         if (tab.kind === 'new') return;
-        if (tab.kind !== 'page' || !keep) return dropSession(user, tab.session);
+        if (tab.kind !== 'page' || !keep) return release(user, window, tab.session);
         const before = window.closed[tab.page];
         window.closed[tab.page] = tab.session;
-        if (before !== undefined && before !== tab.session) await dropSession(user, before);
+        if (before !== undefined && before !== tab.session) await release(user, window, before);
+    };
+
+    // Keeps a tab about to close for `tabs.reopen`; one that shows nothing isn't kept.
+    const keepClosed = async (user: User, window: Stored, tab: SessionTab) => {
+        const at = findTab(window, tab.id)!;
+        if (tab.kind === 'chat' && (await ports.historyOf(user, tab.session)) === null) return;
+        const kept = [...(window.reopen ?? []), { tab, group: at.group.id, index: at.group.tabs.indexOf(at.tab) }];
+        window.reopen = kept.slice(-REOPENABLE);
+        for (const { tab: dropped } of kept.slice(0, -REOPENABLE)) await release(user, window, dropped.session);
     };
 
     // Closing a layout tab closes every tab in it first. `keep`: as `forget`'s.
@@ -265,6 +287,7 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
         if (isLayout(found?.tab))
             for (const group of groupsOf(found.tab.grid))
                 for (const tab of [...group.tabs]) await close(user, window, tab.id, keep);
+        else if (keep && found && isSessionTab(found.tab)) await keepClosed(user, window, found.tab);
         const removed = remove(window, id);
         if (removed && isContent(removed.tab)) await forget(user, window, removed.tab, keep);
     };
@@ -289,7 +312,10 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
             await forget(user, window, replaced);
         } else {
             place(group, tab, from);
-            if (replaced) await close(user, window, replaced.id);
+            if (replaced) {
+                remove(window, replaced.id);
+                await forget(user, window, replaced);
+            }
         }
         if (tab.pinned !== true) tab.preview = true;
     };
@@ -358,18 +384,21 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
                 session: null,
                 title: null,
                 subject: null,
+                subjectKey: null,
                 page: null,
                 actsOn: null,
                 target: null,
                 preview: false,
                 layout: { name: tab.name, grid: gridView(tab.grid) },
             });
-        const subject = await subjectOf(user, tab);
+        const read = await subjectOf(user, tab);
+        const subject = read === 'gone' ? null : read;
         return entity(`tabs.tab:${tab.kind === 'new' ? `new:${tab.id}` : tab.session}`, {
             ...common,
             session: tab.kind === 'new' ? null : tab.session,
             title: isChat(tab) ? await ports.chatOf(user, tab.session) : null,
-            subject: subject === null || subject === 'gone' || subject.name === '' ? null : subject.name,
+            subject: subject === null || subject.name === '' ? null : subject.name,
+            subjectKey: subject?.key ?? null,
             page: tab.kind === 'page' ? tab.page : null,
             actsOn: actsOnOf(window, tab, tab.kind === 'page' ? pageSpecs.get(tab.page) : undefined)?.id ?? null,
             target: tab.kind === 'page' ? tab.target : null,
@@ -390,6 +419,7 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
             focus: focusedOf(window).group.id,
             active: activeOf(window)?.id ?? null,
             lastChat: lastChatOf(window)?.id ?? null,
+            canReopen: (window.reopen?.length ?? 0) > 0,
         };
     };
 
@@ -452,6 +482,8 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
             'tabs.openPage': 'steps',
             'tabs.close': 'steps',
             'tabs.closeMany': 'steps',
+            'tabs.reopen': 'steps',
+            'tabs.duplicate': 'steps',
             'tabs.closeGroup': 'steps',
         },
         views: { [VIEW]: readList },
@@ -572,6 +604,38 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
                 change(user, session, async (window) => {
                     if (!findTab(window, id)) return NO_TAB;
                     await close(user, window, id);
+                    return null;
+                }),
+            'tabs.reopen': ({ user, session }) =>
+                change(user, session, async (window) => {
+                    for (let last = window.reopen?.pop(); last !== undefined; last = window.reopen?.pop()) {
+                        const { tab, group: groupId, index } = last;
+                        const isThere = isChat(tab)
+                            ? (await ports.chatOf(user, tab.session)) !== null
+                            : (await subjectOf(user, tab)) !== 'gone';
+                        if (!isThere) {
+                            await release(user, window, tab.session);
+                            continue;
+                        }
+                        if (tab.kind === 'page' && window.closed[tab.page] === tab.session)
+                            delete window.closed[tab.page];
+                        const group = findGroup(window, groupId)?.group ?? focusedOf(window).group;
+                        delete tab.preview;
+                        group.tabs.splice(Math.min(index, group.tabs.length), 0, tab);
+                        activate(window, tab.id);
+                        return null;
+                    }
+                    return null;
+                }),
+            'tabs.duplicate': ({ user, session }, { id }) =>
+                change(user, session, async (window) => {
+                    const at = findTab(window, id);
+                    if (!at || !isContent(at.tab)) return NO_TAB;
+                    const copy = { ...(await copyOf(user, at.tab)), id: newId() };
+                    delete copy.pinned;
+                    if (isSessionTab(copy)) delete copy.preview;
+                    at.group.tabs.splice(at.group.tabs.indexOf(at.tab) + 1, 0, copy);
+                    activate(window, copy.id);
                     return null;
                 }),
             'tabs.closeMany': ({ user, session }, which) =>
@@ -740,7 +804,7 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
                     let closed = false;
                     for (const tab of contentTabs(window)) {
                         if (!isChat(tab) || !deleted.has(await ports.historyOf(user, tab.session))) continue;
-                        await close(user, window, tab.id);
+                        await close(user, window, tab.id, false);
                         closed = true;
                     }
                     if (closed) await write(user, home, window);

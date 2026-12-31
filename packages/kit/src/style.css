@@ -1598,7 +1598,7 @@
         flex-wrap: nowrap;
         gap: 2px;
         overflow-x: auto;
-        scrollbar-width: thin;
+        scrollbar-width: none;
         background: var(--st-surface);
     }
 
@@ -1608,16 +1608,38 @@
 
     [data-kit='tabs'][data-body] > [data-part='tabs'] > [role='tablist'] > [role='tab'] {
         flex: 0 1 auto;
-        min-inline-size: 3em;
-        max-inline-size: 14em;
+        inline-size: 14em;
+        min-inline-size: 6.5em;
+        container-type: inline-size;
         border-block-end: none;
         border-start-start-radius: var(--st-radius);
         border-start-end-radius: var(--st-radius);
         color: var(--st-muted);
     }
 
+    [data-kit='tabs'][data-body] > [data-part='tabs'] > [role='tablist'] [data-part='tab-label'] {
+        flex: 1 1 auto;
+    }
+
+    [data-kit='tabs'][data-body] > [data-part='tabs'] > [role='tablist'] [data-part='tab-label'] > [data-part='title'] {
+        flex: 1 1 auto;
+    }
+
+    /* A tab too narrow for its name and the control both keeps the name. */
+    @container (max-inline-size: 7.5em) {
+        [data-kit='tabs'][data-body]
+            > [data-part='tabs']
+            > [role='tablist']
+            > [role='tab']:not([aria-selected='true'])
+            [data-part='close'] {
+            display: none;
+        }
+    }
+
     [data-kit='tabs'][data-body][data-icons-only] > [data-part='tabs'] > [role='tablist'] > [role='tab'] {
+        inline-size: auto;
         min-inline-size: 0;
+        container-type: normal;
     }
 
     [data-kit='tabs'][data-body] > [data-part='tabs'] > [role='tablist'] > [role='tab'][aria-selected='true'] {
@@ -1643,12 +1665,6 @@
         flex-direction: column;
         flex: 1 1 auto;
         min-block-size: 0;
-    }
-
-    [data-kit='tabs'] [data-part='tab-actions'] {
-        display: flex;
-        flex-direction: column;
-        align-items: stretch;
     }
 
     [data-kit='deck-view'][hidden] {

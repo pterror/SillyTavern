@@ -1,7 +1,7 @@
 import { createEffect, getOwner, runWithOwner } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { Avatar, Button, Tabs } from '@st/kit';
-import type { MenuAction, Placement, TabItem, View } from '@st/kit';
+import type { Placement, TabItem, View } from '@st/kit';
 import { slotOf, toElement, viewOf } from '@st/kit/host';
 import { chatName } from '@st/protocol';
 import { text } from '@st/protocol/text';
@@ -64,12 +64,6 @@ export function TabStrip(props: {
         pinned: tab.pinned,
         tentative: tab.preview,
     });
-    const actions = (id: string): readonly MenuAction[] => {
-        const tab = tabOf(id);
-        return tab === undefined
-            ? []
-            : props.model.actionsOf(tab).map(({ label, run }) => ({ label: worded(label), onPress: run }));
-    };
     // `tabs.move`'s index is among the group's other tabs.
     const reorder = (id: string, placement: Placement) => {
         const tab = tabOf(id);
@@ -111,7 +105,10 @@ export function TabStrip(props: {
             onClose: on((tab) => props.model.close(tab)),
             onKeep: on((tab) => props.model.keep(tab)),
             onReorder: reorder,
-            actions,
+            onMenu: (id, at) => {
+                const tab = tabOf(id);
+                if (tab !== undefined) props.model.openMenu(tab, at);
+            },
             end: [
                 viewOf(Button, {
                     label: worded(props.model.t('New tab')),

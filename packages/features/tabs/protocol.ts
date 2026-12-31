@@ -13,7 +13,7 @@ export type Status = 'idle';
 
 // `session`: null for an empty tab and a layout tab. `title`: the chat a chat tab shows, at the point it is at; null if it
 // shows none, and for other tabs. `page`: page id, as its feature defines it. `subject`: name of what a page edits; null
-// for non-page tabs and pages that edit nothing. `actsOn`: for a page acting on a chat, the user-picked `target`, else
+// for non-page tabs and pages that edit nothing. `subjectKey`: its key (`Subject`), if it has one. `actsOn`: for a page acting on a chat, the user-picked `target`, else
 // the last active chat tab; null otherwise. `pinned`: survives
 // `tabs.closeMany`; doesn't change position or rendering. `preview`: the group's preview tab, replaced by the next
 // plain open. `group`: id of the group whose strip holds it. `layout`: layout tabs only.
@@ -23,6 +23,7 @@ export type Tab = {
     session: string | null;
     title: Chat | null;
     subject: string | null;
+    subjectKey: string | null;
     status: Status;
     page: string | null;
     actsOn: string | null;
@@ -50,8 +51,15 @@ export type GridView = {
 
 // `tabs`: every tab, root's first, then each layout tab's groups' in strip order. `root`: the window's top strip.
 // `focus`: the focused group: in the shown layout tab if root's active tab is one, else root. `active`: the focused
-// group's active tab, or null. `lastChat`: last active chat tab.
-export type ListView = { tabs: Tab[]; root: GroupView; focus: string; active: string | null; lastChat: string | null };
+// group's active tab, or null. `lastChat`: last active chat tab. `canReopen`: whether `tabs.reopen` has a tab to reopen.
+export type ListView = {
+    tabs: Tab[];
+    root: GroupView;
+    focus: string;
+    active: string | null;
+    lastChat: string | null;
+    canReopen: boolean;
+};
 
 // Outcome of `tabs.openPage`: the page tab's session, which the page's own actions run in.
 export type OpenedPage = { session: string };
@@ -105,6 +113,10 @@ export const actions = {
     'tabs.target': v.object({ id, target: v.nullable(id) }),
     // Closing a layout tab closes the tabs in it.
     'tabs.close': v.object({ id }),
+    // Opens the tab closed last where it was, as it was; again, the one closed before it.
+    'tabs.reopen': v.object({}),
+    // Opens another tab beside it at the same place, with the same settings.
+    'tabs.duplicate': v.object({ id }),
     // `others`/`right`: closes the tabs of `of`'s group other than `of`, or those right of it. `all`: closes every tab
     // of `group` (default: the focused group). Pinned tabs stay.
     'tabs.closeMany': v.union([
