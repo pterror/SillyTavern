@@ -1,5 +1,5 @@
 import { getVersion, delay, Cache } from '../util.js';
-import { promptFailure } from '../damaged.js';
+import { promptFailureBody } from '../damaged.js';
 import { connectionSecret } from './secrets.js';
 import { buildRawActionKoboldRequest } from './backends/kobold.js';
 import { persistAssistantReply } from '../assistant-reply-persist.js';
@@ -8,7 +8,7 @@ import { generationIdFor, onGenerationStop, withGenerationStop } from '../genera
 import { chosenSecretFor, settingsContextOf } from '../settings-reads.js';
 import { connectionFor } from '../connection.js';
 import { read } from '../../packages/features/settings/setting.js';
-import { CONNECTION_HORDE_MODELS, CONNECTION_HORDE_TRUSTED_WORKERS_ONLY } from '../settings-model/settings.js';
+import { CONNECTION_HORDE_MODELS, CONNECTION_HORDE_TRUSTED_WORKERS_ONLY, MAX_CONTEXT } from '../settings-model/settings.js';
 import {
     createGenerationRecord,
     createResumableWriter,
@@ -336,7 +336,7 @@ export const generateHorde = withGenerationStop(async (request, response) => {
             built = await buildRawActionKoboldRequest(directories, { ...turn.prompt, macroExtras: { isHorde: true, ...textCompletionQuietInput(turn.quiet) } });
         } catch (error) {
             console.error('Failed to build raw-action Horde request:', error);
-            return response.status(400).send({ error: true, message: await promptFailure(directories, error) });
+            return response.status(400).send(await promptFailureBody(directories, error, MAX_CONTEXT.name));
         }
         warnings.push(...built.warnings);
         rawActionPersist = await pendingReplyOf(request, response, turn, built, { mainApi: 'koboldhorde' }, warnings);

@@ -11,7 +11,8 @@ import {
     OPENAI_KEYS,
 } from '../../constants.js';
 import { forEachBodyText, forwardFetchResponse, trimV1, getConfigValue, pickKeys } from '../../util.js';
-import { promptFailure } from '../../damaged.js';
+import { promptFailureBody } from '../../damaged.js';
+import { MAX_CONTEXT } from '../../settings-model/settings.js';
 import { setAdditionalHeaders, setAdditionalHeadersByType } from '../../additional-headers.js';
 import { createHash } from 'node:crypto';
 import { pipeLlamaCppCompactStream, createBackpressureWriter, createGenerationRecord, createResumableWriter, detachFromResponse, encodeContent, encodeReplyFrame, encodeIndexFrame, encodeReasoningFrame, encodeProbabilitiesFrame, encodeControlFrame, writeStoredMessagesFrame } from './llamacpp-compact-stream.js';
@@ -544,7 +545,7 @@ export const generateTextCompletion = withGenerationStop(async function (request
                 built = await buildRawActionTextCompletionRequest(directories, { ...turn.prompt, quiet: turn.quiet });
             } catch (error) {
                 console.error('Failed to build raw-action text completion request:', error);
-                return response.status(400).send({ error: true, message: await promptFailure(directories, error) });
+                return response.status(400).send(await promptFailureBody(directories, error, MAX_CONTEXT.name));
             }
             warnings.push(...built.warnings);
             tokenCountRows = built.tokenCountRows;

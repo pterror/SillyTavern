@@ -1,4 +1,5 @@
 import { DamagedItem } from '../engine/damaged.js';
+import { PromptOverBudgetError } from './prompt/model.js';
 import { ENTRY_TITLE_FIELD, FIELD, TYPE } from './library-codes.js';
 
 /**
@@ -133,7 +134,23 @@ export async function damageMessage(directories, error, outcome = 'It wasn\'t ch
  * @returns {Promise<string>}
  */
 export async function promptFailure(directories, error, otherwise = 'Could not resolve this generation request') {
+    if (error instanceof PromptOverBudgetError) return `The prompt needs at least ${error.kept} tokens, but only ${error.budget} fit.`;
     return await damageMessage(directories, error, 'The prompt wasn\'t sent.') ?? error?.message ?? otherwise;
+}
+
+/**
+ * The answer to a request for a reply whose prompt couldn't be built.
+ * @param {import('./users.js').UserDirectoryList} directories
+ * @param {any} error
+ * @param {string} contextSetting name of the setting with the context size
+ */
+export async function promptFailureBody(directories, error, contextSetting) {
+    return {
+        error: { message: await promptFailure(directories, error) },
+        ...(error instanceof PromptOverBudgetError
+            ? { over_budget: { needed: error.kept, fits: error.budget, parts: error.sections, setting: contextSetting } }
+            : {}),
+    };
 }
 
 /**

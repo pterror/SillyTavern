@@ -1,6 +1,7 @@
 import { connectionSecret } from './secrets.js';
 import { chosenSecretFor, readSettingsFor, settingsContextOf } from '../settings-reads.js';
-import { promptFailure } from '../damaged.js';
+import { promptFailureBody } from '../damaged.js';
+import { MAX_CONTEXT } from '../settings-model/settings.js';
 import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../tokenizer-resolve.js';
 import { createStoredCounter, writeBack } from '../token-count-store.js';
 import { tokenizers } from '../tokenizer-ids.js';
@@ -284,7 +285,7 @@ export const generateNovel = withGenerationStop(async function (req, res) {
             built = await buildRawActionNovelRequest(directories, { ...turn.prompt, quiet: turn.quiet });
         } catch (error) {
             console.error('Failed to build raw-action NovelAI request:', error);
-            return res.status(400).send({ error: true, message: await promptFailure(directories, error) });
+            return res.status(400).send(await promptFailureBody(directories, error, MAX_CONTEXT.name));
         }
         warnings.push(...built.warnings);
         tokenCountRows = built.tokenCountRows;

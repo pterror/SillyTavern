@@ -170,6 +170,8 @@ export class Round extends EventEmitter {
         this.isKept = false;
         /** Why nobody replies, where that needs an explanation. @type {string | null} */
         this.nobody = null;
+        /** Set where `error` is why a prompt was never sent. @type {import('@st/replies/protocol').Unsent | null} */
+        this.unsent = null;
         /** @type {ReturnType<typeof setTimeout> | undefined} */
         this.telling = undefined;
         /** @type {{ swipe: { minimum: number, blocked: string[], threshold: number } | null, continueTo: { tokens: number, chatCompletions: boolean } | null }} */
@@ -288,6 +290,7 @@ export class Round extends EventEmitter {
         } finally {
             closeGenerationStop(this.current.entry);
             this.error = this.#errorOf(this.current);
+            this.unsent = this.#unsentOf(this.current);
             if (this.error !== null) await this.#keepFailed(this.current, this.error);
             this.over = true;
             this.emit('turn');
@@ -356,6 +359,19 @@ export class Round extends EventEmitter {
             rounds.delete(this.id);
             for (const { entry } of this.turns) rounds.delete(entry.id);
         }, KEPT_MS).unref();
+    }
+
+    /**
+     * @param {Turn} turn the round's last
+     * @returns {import('@st/replies/protocol').Unsent | null}
+     */
+    #unsentOf({ response, entry, answer }) {
+        if (this.error === null || answer.isAsked || entry.unsaved || this.isLost || this.nobody !== null) return null;
+        try {
+            return { overBudget: JSON.parse(Buffer.concat(response.chunks).toString()).over_budget ?? null };
+        } catch {
+            return { overBudget: null };
+        }
     }
 
     /**

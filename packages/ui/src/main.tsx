@@ -46,8 +46,16 @@ import { PAGE as BACKGROUNDS_PAGE } from '@st/backgrounds/protocol';
 import { WorldInfoSettings } from '@st/settings/world-info';
 import { LevelSettings, NamedSetting, PageLevels, SettingsPage } from '@st/settings/page';
 import type { Sought } from '@st/settings/page';
-import { LIVE_VIEW, PAGE_TAGS, TAGS, VIEW as SETTINGS_VIEW, pageIdOf, placeOfPage } from '@st/settings/protocol';
-import type { ConnectionStatus, LiveView, SettingsView } from '@st/settings/protocol';
+import {
+    LIVE_VIEW,
+    PAGE_TAGS,
+    SETTINGS,
+    TAGS,
+    VIEW as SETTINGS_VIEW,
+    pageIdOf,
+    placeOfPage,
+} from '@st/settings/protocol';
+import type { ConnectionStatus, LiveView, PageTag, SettingsView } from '@st/settings/protocol';
 import { appliedSettings } from '@st/settings/applied';
 import type { Applied } from '@st/settings/applied';
 import type { AppliedName, AppliedSettings } from '@st/settings/applied';
@@ -257,6 +265,11 @@ export function start({ session, device, notices, translation, placeNotices }: C
     });
     const focusActions = createFocusActions(commands, t);
     const [soughtSetting, setSoughtSetting] = createSignal<(Sought & { session: string }) | null>(null);
+    const openSetting = (page: string, setting: string) =>
+        void tabs.openPageFromShown(page).then((opened) => {
+            if ('error' in opened) notices.failed(opened.error);
+            else setSoughtSetting({ session: opened.session, setting });
+        });
     const surfaces = commandSurfaces({
         commands,
         focusActions,
@@ -266,11 +279,9 @@ export function start({ session, device, notices, translation, placeNotices }: C
             editorOf,
             t,
             words,
-            open: (page, setting) =>
-                void tabs.openPageFromShown(page).then((opened) => {
-                    if ('error' in opened) notices.failed(opened.error);
-                    else setSoughtSetting({ session: opened.session, setting });
-                }),
+            open: (page, setting) => {
+                openSetting(page, setting);
+            },
         }),
     });
     const ui: Ui = { client, commands, focusActions, notices, t };
@@ -774,6 +785,9 @@ export function start({ session, device, notices, translation, placeNotices }: C
             mediaAllowed: mediaShowing.mediaAllowed,
             swipes: { old: swipesPorts, seen: seenSwipes },
             unconfirmed,
+            openSetting: (setting) => {
+                openSetting(pageIdOf(SETTINGS[setting]!.tags![0] as PageTag), setting);
+            },
             isTabOpen: (tab) => tabs.view()?.tabs.some((each) => each.id === tab) === true,
         });
         return toElement(viewOf(Chat, { ports, attach: drawnChats.attach(id), nowhere: () => launcher(() => id) }));

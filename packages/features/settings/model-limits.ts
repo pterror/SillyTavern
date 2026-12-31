@@ -312,7 +312,17 @@ export function limitsFor(
                 TEMPERATURE.openai,
             );
         case 'custom':
-            return limits(UNLOCKED_CONTEXT, TEMPERATURE.openai);
+            // OpenRouter-like servers list the first, vLLM the second, llama.cpp the third.
+            return limits(
+                context(
+                    () =>
+                        listed(models, model, field('context_length')) ??
+                        listed(models, model, field('max_model_len')) ??
+                        listed(models, model, (record) => (record['meta'] as { n_ctx?: unknown } | undefined)?.n_ctx) ??
+                        MAX['128k'],
+                ),
+                TEMPERATURE.openai,
+            );
         case 'chutes':
             return limits(
                 context(() => listed(models, model, field('context_length')) ?? MAX['8k']),

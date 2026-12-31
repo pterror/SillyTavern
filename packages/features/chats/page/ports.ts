@@ -22,8 +22,19 @@ export type RunningReply = {
     readonly text: Data | null;
     readonly reasoning: Data;
     readonly error: Data | null;
+    /** Null unless `error` is why nothing was sent to the model. */
+    readonly unsent: { readonly overBudget: OverBudget | null } | null;
     /** The reply was written but couldn't be stored; `error` says why. */
     readonly unsaved: boolean;
+};
+
+/** A prompt too large to send: what never leaves it needs `needed` tokens, and `fits` are free. */
+export type OverBudget = {
+    readonly needed: number;
+    readonly fits: number;
+    /** The largest first. */
+    readonly parts: readonly { readonly id: string; readonly tokens: number }[];
+    readonly setting: string;
 };
 
 /** A request for a reply that gave none. */
@@ -121,6 +132,10 @@ export type Deleted = { readonly binned: unknown; readonly cut: unknown };
 
 /** What the chat page gets from the composition root: other features, and what app code may not reach. */
 export type ChatPorts = {
+    /** What a part of a prompt (`OverBudget`) is called; null for one without a name. */
+    readonly promptPart: (id: string) => Text | null;
+    /** Goes to a setting on its page. */
+    readonly openSetting: (setting: string) => void;
     /** The replies of the chat a tab is in. */
     readonly replies: (client: AppClient) => Replies;
     /** Undoes a `messages.delete` in the history, given its outcome. */

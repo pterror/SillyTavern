@@ -1,5 +1,13 @@
 import { expect, test } from 'vite-plus/test';
-import { NO_CONNECTION, UNLOCKED_CONTEXT, contextCapOf, limitRecord, limitsFor, serverContextOf, withinAllowed } from './model-limits.ts';
+import {
+    NO_CONNECTION,
+    UNLOCKED_CONTEXT,
+    contextCapOf,
+    limitRecord,
+    limitsFor,
+    serverContextOf,
+    withinAllowed,
+} from './model-limits.ts';
 
 test('derives context from the model name without a source list', () => {
     expect(limitsFor('openai', 'gpt-4.1-mini', false).context).toBe(1_000_000);
@@ -28,7 +36,9 @@ test("prefers the source's model list over name rules", () => {
 
 test('uses the unlocked maximum when unlocked', () => {
     expect(limitsFor('openai', 'gpt-4', true).context).toBe(UNLOCKED_CONTEXT);
-    expect(limitsFor('custom', 'anything', false).context).toBe(UNLOCKED_CONTEXT);
+    expect(limitsFor('custom', 'anything', false).context).toBe(128_000);
+    expect(limitsFor('custom', 'vllm', false, [{ id: 'vllm', max_model_len: 40960 }]).context).toBe(40960);
+    expect(limitsFor('custom', 'anything', true).context).toBe(UNLOCKED_CONTEXT);
 });
 
 test('limits penalties by source', () => {
@@ -109,7 +119,7 @@ test('reads a context-limited value as the locked limit until unlocked', () => {
     expect(vllm['text/top_k'], 'a backend taking -1 for off keeps it').toBe(-1);
 });
 
-test("with context_size_derived, max_context is the context size a llama.cpp or KoboldCpp server reported", () => {
+test('with context_size_derived, max_context is the context size a llama.cpp or KoboldCpp server reported', () => {
     const llamacpp = { ...NO_CONNECTION, api: 'textgenerationwebui', textType: 'llamacpp', model: 'q' };
     const models = (source: string) => (source === 'llamacpp' ? [{ id: 'q', max_context_length: 32768 }] : []);
     const values = { max_context: 4096, context_size_derived: true };
@@ -126,6 +136,9 @@ test("NovelAI's limit for the subscription tier bounds max_context", () => {
     expect(contextCapOf(models, novel)).toBe(4096);
     expect(withinAllowed({ max_context: 8192 }, models, novel)['max_context']).toBe(4096);
     expect(withinAllowed({ max_context: 2048 }, models, novel)['max_context']).toBe(2048);
-    expect(contextCapOf(() => [], novel), 'no tier reported').toBeNull();
+    expect(
+        contextCapOf(() => [], novel),
+        'no tier reported',
+    ).toBeNull();
     expect(contextCapOf(models, { ...novel, api: 'openai' })).toBeNull();
 });

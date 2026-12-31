@@ -1,5 +1,6 @@
 import { delay } from '../../util.js';
-import { promptFailure } from '../../damaged.js';
+import { promptFailureBody } from '../../damaged.js';
+import { MAX_CONTEXT } from '../../settings-model/settings.js';
 import { getOverrideHeaders } from '../../additional-headers.js';
 import { connectionFor, koboldApiOf } from '../../connection.js';
 import { resolveTokenizer, createTokenizerOutcome, sendTokenizerWarnings, describeTokenizer, tokenizerIdentity } from '../../tokenizer-resolve.js';
@@ -145,7 +146,7 @@ export const generateKobold = withGenerationStop(async function (request, respon
             built = await buildRawActionKoboldRequest(directories, { ...turn.prompt, macroExtras: textCompletionQuietInput(turn.quiet) });
         } catch (error) {
             console.error('Failed to build raw-action Kobold request:', error);
-            return response_generate.status(400).send({ error: true, message: await promptFailure(directories, error) });
+            return response_generate.status(400).send(await promptFailureBody(directories, error, MAX_CONTEXT.name));
         }
         warnings.push(...built.warnings);
         tokenCountRows = built.tokenCountRows;

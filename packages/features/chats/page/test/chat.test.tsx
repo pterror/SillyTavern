@@ -127,6 +127,8 @@ function mount(
         lorebooks: () => [],
         mediaAllowed: () => false,
         editCharacter: async (character) => void did.push(['editCharacter', character]),
+        promptPart: () => null,
+        openSetting: () => {},
         settingLabel: (setting) => (setting === 'temp' ? text`Temperature` : null),
         undoDelete: (_client, history, deleted) => answer('undoDelete', { history, deleted }),
         brought: () => null as never,
@@ -196,6 +198,7 @@ const running = (more: Partial<RunningReply>): RunningReply => ({
     text: data('A new'),
     reasoning: data(''),
     error: null,
+    unsent: null,
     unsaved: false,
     ...more,
 });

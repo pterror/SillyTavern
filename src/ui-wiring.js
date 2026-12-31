@@ -491,6 +491,7 @@ const repliesPorts = {
                     reasoning: /** @type {any} */ (written?.extra.reasoning ?? ''),
                     error: /** @type {any} */ (round.error),
                     unsaved: round.isUnsaved,
+                    unsent: round.unsent,
                     id: round.id,
                     session: round.session,
                     asked: round.turns[0].entry.id,

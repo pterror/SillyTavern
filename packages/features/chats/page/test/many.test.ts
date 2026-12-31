@@ -37,6 +37,7 @@ const reply = (text: string): RunningReply => ({
     text: data(text),
     reasoning: data(''),
     error: null,
+    unsent: null,
     unsaved: false,
 });
 

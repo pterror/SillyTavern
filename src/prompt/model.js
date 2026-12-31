@@ -426,10 +426,11 @@ export function childrenOf(node) {
 
 /**
  * @param {PlacedNode} root
- * @returns {{ sources: { priority: number, units: string[], trimmed: boolean }[], unitOf: Map<string, string> }}
+ * @returns {{ sources: { priority: number, units: string[], trimmed: boolean, inSteps: boolean }[], unitOf: Map<string, string> }} `units`: the
+ *   last to go first; `inSteps`: cut by `keptInSteps`
  */
 function budgetPlan(root) {
-    /** @type {{ priority: number, units: string[], trimmed: boolean, seq: number }[]} */
+    /** @type {{ priority: number, units: string[], trimmed: boolean, inSteps: boolean, seq: number }[]} */
     const sources = [];
 
     /** @type {Map<string, string>} */
@@ -457,7 +458,7 @@ function budgetPlan(root) {
         if (section.budget === 'trim') {
             const children = childrenOf(node).filter(c => c.budget === 'drop');
             const units = section.trimFrom === 'end' ? children.map(c => c.id) : children.map(c => c.id).reverse();
-            sources.push({ priority: section.priority ?? 0, units, trimmed: true, seq: seq++ });
+            sources.push({ priority: section.priority ?? 0, units, trimmed: true, inSteps: section.trimFrom !== 'end', seq: seq++ });
             for (const child of [...node.items, ...node.outlets.values(), ...node.deferred]) {
                 if (child === TEXT) continue;
                 visit(child, child.section.budget === 'drop' ? child.section.id : null);
@@ -465,7 +466,7 @@ function budgetPlan(root) {
             return;
         }
         if (section.budget === 'drop') {
-            sources.push({ priority: section.priority ?? 0, units: [section.id], trimmed: false, seq: seq++ });
+            sources.push({ priority: section.priority ?? 0, units: [section.id], trimmed: false, inSteps: false, seq: seq++ });
             return mark(node, section.id);
         }
         mark(node, null);
@@ -474,6 +475,32 @@ function budgetPlan(root) {
     visit(root, null);
     sources.sort((a, b) => a.priority - b.priority || a.seq - b.seq);
     return { sources, unitOf };
+}
+
+/**
+ * How many of a history's newest messages to keep when not all fit. Services reuse what they computed for a prompt as
+ * far as the next one starts the same, so the oldest message kept has to stay the same from one reply to the next: what
+ * goes is counted from the first message in steps of up to a quarter of the budget, not just what is over.
+ * @param {number[]} sizes in tokens, newest first; more than `room` together
+ * @param {number} room
+ * @param {number} budget
+ * @returns {number}
+ */
+function keptInSteps(sizes, room, budget) {
+    let step = budget / 4;
+    while (step > room / 2 && step > 1) step /= 2;
+    let left = sizes.reduce((sum, size) => sum + size, 0);
+    let toDrop = Math.ceil((left - room) / step) * step;
+    let kept = sizes.length;
+    while (kept > 0) {
+        const oldest = sizes[kept - 1];
+        // A long message that fits isn't dropped to complete a step.
+        if (left <= room && oldest > toDrop) break;
+        left -= oldest;
+        toDrop -= oldest;
+        kept--;
+    }
+    return kept;
 }
 
 /**
@@ -498,6 +525,13 @@ export async function fitBudget(root, { budget, render, measure }) {
     /** @type {Set<string>} */
     const excluded = new Set();
     for (const source of sources) {
+        const sizes = source.units.map(unit => units.get(unit) ?? 0);
+        if (source.inSteps && total + sizes.reduce((sum, size) => sum + size, 0) > budget) {
+            for (const unit of source.units.slice(keptInSteps(sizes, budget - total, budget))) excluded.add(unit);
+            // The room left is for the messages to come: anything else put there would have to go again for them.
+            total = budget;
+            continue;
+        }
         let stopped = false;
         for (const unit of source.units) {
             const tokens = units.get(unit) ?? 0;

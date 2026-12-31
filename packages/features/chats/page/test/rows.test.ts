@@ -30,6 +30,7 @@ const reply = (type: string, after: string | null, more: Partial<RunningReply> =
     text: data('so far'),
     reasoning: data(''),
     error: null,
+    unsent: null,
     unsaved: false,
     ...more,
 });

@@ -23,12 +23,21 @@ export type Failed = {
     };
 };
 
+/**
+ * Why a prompt was never sent. `overBudget`: what of it is never left out needs `needed` tokens, and `fits` are free;
+ * `parts`: the largest of it; `setting`: the one with the context size.
+ */
+export type Unsent = {
+    overBudget: { needed: number; fits: number; parts: { id: string; tokens: number }[]; setting: string } | null;
+};
+
 // Replies being generated one after another for the line the tab is on. `asked`: the generation id the page asked with;
 // no page has it if none asked. `after`: the message the current reply goes under (`type` `normal`) or in place of, null
 // for the start. `into`: the message it is stored as already, because something was said under it. `speaker` and `waiting`: ids of who speaks and of those who speak next, in order. `here`: whether this tab's session asked.
 // `text` and `reasoning`: all of the current reply so far, for a continuation with what it is added to; null before the
 // model wrote anything. `error`: why it ended without a reply, if that isn't in
 // `FAILED_VIEW`; it stays until dismissed or another is started.
+// `unsent`: null unless `error` is why nothing was sent to the model.
 // `unsaved`: the reply is written but couldn't be stored; that is tried again before another is started.
 export type RunningRound = {
     id: string;
@@ -43,6 +52,7 @@ export type RunningRound = {
     text: Data | null;
     reasoning: Data;
     error: Data | null;
+    unsent: Unsent | null;
     unsaved: boolean;
 };
 

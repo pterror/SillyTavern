@@ -343,7 +343,7 @@ async function run() {
             assert.equal(res.status, 400);
             assert.equal(res.headers.get('X-ST-Stream-Format'), null, 'validation failure: no stream');
             const data = await res.json();
-            assert.match(data.message, /Character not found/);
+            assert.match(data.error.message, /Character not found/);
         } finally {
             server.closeAllConnections?.();
             await new Promise(resolve => server.close(resolve));

@@ -14,6 +14,7 @@ import type { Data, Text } from '@st/protocol/text';
 import type { Upload } from '@st/protocol/upload';
 import { FAILED_VIEW, RUNNING_VIEW } from '@st/replies/protocol';
 import type { Failed, Itemization, RunningView } from '@st/replies/protocol';
+import { LAYOUT_PLACES, isPlace } from '@st/settings/prompt-layout';
 import { labelOfSetting } from '@st/settings/protocol';
 import { Swipes } from '@st/swipes/page';
 import type { OldPage as SwipesOldPage, SeenLists } from '@st/swipes/page';
@@ -135,6 +136,7 @@ export function chatPorts(options: {
     swipes: { old: Pick<SwipesOldPage, 'confirmRemove' | 'copy'>; seen: SeenLists };
     unconfirmed: ChatPorts['unconfirmed'];
     isTabOpen: ChatPorts['isTabOpen'];
+    openSetting: ChatPorts['openSetting'];
 }): ChatPorts {
     return {
         versions: (client, { message, by, cannotShow, show, remove, onClose }) =>
@@ -208,6 +210,11 @@ export function chatPorts(options: {
             if (failure !== null) throw said(failure);
         },
         settingLabel: labelOfSetting,
+        promptPart(id) {
+            const place = id.replace(/^place:/, '');
+            return isPlace(place) ? LAYOUT_PLACES[place] : null;
+        },
+        openSetting: options.openSetting,
         undoDelete: (client, history, { binned, cut }) => client.send('bin.undoMessages', { history, binned, cut }),
         brought: (client, of) =>
             viewOf(Brought, {

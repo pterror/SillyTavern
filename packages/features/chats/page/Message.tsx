@@ -28,6 +28,7 @@ import type { Message } from '../protocol.ts';
 import { Attachments } from './Attachments.tsx';
 import { Changes } from './Changes.tsx';
 import { Failures } from './Failures.tsx';
+import { NoReply } from './NoReply.tsx';
 import { TimeBadge } from './Timing.tsx';
 import { Question } from './Question.tsx';
 import { PLACED, chatAction } from './actions.ts';
@@ -435,14 +436,12 @@ function StoredBody(props: { page: ChatPage; row: Row }): View {
                             <Show
                                 when={row().reply?.unsaved}
                                 fallback={
-                                    <>
-                                        <Status tone="error" text={text`No reply: ${error()}`} />
-                                        <Button
-                                            label={text`Dismiss`}
-                                            icon="close"
-                                            onPress={() => page.dismiss(row().reply!.id)}
-                                        />
-                                    </>
+                                    <NoReply
+                                        page={page}
+                                        error={error()}
+                                        unsent={row().reply?.unsent ?? null}
+                                        onDismiss={() => page.dismiss(row().reply!.id)}
+                                    />
                                 }
                             >
                                 <Status tone="error" text={text`${error()}`} />

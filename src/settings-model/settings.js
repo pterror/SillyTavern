@@ -473,7 +473,8 @@ export const CHAT_OPENAI_MAX_CONTEXT = setting('chat/openai_max_context', {
     tags: ['response', 'length'],
     mode: 'chat',
     unit: text`tokens`,
-    default: 4095,
+    // More than any model takes: what the model allows, as sizes above that are lowered to it (`withinAllowed`).
+    default: 2_000_000,
 });
 export const CHAT_OPENAI_MAX_TOKENS = setting('chat/openai_max_tokens', {
     label: text`Max Response Length`,

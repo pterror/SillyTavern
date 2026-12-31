@@ -27,6 +27,7 @@ const round = (id: string, session: string | null) => ({
     text: null,
     reasoning: '' as Data,
     error: null,
+    unsent: null,
     unsaved: false,
 });
 

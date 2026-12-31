@@ -57,7 +57,7 @@ import {
 
 import { connectionSecret } from '../secrets.js';
 import { createGenerationParameters } from '../../chat-completion-generation-data.js';
-import { promptFailure } from '../../damaged.js';
+import { promptFailureBody } from '../../damaged.js';
 import { getCustomStoppingStrings } from '../../stopping-strings.js';
 import { substituteNames } from '../../name-substitution.js';
 import { refreshLlamaCppDetection } from '../../custom-llamacpp.js';
@@ -70,7 +70,7 @@ import { chatModelOf, chatSourceOf, connectionFor } from '../../connection.js';
 import { read } from '../../../packages/features/settings/setting.js';
 import {
     CHAT_LOGIT_BIAS, CONNECTION_AZURE_OPENAI_API_VERSION, CONNECTION_AZURE_OPENAI_DEPLOYMENT_NAME, CONNECTION_OPENAI_COMPATIBLE_INCLUDE_HEADERS,
-    CONNECTION_POLLINATIONS_ENDPOINT, CONNECTION_SILICONFLOW_ENDPOINT, CONNECTION_WORKERS_AI_ACCOUNT_ID,
+    CONNECTION_POLLINATIONS_ENDPOINT, CONNECTION_SILICONFLOW_ENDPOINT, CONNECTION_WORKERS_AI_ACCOUNT_ID, CHAT_OPENAI_MAX_CONTEXT,
 } from '../../settings-model/settings.js';
 import { resolveTokenizer, sendTokenizerWarnings, createTokenizerOutcome } from '../../tokenizer-resolve.js';
 import { fetchOpenRouterModels, rememberOpenRouterModels } from '../../openrouter-models.js';
@@ -3036,7 +3036,7 @@ export const generateChatCompletion = withGenerationStop(async function (request
                 });
             } catch (error) {
                 console.error('Failed to build raw-action chat completion request:', error);
-                return response.status(400).send({ error: true, message: await promptFailure(directories, error) });
+                return response.status(400).send(await promptFailureBody(directories, error, CHAT_OPENAI_MAX_CONTEXT.name));
             }
             warnings.push(...built.warnings);
             tokenCountRows = built.tokenCountRows;
