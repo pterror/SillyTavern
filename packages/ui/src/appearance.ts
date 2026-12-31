@@ -27,12 +27,15 @@ const WIDTH = '--st-chat-width';
 export function createAppearance({
     document,
     client,
+    home,
     tokens,
     background,
     placeNotices,
 }: {
     document: Document;
     client: Client;
+    /** The window's own: whose settings count where a tab's aren't there. */
+    home: Client;
     tokens: AppliedTokens;
     /** What shows through what is cut away behind overlays. */
     background: HTMLElement;
@@ -40,7 +43,7 @@ export function createAppearance({
 }) {
     const window = document.defaultView!;
     const { documentElement: root, body, head } = document;
-    const inWindow = appliedSettings(client);
+    const inWindow = appliedSettings(client, home);
     const inTabs = new Map<Element, Applied>();
 
     const reduces = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -133,10 +136,10 @@ export function createAppearance({
         inWindow,
         textsInWindow: showingBy(inWindow),
         /** How texts are shown in the tab of `client`. */
-        textsIn: (client: Client) => showingBy(appliedSettings(client)),
+        textsIn: (client: Client) => showingBy(appliedSettings(client, home)),
         /** Gives the page tab `element` the look of its own settings, until its owner is disposed. */
         dress(element: HTMLElement, client: Client) {
-            const applied = appliedSettings(client);
+            const applied = appliedSettings(client, home);
             inTabs.set(element, applied);
             onCleanup(() => inTabs.delete(element));
             createEffect(

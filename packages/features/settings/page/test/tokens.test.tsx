@@ -29,9 +29,9 @@ test('applyTokens sets each resolved custom property, and removes one no longer 
     const { client, asked, setApplied } = standIn();
     const target = document.createElement('div');
     target.style.setProperty('--st-thumbnail', '90px');
-    const { stop } = applyTokens(client, target, () => '');
+    const { stop } = applyTokens(client, client, target, () => '');
     flush();
-    expect(asked).toEqual([APPLIED_VIEW]);
+    expect(new Set(asked)).toEqual(new Set([APPLIED_VIEW]));
     expect(target.style.getPropertyValue('--st-thumbnail')).toBe('90px');
     setApplied({ 'theme/thumbnail_size': 200, 'theme/main_text_color': 'rgb(1, 2, 3)', media_volume: 40 });
     flush();
@@ -50,7 +50,7 @@ test('applyTokens sets each resolved custom property, and removes one no longer 
 test('applyTokens shows a preview over the resolved value until it ends, through changes of the view', () => {
     const { client, setApplied } = standIn();
     const target = document.createElement('div');
-    const { preview } = applyTokens(client, target, () => '');
+    const { preview } = applyTokens(client, client, target, () => '');
     setApplied({ 'theme/thumbnail_size': 128, 'theme/font_scale': 1 });
     flush();
     preview('--st-thumbnail', '300px');
@@ -74,7 +74,7 @@ test('applyTokens shows a preview over the resolved value until it ends, through
 test('applyTokens sets the color scheme by whether the surface is darker than the text, previews included', () => {
     const { client, setApplied } = standIn();
     const target = document.createElement('div');
-    const { preview } = applyTokens(client, target, computedOn(target));
+    const { preview } = applyTokens(client, client, target, computedOn(target));
     const scheme = () => target.style.getPropertyValue('color-scheme');
     flush();
     expect(scheme()).toBe('');
@@ -98,7 +98,7 @@ test('applyTokens sets the color scheme by whether the surface is darker than th
 test('a translucent surface counts by its opacity: the text decides the color scheme of a nearly clear one', () => {
     const { client, setApplied } = standIn();
     const target = document.createElement('div');
-    applyTokens(client, target, computedOn(target));
+    applyTokens(client, client, target, computedOn(target));
     const schemeWith = (surface: string, text: string) => {
         setApplied({ 'theme/blur_tint_color': surface, 'theme/main_text_color': text });
         flush();

@@ -1,7 +1,8 @@
 import { createEffect, createRoot, createSignal } from 'solid-js';
 import { lightnessOf } from '@st/kit/color';
 import { SURFACE, TEXT_COLOR, propertyOf } from '@st/kit/tokens';
-import { APPLIED_VIEW, SETTINGS, tokenOf } from './protocol.ts';
+import { appliedView } from './applied.ts';
+import { SETTINGS, tokenOf } from './protocol.ts';
 import type { AppliedView } from './protocol.ts';
 import type { Client } from '@st/page/client';
 
@@ -44,8 +45,8 @@ export type AppliedTokens = {
  * With them it sets `color-scheme` (`schemeOf`), read from what the kit's tokens then compute to on `target`; the kit's
  * stylesheet, which registers them as colors, must be in the document.
  */
-export function applyTokens(client: Client, target: Styled, computed: Computed): AppliedTokens {
-    const view = client.view<AppliedView>(APPLIED_VIEW);
+export function applyTokens(client: Client, home: Client, target: Styled, computed: Computed): AppliedTokens {
+    const view = appliedView(client, home);
     // The view is a store reconciled in place: reading each value tracks it.
     const tokensOf = (now: AppliedView) => {
         const tokens: Record<string, string> = {};

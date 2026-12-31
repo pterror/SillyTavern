@@ -289,6 +289,7 @@ test('drops an entity once no shown view reaches it', async () => {
     await settled();
     expect(window.pushes.flatMap((push) => push.drop)).toEqual([rootKey(window.home, 'items'), 'item:a']);
     window.detach[0]!();
+    await settled();
     expect(window.pushes.at(-1)!.drop).toEqual([rootKey(window.home, 'first')]);
 });
 

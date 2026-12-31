@@ -267,6 +267,8 @@ type Window = {
     device: string | null;
     page: PageEnd;
     synced: boolean;
+    /** Entities of tabs that went, dropped with the next push: the page is told in one that they went and what stays. */
+    left: string[];
     // While a `window.sync` runs; actions sent after it wait, since their answers name pushes that follow it.
     syncing: Promise<unknown> | null;
     // Resolves once `ActionMemory` was asked for every action so far; later ones start after it, to keep their order.
@@ -496,11 +498,17 @@ export function createUi(
         }
     };
 
-    const hide = (window: Window, shown: Shown) => {
+    // Returns the entities the page is to drop.
+    const unshow = (window: Window, shown: Shown): string[] => {
         window.shown.delete(shown.root);
         window.dirty.delete(shown.root);
         const drop: string[] = [];
         release(window, shown.reach, new Set(), drop);
+        return drop;
+    };
+
+    const hide = (window: Window, shown: Shown) => {
+        const drop = unshow(window, shown);
         if (drop.length > 0 && window.synced && !window.closed) send(window, { entities: [], drop, read: {} });
     };
 
@@ -544,6 +552,7 @@ export function createUi(
         const push: Push = { entities: [], drop: [], read: {} };
         fill(push);
         if (window.closed) return;
+        push.drop.push(...window.left.splice(0));
         const keptShown = () => [...window.shown.values()].flatMap((shown) => [...shown.kept.values()]);
         // The page drops after it takes the entities, and one view may have let go of what the next one shows.
         push.drop = [...push.drop.filter((key) => !window.refs.has(key)), ...window.kept.sweep(keptShown)];
@@ -703,7 +712,11 @@ export function createUi(
         window.scheduled = true;
         setImmediate(() => {
             window.scheduled = false;
-            if (window.acting === 0) void flush(window);
+            if (window.acting > 0) return;
+            // Where nothing was read, what tabs left goes by itself.
+            void flush(window).then(() => {
+                if (window.left.length > 0) pushing(window, () => {});
+            });
         });
     };
 
@@ -740,7 +753,9 @@ export function createUi(
     };
 
     const detach = (window: Window, tab: Tab) => {
-        for (const shown of [...window.shown.values()]) if (shown.tab === tab) hide(window, shown);
+        for (const shown of [...window.shown.values()])
+            if (shown.tab === tab) window.left.push(...unshow(window, shown));
+        if (window.left.length > 0) schedule(window);
         window.tabs.delete(tab);
         tab.windows.delete(window);
     };
@@ -1051,6 +1066,7 @@ export function createUi(
                 device,
                 page,
                 synced: false,
+                left: [],
                 syncing: null,
                 finding: Promise.resolve(),
                 closed: false,

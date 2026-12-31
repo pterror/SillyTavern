@@ -79,9 +79,21 @@ function fits(name: string, value: unknown): boolean {
 /** The value of a setting; its default while it isn't read yet or where what is stored doesn't fit it. */
 export type Applied = <Name extends AppliedName>(name: Name) => AppliedSettings[Name];
 
-/** The settings as they count in `client`'s tab, over all its levels. Tracks each setting it is asked for. */
-export function appliedSettings(client: Client): Applied {
-    const view = client.view<AppliedView>(APPLIED_VIEW);
+/**
+ * APPLIED_VIEW of `client`'s tab. Where that isn't there (not read yet, or its tab was closed), the one of `home`, the
+ * window's own client: the same cascade over the levels no tab adds to, such as the user's and the device's.
+ */
+export function appliedView(client: Client, home: Client): () => AppliedView | undefined {
+    const [inTab, inWindow] = [client, home].map((each) => each.view<AppliedView>(APPLIED_VIEW)) as [
+        () => AppliedView | undefined,
+        () => AppliedView | undefined,
+    ];
+    return () => inTab() ?? inWindow();
+}
+
+/** The settings as they count in `client`'s tab, over all its levels (`appliedView`). Tracks each it is asked for. */
+export function appliedSettings(client: Client, home: Client): Applied {
+    const view = appliedView(client, home);
     return <Name extends AppliedName>(name: Name) => {
         const value = view()?.[name];
         return (fits(name, value) ? value : SETTINGS[name]!.default) as AppliedSettings[Name];

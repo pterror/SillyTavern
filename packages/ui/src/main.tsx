@@ -212,8 +212,11 @@ export function start({ session, device, notices, translation, placeNotices }: C
     client.view(RENDERED_VIEW);
     // The theme's custom properties and color scheme follow the token settings as resolved for old code's tab.
     const root = document.documentElement;
-    const tokens = applyTokens(client, root, (property) => getComputedStyle(root).getPropertyValue(property));
+    const tokens = applyTokens(client, pageWindow.home, root, (property) =>
+        getComputedStyle(root).getPropertyValue(property),
+    );
     const appearance = createAppearance({
+        home: pageWindow.home,
         document,
         client,
         tokens,
@@ -328,7 +331,7 @@ export function start({ session, device, notices, translation, placeNotices }: C
     /** A page tab's page, with texts shown as its own settings say. */
     const InTab = (props: { page: (texts: TextsIn) => JSX.Element }) => {
         const { client } = useTab();
-        const here = texts.at(textsOf(client, appliedSettings(client), appearance.textsIn(client)));
+        const here = texts.at(textsOf(client, appliedSettings(client, pageWindow.home), appearance.textsIn(client)));
         return <KitProvider value={{ ...kit, ...here.kit }}>{props.page(here)}</KitProvider>;
     };
     const mountIn = (container: HTMLElement, surface: () => JSX.Element, tab: Tab) =>
