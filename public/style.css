@@ -166,6 +166,9 @@
     --animation-duration-2x: calc(var(--animation-duration) * 2);
     --animation-duration-3x: calc(var(--animation-duration) * 3);
     --animation-duration-slow: var(--animation-duration-3x);
+    /* What a control's states change. Not `all`: `visibility` is inherited, so showing or hiding a tab would animate in
+       every control in it. */
+    --state-properties: opacity, color, background-color, border-color, box-shadow, filter, transform;
 }
 
 * {
@@ -724,6 +727,7 @@ hr {
     border-style: none;
     flex: 1;
     transition: var(--animation-duration-2x);
+    transition-property: var(--state-properties);
 }
 
 .mes .avatar {
@@ -1338,7 +1342,8 @@ body {
     padding: 2px;
     cursor: pointer;
     filter: brightness(75%);
-    transition: all var(--animation-duration-3x) ease-in-out;
+    transition: var(--animation-duration-3x) ease-in-out;
+    transition-property: var(--state-properties);
 }
 
 .editor_maximize:hover {
@@ -1398,8 +1403,8 @@ input[type="file"] {
     margin-top: 0;
     padding: 1px;
     filter: brightness(75%);
-    -webkit-transition: all var(--animation-duration-3x) ease-in-out;
-    transition: all var(--animation-duration-3x) ease-in-out;
+    transition: var(--animation-duration-3x) ease-in-out;
+    transition-property: var(--state-properties);
 }
 
 .right_menu_button.active,
@@ -1883,6 +1888,7 @@ grammarly-extension {
     cursor: pointer;
     margin: 5px 0;
     transition: var(--animation-duration-2x);
+    transition-property: var(--state-properties);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2103,7 +2109,8 @@ input[type="range"] {
     background-repeat: no-repeat;
     box-shadow: inset 0 0 2px black;
     cursor: ew-resize;
-    transition: all var(--animation-duration-2x) ease-in-out;
+    transition: var(--animation-duration-2x) ease-in-out;
+    transition-property: var(--state-properties);
     filter: brightness(0.75);
 }
 

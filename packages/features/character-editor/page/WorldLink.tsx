@@ -1,6 +1,6 @@
 /** @jsxImportSource @st/kit */
-import { createSignal } from 'solid-js';
-import { Field, Picker, Section } from '@st/kit';
+import { createMemo, createSignal } from 'solid-js';
+import { Field, Picker, Section, Show } from '@st/kit';
 import { text } from '@st/protocol/text';
 import type { Lorebook } from '../protocol.ts';
 
@@ -24,24 +24,39 @@ const withLinked = (all: readonly Lorebook[], linked: readonly Lorebook[]) => [
     ...all,
 ];
 
-// The character's linked lorebooks in a section closed at first.
+// The character's linked lorebooks in a section closed at first. Its pickers list every lorebook, so they are drawn only
+// while it is open.
 export function WorldLink(props: { lorebooks: LinkedLorebooks }) {
     const [open, setOpen] = createSignal(false);
     const main = () => props.lorebooks.main();
-    const others = () => props.lorebooks.others();
     const title = () => {
         const linked = main();
         return linked === null ? text`World: none` : text`World: ${linked.name}`;
     };
-    const mainOptions = () => {
-        const linked = main();
-        return [
-            { id: NONE, label: text`None` },
-            ...withLinked(props.lorebooks.all(), linked === null ? [] : [linked]).map(optionOf),
-        ];
-    };
     return (
         <Section title={title()} collapsible open={open()} onOpenChange={setOpen}>
+            <Show when={open()}>
+                <Pickers lorebooks={props.lorebooks} />
+            </Show>
+        </Section>
+    );
+}
+
+function Pickers(props: { lorebooks: LinkedLorebooks }) {
+    const main = () => props.lorebooks.main();
+    const others = () => props.lorebooks.others();
+    const all = createMemo(() => props.lorebooks.all());
+    const mainOptions = createMemo(() => {
+        const linked = main();
+        return [{ id: NONE, label: text`None` }, ...withLinked(all(), linked === null ? [] : [linked]).map(optionOf)];
+    });
+    const otherOptions = createMemo(() =>
+        withLinked(all(), others())
+            .filter(({ id }) => id !== main()?.id)
+            .map(optionOf),
+    );
+    return (
+        <>
             <Field label={text`Primary World`}>
                 <Picker
                     value={main()?.id ?? NONE}
@@ -53,12 +68,10 @@ export function WorldLink(props: { lorebooks: LinkedLorebooks }) {
                 <Picker
                     multiple
                     value={others().map(({ id }) => id)}
-                    options={withLinked(props.lorebooks.all(), others())
-                        .filter(({ id }) => id !== main()?.id)
-                        .map(optionOf)}
+                    options={otherOptions()}
                     onChange={(ids) => props.lorebooks.linkOthers(ids)}
                 />
             </Field>
-        </Section>
+        </>
     );
 }
