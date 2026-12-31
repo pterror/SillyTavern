@@ -45,16 +45,17 @@ export type NameStyleSheet = {
     onMarkVisible: (listener: (visible: boolean) => void) => () => void;
 };
 
-type ScopeEntry = { at: number; things: Map<string, ResolvedNameStyle> };
+// An id follows from its style's content, so what keeps its id keeps its look.
+type Look = { id: string; style: ResolvedNameStyle };
+type Scope = { at: number; things: Map<string, Look> };
 
-const nameStyleOfThing = (nameStyles: NameStyles, thing: string): ResolvedNameStyle | undefined => {
-    const style = nameStyles.things[thing];
-    return style === undefined ? undefined : nameStyles.styles[style];
-};
-
-// A thing's rules come from the most recently set scope containing it, and are removed when no scope does.
+// A thing's rules come from the most recently set scope containing it, and are removed when no scope does. A change costs
+// what the scope holds, and writes only if a look changed.
 export function createNameStyleSheet(write: (css: string) => void): NameStyleSheet {
-    const byScope = new Map<string, ScopeEntry>();
+    const byScope = new Map<string, Scope>();
+    const drawn = new Map<string, string>();
+    // Of the drawn things that have any.
+    const rules = new Map<string, { css: string; fonts: ResolvedNameStyle['fonts'] }>();
     let mark: ResolvedMark | null = null;
     const markListeners = new Set<(visible: boolean) => void>();
     let sequence = 0;
@@ -62,21 +63,13 @@ export function createNameStyleSheet(write: (css: string) => void): NameStyleShe
     let queued = false;
 
     const css = (): string => {
-        const newest = new Map<string, { at: number; nameStyle: ResolvedNameStyle }>();
-        for (const { at, things } of byScope.values()) {
-            for (const [thing, nameStyle] of things) {
-                const known = newest.get(thing);
-                if (!known || known.at < at) newest.set(thing, { at, nameStyle });
-            }
-        }
         const faces = new Map<string, string>();
-        const rules: string[] = [];
-        for (const [thing, { nameStyle }] of [...newest].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-            for (const face of nameStyle.fonts) faces.set(`${face.family}\n${face.url}`, fontFaceCss(face));
-            const own = thingCss(thing, nameStyle);
-            if (own !== '') rules.push(own);
+        const own: string[] = [];
+        for (const [, rule] of [...rules].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+            for (const face of rule.fonts) faces.set(`${face.family}\n${face.url}`, fontFaceCss(face));
+            if (rule.css !== '') own.push(rule.css);
         }
-        return [NAME_BASE_CSS, ...faces.values(), ...rules, ...(mark ? [markCss(mark)] : [])].join('\n');
+        return [NAME_BASE_CSS, ...faces.values(), ...own, ...(mark ? [markCss(mark)] : [])].join('\n');
     };
 
     const changed = () => {
@@ -91,35 +84,64 @@ export function createNameStyleSheet(write: (css: string) => void): NameStyleShe
         });
     };
 
-    const thingsOf = (nameStyles: NameStyles, into = new Map<string, ResolvedNameStyle>()) => {
-        for (const thing of Object.keys(nameStyles.things)) {
-            const nameStyle = nameStyleOfThing(nameStyles, thing);
-            if (nameStyle) into.set(thing, nameStyle);
+    const draw = (thing: string, { id, style }: Look) => {
+        if (drawn.get(thing) === id) return;
+        drawn.set(thing, id);
+        const rule = { css: thingCss(thing, style), fonts: style.fonts };
+        if (rule.css !== '' || rule.fonts.length > 0) rules.set(thing, rule);
+        else if (!rules.delete(thing)) return;
+        changed();
+    };
+
+    // For a thing its newest scope let go of.
+    const drawFromRest = (thing: string) => {
+        let newest: Scope | undefined;
+        for (const scope of byScope.values())
+            if (scope.things.has(thing) && (newest === undefined || newest.at < scope.at)) newest = scope;
+        const look = newest?.things.get(thing);
+        if (look) {
+            draw(thing, look);
+            return;
         }
-        return into;
+        drawn.delete(thing);
+        if (rules.delete(thing)) changed();
+    };
+
+    const take = (scope: string, { styles, things: carried }: NameStyles, things: Map<string, Look>) => {
+        const looks = new Map(Object.entries(styles).map(([id, style]) => [id, { id, style }]));
+        for (const [thing, id] of Object.entries(carried)) {
+            const look = looks.get(id);
+            if (look) things.set(thing, look);
+        }
+        const before = byScope.get(scope)?.things;
+        byScope.set(scope, { at: ++sequence, things });
+        for (const [thing, look] of things) draw(thing, look);
+        if (before) for (const thing of before.keys()) if (!things.has(thing)) drawFromRest(thing);
     };
 
     const takeMark = (nameStyles: NameStyles) => {
         if (!nameStyles.mark) return;
         const was = mark ? markVisible(mark) : true;
         mark = nameStyles.mark;
+        changed();
         const visible = markVisible(mark);
         if (visible !== was) for (const listener of markListeners) listener(visible);
     };
 
     return {
         set(scope, nameStyles) {
-            byScope.set(scope, { at: ++sequence, things: thingsOf(nameStyles) });
+            take(scope, nameStyles, new Map());
             takeMark(nameStyles);
-            changed();
         },
         add(scope, nameStyles) {
-            byScope.set(scope, { at: ++sequence, things: thingsOf(nameStyles, byScope.get(scope)?.things) });
+            take(scope, nameStyles, new Map(byScope.get(scope)?.things));
             takeMark(nameStyles);
-            changed();
         },
         drop(scope) {
-            if (byScope.delete(scope)) changed();
+            const things = byScope.get(scope)?.things;
+            if (!things) return;
+            byScope.delete(scope);
+            for (const thing of things.keys()) drawFromRest(thing);
         },
         css,
         markVisible: () => (mark ? markVisible(mark) : true),
