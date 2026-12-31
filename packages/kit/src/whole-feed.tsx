@@ -412,6 +412,8 @@ export function WholeFeed(props: FeedProps): JSX.Element {
     // What the articles drawn say of their places, kept to those whose place changed.
     let placed: { items: readonly string[]; from: number; to: number } = { items: [], from: 0, to: 0 };
     createEffect(drawn, () => {
+        const stays = untrack(() => props.stays) ?? null;
+        if (stays !== null && known.at(-1) !== stays && known.includes(stays)) atEnd = false;
         const place = (at: number) => articles.get(known[at]!)?.setAttribute('aria-posinset', String(at + 1));
         if (placed.items === known) {
             for (let at = from; at < Math.min(to, placed.from); at++) place(at);

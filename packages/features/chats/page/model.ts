@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
+import { createEffect, createMemo, createSignal, flush, onCleanup, untrack } from 'solid-js';
 import { focusable } from '@st/kit';
 import type { Anchor, ChosenFile } from '@st/kit';
 import type { ActionResult, AppClient } from '@st/page/app';
@@ -356,6 +356,7 @@ export function chatPage(options: {
         return replies.start({ ...asked, ...(of === undefined ? lineEnd() : whereAt(of)) });
     };
 
+    const [staying, setStaying] = createSignal<string | null>(null);
     const [opened, setOpened] = createSignal<Opened | null>(null);
     const isWriting = createMemo(() => replies.running().some((reply) => reply.error === null));
 
@@ -383,6 +384,18 @@ export function chatPage(options: {
         revealed,
         reveal(key: string) {
             setRevealed({ id: key });
+        },
+        staying,
+        /** Does what puts another version at the row, which stays in view whatever then comes under it. */
+        async inPlace(key: string, run: () => PromiseLike<unknown> | void) {
+            setStaying(key);
+            try {
+                await run();
+            } finally {
+                // What it changed is drawn before the row is let go.
+                flush();
+                setStaying((now) => (now === key ? null : now));
+            }
         },
         changes,
         failure: (key: string | null) => failureOf(key ?? WHOLE_LINE) ?? null,

@@ -69,6 +69,7 @@ function History(props: {
                 whole
                 follows
                 reveal={page.revealed()}
+                stays={page.staying()}
                 onFocused={page.setFocused}
                 cssAttributes={(key) => messageCss(page, key)}
             />
@@ -190,7 +191,10 @@ function OpenedDialog(props: { page: ChatPage; opened: Opened }): View {
                 by: opened.message.name,
                 cannotShow: () => (page.isWriting() ? text`A reply is being written.` : null),
                 show: async (to) => {
-                    await done(client.send('messages.show', { history, to }));
+                    const { message } = opened.message;
+                    const row = page.rows().find((each) => each.message?.message === message);
+                    const send = () => done(client.send('messages.show', { history, to }));
+                    await (row ? page.inPlace(row.key, send) : send());
                 },
                 remove: async (message) => {
                     const isShown = line.messages().some((shown) => shown.message === message);

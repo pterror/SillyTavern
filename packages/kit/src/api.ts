@@ -499,6 +499,11 @@ export type FeedProps = {
      * a page tab, whatever else is in the stack keeping its own height.
      */
     follows?: boolean | undefined;
+    /**
+     * An article that keeps its place meanwhile: articles that come after it don't take a feed that `follows` to its end.
+     * For a feed drawn `whole`.
+     */
+    stays?: string | null | undefined;
     /** Told the article focus came into, and null as it leaves them. */
     onFocused?: ((id: string | null) => void) | undefined;
     /**

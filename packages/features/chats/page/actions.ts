@@ -65,8 +65,10 @@ const reached = (message: Message): Reached | null =>
           ? null
           : { greeting: message.greeting };
 
-const show = (page: ChatPage, message: Message, side: 'before' | 'after') =>
-    done(page.client.send('messages.show', { history: page.line.history, to: reached(message), side }));
+const show = (page: ChatPage, row: Row, side: 'before' | 'after') =>
+    page.inPlace(row.key, () =>
+        done(page.client.send('messages.show', { history: page.line.history, to: reached(row.message!), side })),
+    );
 
 /** A reply that nothing is being written at, wherever it is in the line. */
 const isIdleReplyAnywhere = (row: Row | null) => row?.message?.role === 'assistant' && !isTextShown(row.reply);
@@ -326,7 +328,8 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         applies: (_page, row) =>
             row?.writing != null || (row?.message != null && row.reply?.error !== null && row.message.count > 1),
         // From a version being written, back to the one it is beside, where the tab's line still is.
-        run: (page, row) => (row!.writing !== null ? page.written.cancel() : show(page, row!.message!, 'before')),
+        run: (page, row) =>
+            row!.writing !== null ? page.inPlace(row!.key, page.written.cancel) : show(page, row!, 'before'),
     },
     {
         id: 'chat.swipeRight',
@@ -344,7 +347,7 @@ export const CHAT_ACTIONS: readonly ChatAction[] = [
         once: isNextWritten,
         run: (page, row) => {
             const message = row!.message!;
-            if (!isPastLast(message)) return show(page, message, 'after');
+            if (!isPastLast(message)) return show(page, row!, 'after');
             if (isNextWritten(page, row)) {
                 page.written.begin(message);
                 return;
