@@ -162,6 +162,7 @@ function BrowserRow(props: { row: Row; actions: RowActions }) {
                 },
             ]}
             data-avatar={isCharacter() ? props.row.entity : undefined}
+            data-character-card={isCharacter() && !props.row.damaged ? props.row.entity : undefined}
             data-folder-case={isCharacter() ? undefined : props.row.entity}
             data-search-result-id={props.row.id}
             data-list-position={props.row.position}
@@ -208,7 +209,13 @@ function BrowserRow(props: { row: Row; actions: RowActions }) {
                           ? 'avatar'
                           : `avatar avatar_collage collage_${collage().length}`
                 }
-                title={isCharacter() ? `${props.row.name}\nFile: ${props.row.file}` : props.row.name}
+                title={
+                    props.row.damaged
+                        ? `${props.row.name}\nFile: ${props.row.file}`
+                        : isCharacter()
+                          ? undefined
+                          : props.row.name
+                }
             >
                 <Show when={props.row.type === 'character' && !props.row.damaged}>
                     <img src={props.row.image} alt={props.row.name} loading="lazy" />
@@ -227,7 +234,7 @@ function BrowserRow(props: { row: Row; actions: RowActions }) {
             </div>
             <div class="flex-container wide100pLess70px character_select_container">
                 <div class="wide100p character_name_block">
-                    <span class="ch_name" title={props.row.name}>
+                    <span class="ch_name" title={isCharacter() && !props.row.damaged ? undefined : props.row.name}>
                         <Show when={props.row.thing !== ''} fallback={props.row.name}>
                             <Name named={{ thing: props.row.thing, text: props.row.name, labelKind: 'name' }} />
                         </Show>

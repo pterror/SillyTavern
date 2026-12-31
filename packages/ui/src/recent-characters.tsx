@@ -80,7 +80,8 @@ export function RecentCharacters(props: {
                 <button
                     type="button"
                     class={['rail-entry rail-character', { active: lit() }]}
-                    title={each.character.name}
+                    aria-label={each.character.name}
+                    data-character-card={each.character.id}
                     aria-current={lit() ? 'true' : undefined}
                     onClick={(event) => props.goLast(each.character.id, whereOf(event))}
                     onAuxClick={(event) => {

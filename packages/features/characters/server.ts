@@ -2,7 +2,7 @@ import type * as v from 'valibot';
 import { Refused, defineFeature } from '@st/server-ui';
 import type { ActionContext, ActionResult, User, ViewContext } from '@st/server-ui';
 import { actions, JOBS_VIEW, queries } from './protocol.ts';
-import type { Crop, Deleted, Details, Imported, JobsView, Linked, List, PutInPersonas } from './protocol.ts';
+import type { Crop, Deleted, Details, HoverCard, Imported, JobsView, Linked, List, PutInPersonas } from './protocol.ts';
 
 type Asked<Type extends keyof typeof actions> = v.InferOutput<(typeof actions)[Type]>;
 
@@ -16,6 +16,8 @@ export type Ports = {
     linked(user: User, characters: string[]): Promise<Linked>;
     // As the settings of `tab` say, where they do; null if the character is gone.
     details(user: User, tab: ViewContext | null, character: string): Promise<Details | null>;
+    // Null if the character is gone or can't be read.
+    card(user: User, tab: ViewContext | null, character: string): Promise<HoverCard | null>;
     putInPersonas(
         user: User,
         character: string,
@@ -68,6 +70,11 @@ export const charactersFeature = (ports: Ports) =>
                 const details = await ports.details(user, tab, character);
                 if (details === null) throw new Refused(GONE);
                 return details;
+            },
+            'characters.card': async ({ user, tab }, { character }) => {
+                const card = await ports.card(user, tab, character);
+                if (card === null) throw new Refused(GONE);
+                return card;
             },
         },
         saves: {

@@ -8,6 +8,7 @@ import { localStorageOrNull, recentStore } from './recent-presets.ts';
 import { KitProvider, anchorOf, iconClass, toElement, viewOf } from '@st/kit/host';
 import type { IconName, View, Where } from '@st/kit';
 import { KitRoot, editorOf, kitOf } from './kit-root.tsx';
+import { CharacterHoverCard } from './character-hover-card.tsx';
 import { RecentCharacters } from './recent-characters.tsx';
 import { settingFinder } from './setting-finder.ts';
 import { narrowWindow, sidebarCollapse } from './sidebar.ts';
@@ -591,6 +592,10 @@ export function start({ session, device, notices, translation, placeNotices }: C
     const chatCardHost = document.createElement('div');
     document.body.append(chatCardHost);
     mount(chatCardHost, () => <worldbuilding.ChatCard />);
+
+    const characterCardHost = document.createElement('div');
+    document.body.append(characterCardHost);
+    mount(characterCardHost, () => <CharacterHoverCard client={() => client} t={t} />);
 
     pages[PERSONAS_PAGE.id] = {
         label: t('Personas'),

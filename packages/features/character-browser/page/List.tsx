@@ -387,9 +387,10 @@ export function CharacterList(props: { ports: ListPorts }) {
                         <div
                             class="avatar inline_avatar flex alignitemscenter textAlignCenter character_select interactable"
                             data-avatar={row.id}
+                            data-character-card={row.id}
+                            aria-label={row.name}
                             role="button"
                             tabindex={0}
-                            title={`${row.name}\nFile: ${row.file}`}
                             onClick={(event) => openFavorite(row.id, event.ctrlKey || event.altKey || event.metaKey)}
                             onAuxClick={(event) => {
                                 if (event.button === 1) openFavorite(row.id, true);

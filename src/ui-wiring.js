@@ -41,6 +41,7 @@ import { PAGE as BIN_PAGE } from '@st/bin/protocol';
 import { binFeature } from '@st/bin/server';
 import { charactersFeature } from '@st/characters/server';
 import { JOBS_VIEW } from '@st/characters/protocol';
+import { hoverCard } from './character-hover-card.js';
 import { characterWork } from './character-work.js';
 import { characterBrowserFeature } from '@st/character-browser/server';
 import { characterListPorts } from './character-list-ports.js';
@@ -1029,6 +1030,7 @@ export const tabs = tabsFeature({
 const characters = charactersFeature({
     ...characterPorts({ historiesDeleted: (user, histories) => tabs.historiesDeleted(user, histories) }),
     ...characterJobs.ports,
+    card: hoverCard,
 });
 
 const chats = chatsFeature({

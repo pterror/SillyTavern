@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import type { ActionSchemas } from '@st/protocol';
 import type { Data } from '@st/protocol/text';
+import type { NameValues } from '@st/protocol/voice';
 
 // What is done to characters, from any page.
 
@@ -87,6 +88,8 @@ export const queries = {
     'characters.linked': v.object({ characters }),
     // `Details`.
     'characters.details': v.object({ character: id }),
+    // `HoverCard`.
+    'characters.card': v.object({ character: id }),
 } satisfies ActionSchemas;
 
 // `messages`: the states but the starts. `atLeast`: there may be more of both; `moreBytes`: than `bytes`.
@@ -113,6 +116,18 @@ export type Duplicated = { character: string };
 // `source`: the page it was downloaded from; null if that isn't known. `globalStyles`: as it is or, if nobody chose, as
 // the settings say. `picture`: the whole one's URL, null without one; `crop`: what is shown of it, null for all.
 export type Details = { source: string | null; globalStyles: boolean; picture: string | null; crop: Crop | null };
+
+// What tells a character from others at a glance. `file`: its image file's name, by which the user allows it media from other sites. `tags`: but
+// those hidden on cards. `last`: the latest message where the character is, as it begins; null if nothing is written.
+// `names`: what the names in `notes` stand for; null where no tab asks.
+export type HoverCard = {
+    name: Data;
+    file: string;
+    tags: { id: string; name: Data; thing: string }[];
+    last: { name: Data; text: Data; date: number | null } | null;
+    notes: Data;
+    names: NameValues | null;
+};
 
 // 'asks': not put there, as its description names {{char}} or {{user}} (`name`: the character's). 'already': it was there.
 export type PutInPersonas = { done: 'put' | 'already' } | { done: 'asks'; name: Data };

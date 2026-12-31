@@ -215,7 +215,7 @@ export function characterWork({ jobsChanged, userNameOf }) {
         return link(lib, ids);
     };
 
-    /** @type {Omit<import('@st/characters/server').Ports, 'delete' | 'linked' | 'list'>} */
+    /** @type {Omit<import('@st/characters/server').Ports, 'delete' | 'linked' | 'list' | 'card'>} */
     const ports = {
         async details(user, tab, character) {
             const directories = directoriesOf(user);

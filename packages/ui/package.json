@@ -5,6 +5,7 @@
     "dependencies": {
         "@codemirror/view": "^6.43.13",
         "@mozilla/readability": "^0.6.0",
+        "@pterror/interact-list": "catalog:",
         "@solidjs/web": "2.0.0",
         "@st/activations": "workspace:*",
         "@st/backgrounds": "workspace:*",

@@ -1,0 +1,75 @@
+/* The card of the character the mouse rests on (packages/ui/src/character-hover-card.tsx). .character-hover is as tall
+   as the window, so that the card in it moves up as far as its height needs. */
+.character-hover:popover-open {
+    position: fixed;
+    inset: 16px auto;
+    margin: 0;
+    border: 0;
+    padding: 0;
+    height: auto;
+    background: none;
+    color: inherit;
+    overflow: visible;
+    display: flex;
+    flex-direction: column;
+}
+
+.character-hover,
+.character-hover * {
+    pointer-events: none;
+}
+
+.character-hover > .character-hover-card {
+    flex: 0 0 auto;
+    max-height: 100%;
+    padding: 0;
+    overflow: hidden;
+}
+
+.character-hover-about {
+    flex: 0 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px 16px 0;
+    overflow: hidden;
+}
+
+.character-hover-about > :not(.character-hover-notes) {
+    flex: none;
+}
+
+.character-hover-about > :last-child:not(.character-hover-notes) {
+    margin-block-end: 16px;
+}
+
+.character-hover-name {
+    font-size: calc(var(--mainFontSize) * 1.4);
+    overflow-wrap: anywhere;
+}
+
+/* The kit's parts set a size of their own. */
+.character-hover-name [data-kit],
+.character-hover-about small [data-kit] {
+    font-size: inherit;
+}
+
+.character-hover-said {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+
+/* The fade lies over the space below the notes, or over their text where they are cut off. */
+.character-hover-notes {
+    flex: 0 1 auto;
+    min-height: 0;
+    padding-block-end: 32px;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    mask-image: linear-gradient(to top, transparent, black 32px);
+}
