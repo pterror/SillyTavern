@@ -13,6 +13,11 @@ const BATCH_CHATS = 200;
 const BATCH_BYTES = 4 * 1024 * 1024;
 /** localStorage key of the last warning shown, so that each start doesn't repeat it. */
 const WARNED_KEY = 'itemized_prompts_upstream_left_out';
+/**
+ * localStorage key of the store's keys whose values aren't in upstream's format, as a JSON array. Nothing writes such a
+ * value anymore, and reading them all took a start hundreds of ms.
+ */
+const UNREADABLE_KEY = 'itemized_prompts_upstream_unreadable';
 
 type Chat = { chat_id: string; entries: unknown[] };
 type Stored = { status: string; why?: string; unmatched: { entry: number; mesId: unknown; why: string }[] };
@@ -61,17 +66,13 @@ export function upstreamPromptsImport(how: { view: Window; post: Post; notices: 
     const importNow = async () => {
         const database = await opened(view.indexedDB);
         if (database === null) return;
+        // oxlint-disable-next-line no-restricted-globals -- what this browser was told, like the prompts it holds
+        const told = view.localStorage;
         const store = (mode: IDBTransactionMode) => database.transaction(STORE, mode).objectStore(STORE);
         const leftOut: string[] = [];
         try {
-            const read = store('readonly');
-            const [keys, values] = await Promise.all([done(read.getAllKeys()), done(read.getAll())]);
-            const chats: Chat[] = [];
-            for (const [index, key] of keys.entries()) {
-                const value: unknown = values[index];
-                if (!Array.isArray(value)) leftOut.push(`${key as string}: not upstream's format of itemized prompts`);
-                else if (value.length > 0) chats.push({ chat_id: key as string, entries: value });
-            }
+            const known = new Set(JSON.parse(told.getItem(UNREADABLE_KEY) ?? '[]') as string[]);
+            const unreadable: string[] = [];
             let batch: Chat[] = [];
             let bytes = 0;
             const send = async () => {
@@ -102,18 +103,27 @@ export function upstreamPromptsImport(how: { view: Window; post: Post; notices: 
                     }
                 }
             };
-            for (const chat of chats) {
+            // One at a time: the page stands still while the browser hands it a value, and all of them can be very large.
+            for (const key of (await done(store('readonly').getAllKeys())) as string[]) {
+                const entries: unknown = known.has(key) ? null : await done(store('readonly').get(key));
+                if (!Array.isArray(entries)) {
+                    unreadable.push(key);
+                    leftOut.push(`${key}: not upstream's format of itemized prompts`);
+                    continue;
+                }
+                if (entries.length === 0) continue;
+                const chat: Chat = { chat_id: key, entries };
                 const size = JSON.stringify(chat.entries).length;
                 if (batch.length > 0 && (batch.length >= BATCH_CHATS || bytes + size > BATCH_BYTES)) await send();
                 batch.push(chat);
                 bytes += size;
             }
             await send();
+            if (unreadable.length === 0) told.removeItem(UNREADABLE_KEY);
+            else told.setItem(UNREADABLE_KEY, JSON.stringify(unreadable));
         } finally {
             database.close();
         }
-        // oxlint-disable-next-line no-restricted-globals -- what this browser was told, like the prompts it holds
-        const told = view.localStorage;
         if (leftOut.length === 0) {
             closeWarning();
             told.removeItem(WARNED_KEY);
