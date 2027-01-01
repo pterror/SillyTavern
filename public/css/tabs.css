@@ -64,8 +64,9 @@
 @media screen and (min-width: 1001px) {
     .commandPaletteField.text_pole[data-centered] {
         position: fixed;
-        inset: 18dvh auto auto 50%;
-        translate: -50%;
+        /* Not by a transform, which Firefox leaves out of where it places the list. */
+        inset: 18dvh 0 auto;
+        margin-inline: auto;
         width: 36em;
         padding: 8px 12px;
         background-color: var(--SmartThemeBlurTintColor);
