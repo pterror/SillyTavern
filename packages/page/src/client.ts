@@ -287,6 +287,10 @@ export function createWindow({ act, home, nameStyleSheet, device }: WindowOption
             const value = (store[root()] as { value?: unknown } | undefined)?.value;
             const state = value == null ? 'other' : stateOf(value);
             if (state === 'other') return;
+            // A look removed since the copy was kept isn't in the view, so the copy's would stay.
+            const nameStyles = isRecord(value) ? value['nameStyles'] : undefined;
+            if (state === 'whole' && store[copyKey(group, view)] !== undefined && isNameStyles(nameStyles))
+                nameStyleSheet?.set(copyKey(group, view), nameStyles);
             const wire = wireOf(value);
             const names = new Set<string>();
             named(wire, names);

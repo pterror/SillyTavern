@@ -33,8 +33,9 @@ export const TRIGGER_MARK_CLASS = 'trigger-mark';
 // Added next to TRIGGER_MARK_CLASS on marks in replies other than the chat's latest.
 export const TRIGGER_MARK_EARLIER_CLASS = 'trigger-mark-earlier';
 
-// Style ids derive from content, so an id always means the same look. `things` maps every drawn thing to its style id,
-// unstyled ones to NO_NAME_STYLE_ID, so a newer view drawing an unstyled thing replaces an older view's rules for it.
+// Style ids derive from content, so an id always means the same look. `things` maps the drawn things that have a look to
+// its id, and those that lost theirs to NO_NAME_STYLE_ID: a part merged into a view can't take a thing out of it. Other
+// drawn things are left out, as a view may draw thousands.
 export type NameStyles = {
     styles: Record<string, ResolvedNameStyle>;
     things: Record<string, string>;

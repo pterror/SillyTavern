@@ -191,6 +191,8 @@ export function nameStylesFeature(ports: Ports, { renderedChanged }: { renderedC
     // Thing whose style the tab has open.
     const open = sessionState('nameStyles', v.pipe(v.string(), v.minLength(1)));
     const renderedBy = new Map<string, Map<string, string[]>>();
+    // By user handle, the things sent with a look since the server started.
+    const styledBefore = new Map<string, Set<string>>();
     const who = (context: ActionContext): Who => ({ user: context.user, session: context.session });
 
     async function resolve(user: User, things: string[], givenTheme?: Theme): Promise<Map<string, ResolvedNameStyle>> {
@@ -250,8 +252,13 @@ export function nameStylesFeature(ports: Ports, { renderedChanged }: { renderedC
 
     async function nameStylesFor(user: User, things: string[], theme?: Theme): Promise<NameStyles> {
         const nameStyles: NameStyles = { styles: {}, things: {} };
+        const styled = styledBefore.get(user.handle) ?? new Set<string>();
+        styledBefore.set(user.handle, styled);
         for (const [thing, nameStyle] of await resolve(user, things, theme)) {
-            const id = isNoNameStyle(nameStyle) ? NO_NAME_STYLE_ID : styleId(nameStyle);
+            const isPlain = isNoNameStyle(nameStyle);
+            if (!isPlain) styled.add(thing);
+            else if (!styled.has(thing)) continue;
+            const id = isPlain ? NO_NAME_STYLE_ID : styleId(nameStyle);
             nameStyles.styles[id] = nameStyle;
             nameStyles.things[thing] = id;
         }

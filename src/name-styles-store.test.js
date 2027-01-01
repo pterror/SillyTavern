@@ -67,7 +67,7 @@ const entryOf = async (book, uid) => String((await lib.ids(TYPE.place, [`${book}
  */
 async function renderedNameStyles(things) {
     const foundNameStyles = await nameStyles.nameStylesFor(uiUser, things);
-    return Object.fromEntries(things.map(t => [t, foundNameStyles.things[t] === NO_NAME_STYLE_ID ? null : foundNameStyles.styles[foundNameStyles.things[t]]]));
+    return Object.fromEntries(things.map(t => [t, (foundNameStyles.things[t] ?? NO_NAME_STYLE_ID) === NO_NAME_STYLE_ID ? null : foundNameStyles.styles[foundNameStyles.things[t]]]));
 }
 
 const red = [{ property: 'color', value: 'red' }];
@@ -217,6 +217,16 @@ test('resends rendered styles to sessions after an edit', async () => {
     nameStyles.feature.sessionClosed('s');
     const { styles, things } = (await nameStyles.feature.views['nameStyles.rendered'](context)).nameStyles;
     assert.deepEqual({ styles, things }, { styles: {}, things: {} });
+});
+
+test('sends a thing without a look only once it has lost one', async () => {
+    const book = await importWorld({ entries: { 0: { uid: 0, key: ['A'], content: 'a' }, 1: { uid: 1, key: ['B'], content: 'b' } } }, 'Plain');
+    const [a, b] = [await entryOf(book, 0), await entryOf(book, 1)];
+    assert.deepEqual(await nameStyles.nameStylesFor(uiUser, [a, b]), { styles: {}, things: {} });
+    await set({ thing: a }, 'rest', red);
+    assert.deepEqual(Object.keys((await nameStyles.nameStylesFor(uiUser, [a, b])).things), [a]);
+    await act('nameStyles.setDeclarations', { level: { thing: a }, state: 'rest', set: [], reset: ['color'] });
+    assert.deepEqual((await nameStyles.nameStylesFor(uiUser, [a, b])).things, { [a]: NO_NAME_STYLE_ID });
 });
 
 test('asks for the rendered view to be reread when a session draws a thing it did not', async () => {
