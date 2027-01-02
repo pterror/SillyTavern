@@ -35,8 +35,6 @@ export type SurfaceOptions = {
         rest?: () => readonly Command[];
         /** Finds more for a typed text; listed after `first` */
         search?: (typed: string) => Promise<readonly Command[]>;
-        /** Every open tab, for `openTabs` */
-        tabs?: () => readonly Command[];
     };
 };
 
@@ -137,8 +135,6 @@ export function commandSurfaces({ commands, focusActions, t, palette = {} }: Sur
     const strings = keyStrings(t);
     let groupStarts = new Set<string>();
     const paletteElement = surface('commandPalette');
-    // Whether this opening lists the open tabs alone.
-    let isOfTabs = false;
     // Its general label still finds one that names what it would act on.
     const inPalette = (command: Command): Command => {
         const label = command.labelNow?.() ?? command.label;
@@ -149,10 +145,6 @@ export function commandSurfaces({ commands, focusActions, t, palette = {} }: Sur
     const commandPalette = paletteAt<Command>({
         hoverDelay: 0,
         rows: (from) => {
-            if (isOfTabs) {
-                const tabs = palette.tabs?.() ?? [];
-                return { untyped: [tabs], first: tabs, rest: [] };
-            }
             const available = commands
                 .available(from)
                 .filter(({ id, hidden, unsought }) => id !== 'palette.open' && hidden !== true && unsought !== true)
@@ -167,7 +159,7 @@ export function commandSurfaces({ commands, focusActions, t, palette = {} }: Sur
                 rest: [...available, ...(palette.rest?.() ?? [])],
             };
         },
-        search: async (typed) => (isOfTabs ? [] : ((await palette.search?.(typed)) ?? [])),
+        search: async (typed) => (await palette.search?.(typed)) ?? [],
         describe: partsOf(strings),
         decorate: (command, row) => {
             drawRow(row, command, false);
@@ -176,13 +168,28 @@ export function commandSurfaces({ commands, focusActions, t, palette = {} }: Sur
         label: t('Command palette'),
     });
     commandPalette.field.classList.add('text_pole', 'commandPaletteField');
-    // Opened from elsewhere than its field, the palette is in the middle of the window (public/css/tabs.css).
-    const openCentered = (ofTabs = false) => {
+    // Opened by its key, the palette is in the middle of the window (public/css/tabs.css).
+    const openCentered = () => {
         if (commandPalette.open.get()) commandPalette.open.set(false);
-        isOfTabs = ofTabs;
-        if (ofTabs) commandPalette.field.placeholder = t('Find a Tab');
         commandPalette.field.dataset['centered'] = '';
         commandPalette.open.set(true);
+    };
+    let paletteButton: HTMLElement | null = null;
+    /** Opens the palette below `button` with `typed` in its field; closes it if `button` opened it. */
+    const toggleBelow = (button: HTMLElement, typed: string) => {
+        const wasOpenedByButton = paletteButton === button;
+        if (commandPalette.open.get()) commandPalette.open.set(false);
+        if (wasOpenedByButton) return;
+        const { left, bottom } = button.getBoundingClientRect();
+        const { field } = commandPalette;
+        paletteButton = button;
+        commandPalette.setOpenerButton(button);
+        field.dataset['belowButton'] = '';
+        field.style.setProperty('--palette-button-left', `${String(left)}px`);
+        field.style.setProperty('--palette-button-bottom', `${String(bottom)}px`);
+        field.value = typed;
+        commandPalette.open.set(true);
+        field.setSelectionRange(typed.length, typed.length);
     };
     // The key that opens the palette, as bound now.
     const hint = () => {
@@ -193,8 +200,9 @@ export function commandSurfaces({ commands, focusActions, t, palette = {} }: Sur
     const stopCentered = commandPalette.open.watch(() => {
         if (commandPalette.open.get()) return;
         delete commandPalette.field.dataset['centered'];
-        if (isOfTabs) hint();
-        isOfTabs = false;
+        delete commandPalette.field.dataset['belowButton'];
+        paletteButton = null;
+        commandPalette.setOpenerButton(null);
     });
     const menuElement = surface('commandMenu');
     const menu = contextMenu<Command>({
@@ -287,9 +295,9 @@ export function commandSurfaces({ commands, focusActions, t, palette = {} }: Sur
 
     return {
         palette: commandPalette.open,
-        /** Opens the palette on the open tabs alone */
-        openTabs: () => {
-            openCentered(true);
+        /** Opens the palette below `button` with the word that finds open tabs typed in it; closes it if open there */
+        toggleTabList: (button: HTMLElement) => {
+            toggleBelow(button, `${t('Tab').toLocaleLowerCase()} `);
         },
         /**
          * The palette's field, for the app to place where it is always in sight; the list opens under it. Its

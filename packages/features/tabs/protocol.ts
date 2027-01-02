@@ -102,9 +102,9 @@ export const actions = {
     }),
     // Makes a preview tab permanent, e.g. when the user types in it or double-clicks its title.
     'tabs.keep': v.object({ id }),
-    // Adds an empty tab right of the active tab of `group` (default: the focused group).
+    // Adds an empty tab at the end of `group` (default: the focused group) and shows it.
     'tabs.new': v.object({ group: v.optional(id) }),
-    // Adds a layout tab right of root's active tab, holding one empty group, and shows it.
+    // Adds a layout tab at the end of root's tabs, holding one empty group, and shows it.
     'tabs.newLayout': v.object({ name }),
     // Renames a layout tab.
     'tabs.rename': v.object({ id, name }),

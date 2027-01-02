@@ -60,17 +60,25 @@
     padding-block: 2px;
 }
 
-/* Opened by its key: in the middle of the window, over the page. */
+/* Opened by its key, in the middle of the window; by a button, below that button. Over the page. */
 @media screen and (min-width: 1001px) {
-    .commandPaletteField.text_pole[data-centered] {
+    .commandPaletteField.text_pole:is([data-centered], [data-below-button]) {
         position: fixed;
-        /* Not by a transform, which Firefox leaves out of where it places the list. */
-        inset: 18dvh 0 auto;
-        margin-inline: auto;
         width: 36em;
         padding: 8px 12px;
         background-color: var(--SmartThemeBlurTintColor);
         backdrop-filter: blur(var(--SmartThemeBlurStrength));
+    }
+
+    .commandPaletteField.text_pole[data-centered] {
+        /* Not by a transform, which Firefox leaves out of where it places the list. */
+        inset: 18dvh 0 auto;
+        margin-inline: auto;
+    }
+
+    .commandPaletteField.text_pole[data-below-button] {
+        inset: calc(var(--palette-button-bottom) + 4px) auto auto
+            max(8px, min(var(--palette-button-left), 100dvw - 36em - 8px));
     }
 }
 

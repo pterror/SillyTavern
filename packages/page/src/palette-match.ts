@@ -8,15 +8,26 @@ export type Sought = {
     readonly aliases: readonly string[];
     /** As written, to show; same order as `aliases` */
     readonly shown: readonly string[];
+    /** `PaletteCommand.typeWords`, in lower case */
+    readonly typeWords: readonly string[];
+    readonly foundOnlyByTypeWord: boolean;
 };
 
-export function soughtOf(command: { id: string; label: string; aliases?: readonly string[] }): Sought {
+export function soughtOf(command: {
+    id: string;
+    label: string;
+    aliases?: readonly string[];
+    typeWords?: readonly string[];
+    foundOnlyByTypeWord?: boolean;
+}): Sought {
     const shown = command.aliases ?? [];
     return {
         id: command.id,
         label: command.label.toLocaleLowerCase(),
         aliases: shown.map((alias) => alias.toLocaleLowerCase()),
         shown,
+        typeWords: (command.typeWords ?? []).map((word) => word.toLocaleLowerCase()),
+        foundOnlyByTypeWord: command.foundOnlyByTypeWord === true,
     };
 }
 
@@ -41,6 +52,8 @@ function beginsWord(label: string, word: string, place: number): boolean {
 /**
  * The commands `typed` finds. A command is found if each word of `typed` is in its label or in one of its aliases,
  * ignoring case; by an alias if a word isn't in the label, and then the first alias with that word is the one named.
+ * One of its type words counts as the beginning of a word of the label, so "new tab" finds the command New Tab before
+ * an open tab called that.
  */
 export function find(list: readonly Sought[], typed: string): Found {
     const words = typed.toLocaleLowerCase().split(/\s+/u).filter(Boolean);
@@ -54,7 +67,12 @@ export function find(list: readonly Sought[], typed: string): Found {
         let alias = -1;
         let found = true;
         let isAtStart = true;
+        let hasTypeWord = false;
         for (const word of words) {
+            if (sought.typeWords.includes(word)) {
+                hasTypeWord = true;
+                continue;
+            }
             const place = sought.label.indexOf(word);
             if (place !== -1) {
                 isAtStart &&= beginsWord(sought.label, word, place);
@@ -67,8 +85,8 @@ export function find(list: readonly Sought[], typed: string): Found {
             }
             if (alias === -1) alias = at;
         }
-        if (!found) continue;
-        if (sought.label === whole) exact.push(sought.id);
+        if (!found || (sought.foundOnlyByTypeWord && !hasTypeWord)) continue;
+        if (sought.label === whole && !hasTypeWord) exact.push(sought.id);
         else if (alias === -1) (isAtStart ? byStart : byLabel).push(sought.id);
         else {
             byAlias.push(sought.id);

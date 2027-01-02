@@ -379,6 +379,18 @@ test('a reload restores the tabs and the active tab', async () => {
     expect(await list(home)).toEqual(before);
 });
 
+test('a new tab goes to the end, whichever tab is active', async () => {
+    const { act, list, blank } = stand();
+    const { home } = await blank();
+    await act(home, 'tabs.open', { history: '11' });
+    await act(home, 'tabs.new', {});
+    const [first, second] = (await list(home)).tabs;
+    await act(home, 'tabs.activate', { id: first!.id });
+    await act(home, 'tabs.new', {});
+    const after = await list(home);
+    expect(after.tabs.map((tab) => tab.id)).toEqual([first!.id, second!.id, after.active!]);
+});
+
 test('a window that is not kept starts as a new window does', async () => {
     const { tabs, list } = stand();
     const started = await tabs.startWindow(user, { home: 'old', from: null });

@@ -17,6 +17,10 @@ export type Command = {
     labelNow?: () => string;
     /** What a palette row is, said after its label where the label alone doesn't */
     note?: string;
+    /** As `PaletteCommand`'s */
+    typeWords?: readonly string[];
+    /** As `PaletteCommand`'s */
+    foundOnlyByTypeWord?: boolean;
     /** Not in the palette, which offers it in another way */
     unsought?: boolean;
     /**

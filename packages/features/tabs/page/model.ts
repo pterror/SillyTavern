@@ -77,8 +77,8 @@ export function tabsModel(options: {
     // What can be done with what the tab shows.
     shownActions?: (tab: Tab) => readonly TabAction[];
     openMenu?: OpenMenu;
-    // Opens the list of the window's open tabs.
-    listTabs?: () => void;
+    // Opens the list of the window's open tabs below `button`, or closes it if it is open there.
+    toggleTabList?: (button: HTMLElement) => void;
 }) {
     const { client, old, t } = options;
     const view = client.view<ListView>(VIEW);
@@ -409,7 +409,7 @@ export function tabsModel(options: {
         move,
         collapse,
         openMenu,
-        listTabs: () => options.listTabs?.(),
+        toggleTabList: (button: HTMLElement) => options.toggleTabList?.(button),
         commands,
         pageCommands,
         openPage,

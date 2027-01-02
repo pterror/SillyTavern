@@ -108,6 +108,21 @@ test.describe('commands', () => {
         await expect(field).not.toBeFocused();
     });
 
+    test('List All Tabs opens the palette below it on the open tabs, and closes it again', async ({ page }) => {
+        await openChat(page);
+        const button = page.getByRole('button', { name: 'List All Tabs' });
+        const field = page.locator('.commandPaletteField');
+        const palette = page.locator('.commandPalette');
+        await button.click();
+        await expect(palette.locator('[role=option]').first()).toContainText('This Tab');
+        const [buttonBox, fieldBox] = [await button.boundingBox(), await field.boundingBox()];
+        expect(fieldBox.y - (buttonBox.y + buttonBox.height)).toBeLessThan(10);
+        expect(fieldBox.x).toBeLessThanOrEqual(buttonBox.x + 1);
+        await button.click();
+        await expect(palette).toBeHidden();
+        await expect(field).toHaveValue('');
+    });
+
     test('.keys-page keeps the aliases typed for a command, beside its keys', async ({ page }) => {
         await openChat(page);
         const kept = () => page.evaluate(async () => (await import('/ui/entry.js')).newUi().settings.value('keybindings'));

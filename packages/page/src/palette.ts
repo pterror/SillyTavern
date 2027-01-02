@@ -26,6 +26,10 @@ export type PaletteCommand = {
     aliases?: readonly string[];
     /** What the row is, said after its label where the label alone doesn't */
     note?: string;
+    /** Words for the type of thing the row is ("tab"): each, typed whole, finds it whatever its label */
+    typeWords?: readonly string[];
+    /** Its label alone doesn't find it, as another row with that label does the same */
+    foundOnlyByTypeWord?: boolean;
     run: (event: Event) => unknown;
     when?: () => boolean;
 };
@@ -221,6 +225,9 @@ export function paletteAt<C extends PaletteCommand>(options: PaletteOptions<C>) 
         seek();
         field.focus();
     };
+    /** A press on any of these leaves the list open. `dismiss` reads it at each press. */
+    const keepsOpen: Element[] = [element, field];
+    let openerButton: Element | null = null;
     /** `leaving`: focus is going elsewhere by itself, so it isn't given back */
     let leaving = false;
     const closed = () => {
@@ -311,7 +318,7 @@ export function paletteAt<C extends PaletteCommand>(options: PaletteOptions<C>) 
             }
         }),
         popover({ anchor: field, element, open, side: 'below' }),
-        dismiss({ elements: [element, field], setOpen: open.set }),
+        dismiss({ elements: keepsOpen, setOpen: open.set }),
         hoverIntent({
             element: list,
             itemOf: handle.itemOf,
@@ -328,9 +335,17 @@ export function paletteAt<C extends PaletteCommand>(options: PaletteOptions<C>) 
             void moves.by(n);
         } else openFrom(null);
     };
+    const setOpenerButton = (button: Element | null) => {
+        openerButton?.removeEventListener('mousedown', pressed);
+        openerButton = button;
+        keepsOpen.splice(2, 1, ...(button === null ? [] : [button]));
+        button?.addEventListener('mousedown', pressed);
+    };
     return {
         open,
         field,
+        /** The button that opened the list, if one did: a press on it doesn't close the list, so the button can */
+        setOpenerButton,
         keys: [
             {
                 allowInInput: true as const,
@@ -368,6 +383,7 @@ export function paletteAt<C extends PaletteCommand>(options: PaletteOptions<C>) 
         ],
         stop() {
             open.set(false);
+            setOpenerButton(null);
             list.removeEventListener('click', clicked);
             element.removeEventListener('mousedown', pressed);
             field.removeEventListener('pointerdown', fieldPressed);

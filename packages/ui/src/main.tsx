@@ -286,7 +286,6 @@ export function start({ session, device, notices, translation, placeNotices }: C
             untyped: () => rows.untyped(),
             first: () => rows.first(),
             search: (typed) => rows.search(typed),
-            tabs: () => rows.tabs(),
             rest: settingFinder({
                 client,
                 editorOf,
@@ -940,7 +939,7 @@ export function start({ session, device, notices, translation, placeNotices }: C
         t,
         shownActions: ofTab,
         openMenu: surfaces.openMenu,
-        listTabs: surfaces.openTabs,
+        toggleTabList: surfaces.toggleTabList,
     });
     commands.register(tabsView.commands());
     commands.register(tabsView.pageCommands());

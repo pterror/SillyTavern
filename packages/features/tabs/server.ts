@@ -564,16 +564,14 @@ export function tabsFeature(ports: Ports, pages: readonly Page[] = []) {
                     const group = id === undefined ? focusedOf(window).group : findGroup(window, id)?.group;
                     if (!group) return NO_GROUP;
                     const tab = emptyTab();
-                    const at = group.tabs.findIndex((each) => each.id === group.active);
-                    group.tabs.splice(at < 0 ? group.tabs.length : at + 1, 0, tab);
+                    group.tabs.push(tab);
                     activate(window, tab.id);
                     return null;
                 }),
             'tabs.newLayout': ({ user, session }, { name }) =>
                 change(user, session, async (window) => {
                     const layout = newLayout(newId(), name, newGroup(newId()));
-                    const at = window.root.tabs.findIndex((each) => each.id === window.root.active);
-                    window.root.tabs.splice(at < 0 ? window.root.tabs.length : at + 1, 0, layout);
+                    window.root.tabs.push(layout);
                     activate(window, layout.id);
                     return null;
                 }),

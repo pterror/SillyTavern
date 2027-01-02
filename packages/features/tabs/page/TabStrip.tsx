@@ -83,6 +83,18 @@ export function TabStrip(props: {
             if (held !== undefined) cornerPlace.append(held);
         },
     );
+    const tabListButton = (
+        <div>
+            {toElement(
+                viewOf(Button, {
+                    label: worded(props.model.t('List All Tabs')),
+                    icon: 'down',
+                    iconOnly: true,
+                    onPress: () => props.model.toggleTabList(tabListButton),
+                }),
+            )}
+        </div>
+    ) as HTMLDivElement;
     const on = (run: (tab: Tab) => void) => (id: string) => {
         const tab = tabOf(id);
         if (tab !== undefined) run(tab);
@@ -116,12 +128,7 @@ export function TabStrip(props: {
                     iconOnly: true,
                     onPress: () => props.model.newTab(props.group),
                 }),
-                viewOf(Button, {
-                    label: worded(props.model.t('List All Tabs')),
-                    icon: 'down',
-                    iconOnly: true,
-                    onPress: () => props.model.listTabs(),
-                }),
+                slotOf(tabListButton),
                 slotOf(cornerPlace),
             ],
         }),

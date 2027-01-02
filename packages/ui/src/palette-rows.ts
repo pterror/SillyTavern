@@ -44,6 +44,9 @@ export function paletteRows(options: {
         note: t(tab.id === list()?.active ? text`This Tab` : text`Open Tab`),
         category: t(text`Tabs`),
         icon: iconClass(tabs().icon(tab)),
+        typeWords: [t(text`Tab`), t(text`Tabs`)],
+        // The page's own command has the same label and goes to this tab.
+        foundOnlyByTypeWord: tab.kind === 'page' && tab.subject === null,
         run: () => {
             tabs().activate(tab);
         },
@@ -77,19 +80,16 @@ export function paletteRows(options: {
             .shownActions()(tab)
             .map(({ name, ...action }) => ({ id: `here.${name}`, category: t(text`Tabs`), ...action }));
     };
-    // A page's own command goes to its tab; one that edits something has no other way there.
-    const isOnlyWay = (tab: Tab) => tab.kind !== 'page' || tab.subject !== null;
     return {
         untyped: () => [here(), content().map(tabRow), personRows(recent())],
         first: () => {
             const ofTab = content().find(({ id }) => id === list()?.active)?.kind === 'chat' ? [] : here();
             return [
-                ...content().filter(isOnlyWay).map(tabRow),
+                ...content().map(tabRow),
                 ...ofTab.filter((row): row is Command => typeof row !== 'string'),
                 ...personRows(recent()),
             ];
         },
         search: async (name: string) => personRows(await find(name)),
-        tabs: () => content().map(tabRow),
     };
 }
